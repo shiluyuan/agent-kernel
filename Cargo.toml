@@ -6,7 +6,7 @@ rust-version = "1.88"
 description = "Rust worker and host protocol for command-line agents and ACP sessions"
 repository = "https://github.com/shiluyuan/agent-kernel"
 readme = "README.md"
-include = ["/Cargo.toml", "/Cargo.lock", "/src/**", "/docs/contracts/*.json", "/README.md"]
+include = ["/Cargo.toml", "/Cargo.lock", "/src/**", "/docs/**", "/README.md"]
 
 [features]
 acp-v2 = ["agent-client-protocol/unstable_protocol_v2"]

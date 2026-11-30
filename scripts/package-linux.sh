@@ -13,13 +13,13 @@ name="agent-kernel-$version-linux-$(uname -m)"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 base="$stage/$name"
-mkdir -p "$base/bin" "$base/bridges/sdk-node" "$base/bindings" "$base/docs" "$base/examples"
+mkdir -p "$base/bin" "$base/bridges/sdk-node" "$base/bindings/node" "$base/docs" "$base/examples"
 install -m 755 "$binary" "$base/bin/agent-kernel"
 cp README.md "$base/"
-cp docs/release.md "$base/docs/"
-cp -R docs/contracts "$base/docs/"
+cp docs/*.md "$base/docs/"
+cp -R docs/contracts docs/examples "$base/docs/"
 cp bridges/sdk-node/*.mjs bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
-cp -R bindings/node "$base/bindings/"
+cp bindings/node/index.mjs bindings/node/index.d.ts bindings/node/package.json "$base/bindings/node/"
 cp examples/run.mjs "$base/examples/"
 epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$stage/$name.tar.gz" "$name"
