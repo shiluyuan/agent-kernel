@@ -1,0 +1,13 @@
+- id: llm-deepseek
+  disabled: true
+- insert:
+    - id: kernel-responses-provider
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers:
+          kernel-gateway:
+            api: openai-responses
+            baseURL: !!js process.env.DSH_OPENAI_BASE_URL
+            apiKeyEnv: DSH_OPENAI_API_KEY
+            models:
+              - id: !!js process.env.AGENT_KERNEL_DSH_MODEL

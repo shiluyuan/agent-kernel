@@ -45,6 +45,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                             | "activity.snapshot"
                             | "delegation.observed"
                             | "usage.observed"
+                            | "diagnostic"
                     ),
                     "unsupported SDK event"
                 );

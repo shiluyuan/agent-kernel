@@ -9,7 +9,20 @@ const visible = (blocks) =>
     .join("");
 export async function prepare(config, out) {
   const patches = [patch("./dsh-policy.yml")];
-  if (process.env.DSH_BASE_URL) patches.push(patch("./dsh-endpoint.yml"));
+  const responses = Boolean(process.env.DSH_OPENAI_BASE_URL);
+  if (responses) {
+    if (
+      process.env.DSH_BASE_URL ||
+      !config.model ||
+      !process.env.DSH_OPENAI_API_KEY
+    )
+      throw Error(
+        "DSH Responses requires a single gateway, API key and explicit model",
+      );
+    patches.push(patch("./dsh-responses.yml"));
+  } else if (process.env.DSH_BASE_URL) {
+    patches.push(patch("./dsh-endpoint.yml"));
+  }
   let session;
   const interaction = config.capabilities.includes("interaction");
   if (interaction) patches.push(patch("./dsh-questions.yml"));
@@ -65,8 +78,11 @@ export async function prepare(config, out) {
     dshHome: process.env.DSH_HOME,
     profile: "sdk-minimal",
     patches,
+    ...(responses ? { provider: "kernel-gateway" } : {}),
     model: config.model ?? undefined,
-    env: process.env,
+    env: responses
+      ? { ...process.env, AGENT_KERNEL_DSH_MODEL: config.model }
+      : process.env,
   });
   try {
     await harness.start();

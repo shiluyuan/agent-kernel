@@ -7,16 +7,18 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../bindings/node/index.mjs";
+import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url)),
   binary = resolve(
     process.env.KERNEL_BIN ?? join(root, "target/debug/agent-kernel"),
   );
 const expected = "Transport checked.";
-async function endpoint(ask = false) {
+async function endpoint(mode) {
   const requests = [];
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
-    if (!path.endsWith("/messages")) {
+    const responses = path === "/v1/responses";
+    if (!responses && !path.endsWith("/messages")) {
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify(
@@ -40,8 +42,26 @@ async function endpoint(ask = false) {
     const input = JSON.parse(bytes);
     requests.push({
       model: input.model,
+      path,
+      usesRouteCredential:
+        req.headers.authorization === "Bearer loopback-responses",
       tools: (input.tools ?? []).map((t) => t.name),
     });
+    if (responses)
+      return sendTextResponse(res, input.model, expected, requests.length);
+    if (mode === "claude-rejected") {
+      res.writeHead(403, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          type: "error",
+          error: {
+            type: "permission_error",
+            message: "Provider detail for operators only",
+          },
+        }),
+      );
+      return;
+    }
     const msg = {
       id: "msg_" + requests.length,
       type: "message",
@@ -88,7 +108,7 @@ async function endpoint(ask = false) {
       { type: "message_stop" },
     ];
     if (
-      ask &&
+      mode === "dsh-questions" &&
       Array.isArray(input.tools) &&
       input.tools.some((t) => t.name === "ask_user_question") &&
       !JSON.stringify(input.messages).includes("tool_result")
@@ -129,16 +149,33 @@ async function endpoint(ask = false) {
     stop: () => new Promise((r) => server.close(r)),
   };
 }
-for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
-  const ask = mode === "dsh-questions",
-    engine = ask ? "dsh" : mode;
+for (const mode of [
+  "dsh",
+  "claude",
+  "acp-v1",
+  "dsh-questions",
+  "dsh-responses",
+  "claude-rejected",
+]) {
+  const ask = mode === "dsh-questions";
+  const responses = mode === "dsh-responses";
+  const engine = mode.startsWith("dsh")
+    ? "dsh"
+    : mode.startsWith("claude")
+      ? "claude"
+      : mode;
+  const model = responses
+    ? "external-test-model"
+    : engine === "dsh"
+      ? "deepseek-v4-flash"
+      : "claude-sonnet-4-6";
   test(
     mode + " official SDK, real CLI, HTTP model transport and final projection",
     { timeout: 95000 },
     async (t) => {
       const dir = await mkdtemp(join(tmpdir(), "kernel-sdk-"));
       t.after(() => rm(dir, { force: true, recursive: true }));
-      const api = await endpoint(ask);
+      const api = await endpoint(mode);
       t.after(api.stop);
       const home = join(dir, "home"),
         dshHome = join(dir, "dsh");
@@ -162,10 +199,17 @@ for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
           HOME: home,
           DSH_HOME: dshHome,
           PATH: dirname(process.execPath) + ":/usr/bin:/bin",
-          DSH_BASE_URL: api.url,
-          DEEPSEEK_BASE_URL: api.url,
+          ...(responses
+            ? {
+                DSH_OPENAI_BASE_URL: api.url + "/v1",
+                DSH_OPENAI_API_KEY: "loopback-responses",
+              }
+            : {
+                DSH_BASE_URL: api.url,
+                DEEPSEEK_BASE_URL: api.url,
+                DEEPSEEK_API_KEY: "loopback-fixture",
+              }),
           ANTHROPIC_BASE_URL: api.url,
-          DEEPSEEK_API_KEY: "loopback-fixture",
           ANTHROPIC_API_KEY: "loopback-fixture",
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           NO_PROXY: "127.0.0.1,localhost",
@@ -212,13 +256,32 @@ for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
         input: "Say transport checked.",
         requiredCapabilities: [],
         agentRef: acp ? "harness" : undefined,
-        model: acp
-          ? undefined
-          : engine === "dsh"
-            ? "deepseek-v4-flash"
-            : "claude-sonnet-4-6",
+        model: acp ? undefined : model,
       });
       const end = await client.completion;
+      if (mode === "claude-rejected") {
+        assert.ok(api.requests.length > 0);
+        assert.equal(end.data.outcome, "failed");
+        assert.equal(end.data.cleanup, "confirmed");
+        assert.ok(
+          events.some(
+            (e) =>
+              e.type === "diagnostic" &&
+              e.data.code === "claude.authentication_failed",
+          ),
+        );
+        assert.ok(
+          !events.some(
+            (e) => e.type === "message.completed" || e.type === "message.delta",
+          ),
+        );
+        assert.ok(
+          !JSON.stringify(events).includes(
+            "Provider detail for operators only",
+          ),
+        );
+        return;
+      }
       assert.equal(
         end.data.outcome,
         "succeeded",
@@ -265,7 +328,7 @@ for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
             input: "Check transport again.",
             requiredCapabilities: ["native-resume"],
             nativeSessionId: id,
-            model: engine === "dsh" ? "deepseek-v4-flash" : "claude-sonnet-4-6",
+            model,
           });
           const end = await next.completion;
           assert.equal(end.data.outcome, "succeeded", String(end.data.reason));
@@ -282,6 +345,17 @@ for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
         } finally {
           await next.close();
         }
+      }
+      if (responses) {
+        assert.ok(api.requests.length >= 2);
+        assert.ok(
+          api.requests.every(
+            (r) =>
+              r.path === "/v1/responses" &&
+              r.model === model &&
+              r.usesRouteCredential,
+          ),
+        );
       }
       if (!acp)
         assert.ok(

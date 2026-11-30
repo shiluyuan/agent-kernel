@@ -5,7 +5,7 @@
 | 接入 | 已实现的路径 |
 | --- | --- |
 | Codex CLI | app-server 双向 RPC、文本流、会话续接、原生问答和审批、宿主工具回调、MCP、进程清理 |
-| DeepSeek Harness | 官方 Node SDK、受限 sdk-minimal 配置、可选用户问答、按原生记录返回最终正文和工具结果、会话续接 |
+| DeepSeek Harness | 官方 Node SDK、Messages 或 OpenAI Responses 模型网关、受限 sdk-minimal 配置、可选用户问答、最终正文和工具结果、会话续接 |
 | Claude Code | 官方 Agent SDK、流式正文、终稿、用量、受限 MCP 工具与审批、续接指定工作区的会话 |
 | ACP v1 | 官方 Rust SDK，经 stdio 连接多个具名 Agent。协商能力后创建或加载会话，处理流式消息、计划、工具和并发权限请求 |
 | ACP v2 | 编译 feature `acp-v2`，显式选择实验后端。支持独占新会话、文本、前台活动到 idle、关闭和 session 级取消 |

@@ -104,6 +104,17 @@ export async function prepare(config, out) {
             });
         } else if (packet.type === "assistant" && !packet.parent_tool_use_id) {
           const msg = packet.message;
+          if (packet.error && msg.model === "<synthetic>") {
+            const code = /^[a-z_]{1,64}$/.test(packet.error)
+              ? packet.error
+              : "unknown";
+            await out.event("diagnostic", {
+              code: "claude." + code,
+              severity: "error",
+              message: "Claude API request failed (" + code + ").",
+            });
+            continue;
+          }
           const blocks = msg.content.filter((b) => b.type === "text");
           if (blocks.length)
             await out.event("message.completed", {

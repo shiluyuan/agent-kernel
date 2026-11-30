@@ -14,7 +14,18 @@
 | ACP v2，SDK 5.6.1 上游 simple_agent_v2 | 官方示例进程返回 Echo 文本，Kernel 等待前台活动转入 idle 及明确 stop reason，再确认关闭 |
 | 跨仓库 | 实际 Rust worker → SQLite 事务提交 → SSE → React → Chromium。浏览器分别完成真实 Codex 回答回放、两张并发权限卡的独立决策与刷新重放 |
 
-DSH 与 Claude 的本机模型服务返回固定协议响应，测试运行不产生供应商费用。使用目标账号、网关、模型和网络的供应商验收仍待执行。Codex 0.172.0-alpha.2 在本环境创建线程时，系统拒绝其 bwrap 的 NETLINK_ROUTE 操作，0.147.0 的只读配置在同一环境完成了以上真实调用。其他版本按实际部署环境验证。
+本机 Messages 测试使用固定协议响应。另一次外部网关验收在 Linux 上选用模型目录中列出的 `gpt-5.6-luna`。逐次核对发送的模型标识、网关流中的返回标识、Run 终态和预期回答。
+
+| 外部网关路径 | 观测结果 |
+| --- | --- |
+| Codex 0.147.0，经 Responses | 模型返回 42，SQLite 提交后经 SSE 到达 React，Chromium 刷新后仍显示 42。另一轮由原生工具回调读取宿主当场生成的随机回执，模型准确返回，工具执行一次。 |
+| DSH 0.2.2-rc.5，经 Responses | 使用官方 pi-ai provider，随机算式的回答与独立计算一致。Kernel 收到最终正文，执行成功，进程清理得到确认。 |
+| ACP v1，经外部 `@agentclientprotocol/codex-acp` 2.12.1 | 注册表选择外部 Agent，选取同一模型。收到正文增量、正确终稿及成功终态。 |
+| Claude Agent SDK 0.3.332，经 Messages | 本次网关账号拒绝 Messages 分发并返回 HTTP 403。Kernel 记录结构化诊断与失败终态。使用允许 Messages 的服务才能完成该路由的真实回答验收。 |
+
+测试中的本机 HTTP 记录器只替换临时凭据并转发原始模型请求和响应，TLS 上游固定为授权的网关。发布记录只保留路径、版本和结果。
+
+Codex 0.172.0-alpha.2 在本环境创建线程时，系统拒绝其 bwrap 的 NETLINK_ROUTE 操作。0.147.0 的只读配置在同一环境完成了以上真实调用。其他版本按实际部署环境验证。
 
 ## 复现
 
@@ -35,6 +46,12 @@ KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/li
 ```
 
 启用 `KERNEL_TRY_CALLBACK=1` 可再验证一轮原生动态工具。配置需允许 `callback-tools`，注册 `lookup` 工具及要求字符串 `word` 的 JSON Schema。宿主把随机令牌作为工具结果返回。
+
+验证 DSH 的 Responses 路由时，给 `dsh` 程序的 `inheritEnv` 加入 `DSH_OPENAI_BASE_URL` 和 `DSH_OPENAI_API_KEY`，配置独立的 `DSH_HOME`。服务地址包含 API 前缀（例如 `https://gateway.example/v1`）。在进程环境中注入凭据后执行下面的命令。
+
+```sh
+KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Compute 19 + 23. Return only the number."
+```
 
 ## 依赖与发行包
 
