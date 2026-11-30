@@ -1,0 +1,56 @@
+# 0.1.0 接入与发布验证
+
+部署单元是 Linux Rust worker。DSH、Claude 使用 Node.js 24 和固定 SDK bridge。宿主负责账号认证、不同用户的工作区隔离、任务队列、事务存储和产物授权。每个 worker 一次执行，JSON-RPC 通过 stdio 传输；可在宿主现有 HTTP 或 SSE 服务后部署。
+
+## 实际执行记录
+
+| 路径 | 本次验证 |
+| --- | --- |
+| Codex CLI 0.147.0，gpt-5.6-luna | 真实账号推理，19 + 23 返回 42；第二次执行恢复同一原生会话，取回第一轮随机生成的标识；模型调用宿主工具并正确读回随机令牌 |
+| DSH SDK / CLI 0.2.2-rc.5 | 正式 SDK 启动真实 CLI，向本机 HTTP 模型服务发送 Messages 请求；验证原生正文、最终状态、可选 ask_user_question 及宿主回执、同一会话续接 |
+| Claude Agent SDK 0.3.332 | 真实 CLI 连接本机 Messages 端点，验证 SDK 初始化、原生事件、正文、同一工作区会话续接与清理 |
+| ACP v1，DSH 的 ACP profile | 通过注册表选择外部 DSH Agent，完成握手、新建会话、发送输入、读取真实原生会话更新及闭合 |
+| ACP v1，并发和恢复 | 独立协议测试进程产生并发权限及交错更新。按 call ID 反序回答；丢弃其他会话、私有推理与加载时重放的历史；取消后核实进程退出 |
+| ACP v2，SDK 5.6.1 上游 simple_agent_v2 | 官方示例进程返回 Echo 文本，Kernel 等待前台活动转入 idle 及明确 stop reason，再确认关闭 |
+| 跨仓库 | 实际 Rust worker → SQLite 事务提交 → SSE → React → Chromium。浏览器分别完成真实 Codex 回答回放、两张并发权限卡的独立决策与刷新重放 |
+
+DSH 与 Claude 的本机模型服务返回固定协议响应，测试运行不产生供应商费用。使用目标账号、网关、模型和网络的供应商验收仍待执行。Codex 0.172.0-alpha.2 在本环境创建线程时，系统拒绝其 bwrap 的 NETLINK_ROUTE 操作，0.147.0 的只读配置在同一环境完成了以上真实调用。其他版本按实际部署环境验证。
+
+## 复现
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo build --locked --release
+npm ci --prefix bridges/sdk-node
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+cargo package --locked
+```
+
+用自己的测试账号重跑真实 Codex 场景。模型标识以该账号可用清单为准。
+
+```sh
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/live-codex.mjs
+```
+
+启用 `KERNEL_TRY_CALLBACK=1` 可再验证一轮原生动态工具。配置需允许 `callback-tools`，注册 `lookup` 工具及要求字符串 `word` 的 JSON Schema。宿主把随机令牌作为工具结果返回。
+
+## 依赖与发行包
+
+桥接依赖由 npm 锁文件固定。DSH 当前使用 0.2.2-rc.5，覆盖 MCP Client、fflate 和 undici 的修复版本，并将兼容的 Zod 4 依赖收敛为单一实例。重建依赖后运行 `npm audit --prefix bridges/sdk-node --omit=dev`。Rust 使用 `cargo package --locked` 打包并从归档重新编译，归档仅含二进制与库源代码、契约、说明和 Cargo 元数据。使用 SDK bridge 的宿主需另装对应的 Node 目录。
+
+## 配置约定
+
+- 为每个账号分配独立、可写的引擎目录。Codex 使用 `CODEX_HOME`，DSH 使用 `DSH_HOME`，Claude 使用专用 `HOME` 或 `CLAUDE_CONFIG_DIR`。宿主关联工作区、引擎、账号和原生 session ID 后允许续接。
+- DSH、Claude 后端的 `command` 是 Node 的绝对路径，`args` 为仓库中 `bridges/sdk-node/bridge.mjs` 的绝对路径。通过 `inheritEnv` 显式传递 PATH、HOME 和需要的变量。针对特定凭据可用顶级 `credentials` 表、策略允许的名字及请求中的 `credentialRef`。DSH 的 `DSH_BASE_URL` 与 Claude 的 `ANTHROPIC_BASE_URL` 均由部署者配置。
+- MCP 描述使用 stdio 的 `command,args,env` 或 HTTP/SSE 的 `url,headers`。服务器按名写入策略的 `mcpServers`，工具定义声明 `mcpServer`。Kernel 将描述转换为引擎所需字段。ACP 交付完整服务器，必须为该服务器配置经管理员核实的 `exportedTools`；本次允许的工具集合须完全一致。需要细粒度授权时由宿主管理的 MCP 服务验证每次调用。
+- 生产宿主在同一事务内写入事实、投影、回执和游标，再 ACK。进程内保留最近 2048 个事件和约 8 MiB 重放窗口。若历史已被清除，宿主从持久库恢复。遇到无法核实的外部副作用记录为 unknown 并核对。
+- Linux worker 管理原生子进程组，收到 EOF、SIGTERM、取消或超时后执行终止与回收。对可能脱离进程组的第三方程序，部署者应使用独立容器或 cgroup 作为资源边界。机器掉电或 worker 被 SIGKILL 后，宿主按已确认的进程身份和原生会话核对，恢复结果保留 interrupted。
+- 运行 `doctor` 检查注册的命令和编译特性。文件存在会显示 installed_unverified。模型可用性以实际调用结果为准。
+
+## 部署与回退
+
+执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
+
+每个版本解包到独立目录，宿主启动新 worker 时从 `current` 选择版本。切版前用测试工作区完成一次握手、真实回答与清理，再原子更新 `current` 链接。原有 worker 完成本轮后退出。保留上一版本及其 bridge 和引擎版本，回退时将新请求路由回上一版本。两版共享的租约、游标及外部操作回执继续由宿主持久化。

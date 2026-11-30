@@ -1,0 +1,22 @@
+[package]
+name = "agent-kernel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Rust worker and host protocol for command-line agents and ACP sessions"
+repository = "https://github.com/shiluyuan/agent-kernel"
+readme = "README.md"
+include = ["/Cargo.toml", "/Cargo.lock", "/src/**", "/docs/contracts/*.json", "/README.md"]
+
+[features]
+acp-v2 = ["agent-client-protocol/unstable_protocol_v2"]
+
+[dependencies]
+agent-client-protocol = "=5.6.1"
+anyhow = "1"
+jsonschema = { version = "0.33", default-features = false }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time", "signal"] }
+tokio-util = { version = "0.7", features = ["compat"] }

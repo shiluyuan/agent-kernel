@@ -1,0 +1,307 @@
+// Exercises the installed vendor SDKs and their actual CLI children against loopback HTTP.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createKernelClient } from "../bindings/node/index.mjs";
+const root = fileURLToPath(new URL("../", import.meta.url)),
+  binary = resolve(
+    process.env.KERNEL_BIN ?? join(root, "target/debug/agent-kernel"),
+  );
+const expected = "Transport checked.";
+async function endpoint(ask = false) {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, "http://localhost").pathname;
+    if (!path.endsWith("/messages")) {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify(
+          path.includes("models")
+            ? {
+                data: [
+                  {
+                    id: "deepseek-v4-flash",
+                    type: "model",
+                    display_name: "DeepSeek",
+                  },
+                ],
+              }
+            : { input_tokens: 5 },
+        ),
+      );
+      return;
+    }
+    let bytes = "";
+    for await (const chunk of req) bytes += chunk;
+    const input = JSON.parse(bytes);
+    requests.push({
+      model: input.model,
+      tools: (input.tools ?? []).map((t) => t.name),
+    });
+    const msg = {
+      id: "msg_" + requests.length,
+      type: "message",
+      role: "assistant",
+      model: input.model,
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 8, output_tokens: 0 },
+    };
+    if (!input.stream) {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          ...msg,
+          content: [{ type: "text", text: expected }],
+          stop_reason: "end_turn",
+        }),
+      );
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+    });
+    const frames = [
+      { type: "message_start", message: msg },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: expected },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 3 },
+      },
+      { type: "message_stop" },
+    ];
+    if (
+      ask &&
+      Array.isArray(input.tools) &&
+      input.tools.some((t) => t.name === "ask_user_question") &&
+      !JSON.stringify(input.messages).includes("tool_result")
+    ) {
+      frames[1].content_block = {
+        type: "tool_use",
+        id: "call_question",
+        name: "ask_user_question",
+        input: {},
+      };
+      frames[2].delta = {
+        type: "input_json_delta",
+        partial_json: JSON.stringify({
+          questions: [
+            {
+              id: "format",
+              question: "Choose a format",
+              options: [
+                { label: "Short", description: "Short form" },
+                { label: "Long", description: "Long form" },
+              ],
+            },
+          ],
+        }),
+      };
+      frames[4].delta.stop_reason = "tool_use";
+    }
+    for (const data of frames)
+      res.write(
+        "event: " + data.type + "\ndata: " + JSON.stringify(data) + "\n\n",
+      );
+    res.end();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    url: "http://127.0.0.1:" + server.address().port,
+    requests,
+    stop: () => new Promise((r) => server.close(r)),
+  };
+}
+for (const mode of ["dsh", "claude", "acp-v1", "dsh-questions"]) {
+  const ask = mode === "dsh-questions",
+    engine = ask ? "dsh" : mode;
+  test(
+    mode + " official SDK, real CLI, HTTP model transport and final projection",
+    { timeout: 95000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), "kernel-sdk-"));
+      t.after(() => rm(dir, { force: true, recursive: true }));
+      const api = await endpoint(ask);
+      t.after(api.stop);
+      const home = join(dir, "home"),
+        dshHome = join(dir, "dsh");
+      await mkdir(home);
+      await mkdir(dshHome);
+      const path = join(dir, "config.json");
+      const acp = engine === "acp-v1";
+      const program = {
+        command: process.execPath,
+        args: acp
+          ? [
+              join(
+                root,
+                "bridges/sdk-node/node_modules/@deepseek-ai/dsh/lib/bin.js",
+              ),
+              "--profile",
+              "acp",
+            ]
+          : [join(root, "bridges/sdk-node/bridge.mjs")],
+        env: {
+          HOME: home,
+          DSH_HOME: dshHome,
+          PATH: dirname(process.execPath) + ":/usr/bin:/bin",
+          DSH_BASE_URL: api.url,
+          DEEPSEEK_BASE_URL: api.url,
+          ANTHROPIC_BASE_URL: api.url,
+          DEEPSEEK_API_KEY: "loopback-fixture",
+          ANTHROPIC_API_KEY: "loopback-fixture",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          NO_PROXY: "127.0.0.1,localhost",
+        },
+      };
+      await writeFile(
+        path,
+        JSON.stringify({
+          workspaces: { test: dir },
+          policies: {
+            p: {
+              backends: [engine],
+              workspaces: ["test"],
+              acpAgents: ["harness"],
+              capabilities: ask
+                ? ["native-resume", "interaction"]
+                : ["native-resume", "stream"],
+            },
+          },
+          acpAgents: { harness: program },
+          backends: { [engine]: program },
+          timeoutSeconds: 65,
+        }),
+      );
+      const events = [];
+      const client = await createKernelClient({
+        binary,
+        config: path,
+        commitEvent: async (e) => {
+          events.push(e);
+          if (e.type === "interaction.requested")
+            await client.answer(e.data.requestId, { format: "Short" });
+        },
+      });
+      t.after(() => client.close());
+      await client.start({
+        executionId: "em",
+        epoch: "1",
+        sessionId: "s",
+        runId: "r",
+        backend: engine,
+        workspaceRef: "test",
+        policyRef: "p",
+        input: "Say transport checked.",
+        requiredCapabilities: [],
+        agentRef: acp ? "harness" : undefined,
+        model: acp
+          ? undefined
+          : engine === "dsh"
+            ? "deepseek-v4-flash"
+            : "claude-sonnet-4-6",
+      });
+      const end = await client.completion;
+      assert.equal(
+        end.data.outcome,
+        "succeeded",
+        JSON.stringify({
+          end: end.data,
+          requests: api.requests,
+          events: events.map((e) => [
+            e.type,
+            e.type === "message.completed" ? e.data.text.slice(0, 160) : null,
+          ]),
+        }),
+      );
+      if (ask) assert.ok(events.some((e) => e.type === "interaction.answered"));
+      assert.equal(end.data.cleanup, "confirmed");
+      assert.ok(api.requests.length > 0);
+      assert.ok(
+        events.some(
+          (e) => e.type === "message.completed" && e.data.text === expected,
+        ),
+      );
+      assert.equal(
+        events.filter((e) => e.type === "runtime.session_bound").length,
+        1,
+      );
+      if (!acp && !ask) {
+        await client.close();
+        const resumed = [];
+        const next = await createKernelClient({
+          binary,
+          config: path,
+          commitEvent: (e) => resumed.push(e),
+        });
+        try {
+          const id = events.find((e) => e.type === "runtime.session_bound").data
+            .nativeSessionId;
+          await next.start({
+            executionId: "resume",
+            epoch: "2",
+            sessionId: "s",
+            runId: "r2",
+            backend: engine,
+            workspaceRef: "test",
+            policyRef: "p",
+            input: "Check transport again.",
+            requiredCapabilities: ["native-resume"],
+            nativeSessionId: id,
+            model: engine === "dsh" ? "deepseek-v4-flash" : "claude-sonnet-4-6",
+          });
+          const end = await next.completion;
+          assert.equal(end.data.outcome, "succeeded", String(end.data.reason));
+          assert.equal(
+            resumed.find((e) => e.type === "runtime.session_bound").data
+              .nativeSessionId,
+            id,
+          );
+          assert.ok(
+            resumed.some(
+              (e) => e.type === "message.completed" && e.data.text === expected,
+            ),
+          );
+        } finally {
+          await next.close();
+        }
+      }
+      if (!acp)
+        assert.ok(
+          !api.requests.some((r) =>
+            r.tools.some((name) =>
+              [
+                "bash",
+                "read",
+                "write",
+                "edit",
+                "powershell",
+                "str_replace_editor",
+                "Bash",
+                "Read",
+                "Edit",
+                "Write",
+              ].includes(name),
+            ),
+          ),
+        );
+    },
+  );
+}

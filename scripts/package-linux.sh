@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+[ "$(uname -s)" = Linux ] || { echo 'Linux builder required' >&2; exit 1; }
+out=${1:-"$root/target/packages"}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+cargo build --locked --release
+binary=${CARGO_TARGET_DIR:-target}/release/agent-kernel
+version=$("$binary" --version | cut -d' ' -f2)
+name="agent-kernel-$version-linux-$(uname -m)"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+base="$stage/$name"
+mkdir -p "$base/bin" "$base/bridges/sdk-node" "$base/bindings" "$base/docs" "$base/examples"
+install -m 755 "$binary" "$base/bin/agent-kernel"
+cp README.md "$base/"
+cp docs/release.md "$base/docs/"
+cp -R docs/contracts "$base/docs/"
+cp bridges/sdk-node/*.mjs bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
+cp -R bindings/node "$base/bindings/"
+cp examples/run.mjs "$base/examples/"
+epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$stage/$name.tar.gz" "$name"
+mv "$stage/$name.tar.gz" "$out/$name.tar.gz"
+(cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+echo "$out/$name.tar.gz"

@@ -1,0 +1,184 @@
+use crate::{session::Session, wire};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    time::{Instant, sleep, timeout},
+};
+
+pub struct Pipes {
+    pub input: ChildStdin,
+    pub output: BufReader<ChildStdout>,
+}
+impl Pipes {
+    pub async fn read(&mut self) -> Result<Value> {
+        wire::read_frame(&mut self.output)
+            .await?
+            .context("backend closed its output")
+    }
+    pub async fn write(&mut self, value: Value) -> Result<()> {
+        let mut buf = serde_json::to_vec(&value)?;
+        ensure!(buf.len() <= wire::FRAME_LIMIT, "native frame too large");
+        buf.push(b'\n');
+        self.input.write_all(&buf).await?;
+        self.input.flush().await?;
+        Ok(())
+    }
+}
+pub struct Managed {
+    child: Child,
+    pid: u32,
+}
+impl Managed {
+    pub fn spawn(s: &Session) -> Result<(Self, Pipes)> {
+        let c = s.launch();
+        let p = &c.program;
+        let mut command = Command::new(&p.command);
+        command
+            .args(&p.args)
+            .current_dir(&c.dir)
+            .env_clear()
+            .envs(&p.env);
+        for key in &p.inherit_env {
+            if let Some(v) = std::env::var_os(key) {
+                command.env(key, v);
+            }
+        }
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = command
+            .spawn()
+            .context("failed to start configured backend")?;
+        let pid = child.id().context("missing child pid")?;
+        let pipes = Pipes {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+        };
+        Ok((Self { child, pid }, pipes))
+    }
+    pub fn identity(&self) -> Result<Value> {
+        #[cfg(target_os = "linux")]
+        {
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.pid))?;
+            let start = stat
+                .rsplit_once(") ")
+                .context("process stat")?
+                .1
+                .split_whitespace()
+                .nth(19)
+                .context("process start time")?;
+            let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+            Ok(json!({"pid":self.pid,"hostIdentity":boot.trim(),"startIdentity":start}))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            anyhow::bail!("verified process identity requires Linux")
+        }
+    }
+    #[cfg(unix)]
+    pub async fn stop(&mut self) -> bool {
+        let group = -(self.pid as i32);
+        for (signal, secs) in [(libc::SIGTERM, 1), (libc::SIGKILL, 2)] {
+            // This group was created by Command::process_group(0) for this execution.
+            unsafe {
+                libc::kill(group, signal);
+            }
+            let deadline = Instant::now() + Duration::from_secs(secs);
+            if timeout(
+                deadline.saturating_duration_since(Instant::now()),
+                self.child.wait(),
+            )
+            .await
+            .is_err()
+            {
+                continue;
+            }
+            loop {
+                #[cfg(target_os = "linux")]
+                unsafe {
+                    while libc::waitpid(group, std::ptr::null_mut(), libc::WNOHANG) > 0 {}
+                }
+                if unsafe { libc::kill(group, 0) } == -1
+                    && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+                {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
+                sleep(Duration::from_millis(25)).await;
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    pub async fn stop(&mut self) -> bool {
+        let _ = self.child.kill().await;
+        false
+    }
+}
+pub fn subreaper() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+pub async fn run(s: Session) {
+    let mut process = None;
+    let work = async {
+        s.emit(
+            "execution.prepared",
+            json!({"backend":s.launch().spec.backend}),
+        )
+        .await?;
+        let (child, pipes) = Managed::spawn(&s)?;
+        process = Some(child);
+        let id = process.as_ref().unwrap().identity()?;
+        s.barrier("runtime.process_bound", id).await?;
+        if s.launch().spec.backend != "acp-v1" {
+            s.emit(
+                "capabilities.updated",
+                json!({"enabled":s.launch().features}),
+            )
+            .await?;
+        }
+        match s.launch().spec.backend.as_str() {
+            "codex" => crate::codex::run(&s, pipes).await,
+            "dsh" | "claude" => crate::bridge::run(&s, pipes).await,
+            "acp-v1" => crate::acp::run(&s, pipes).await,
+            #[cfg(feature = "acp-v2")]
+            "acp-v2" => crate::acp2::run(&s, pipes).await,
+            _ => anyhow::bail!("unsupported backend"),
+        }
+    };
+    let (outcome, reason) = tokio::select! {
+        biased;
+        _=s.cancelled()=>("cancelled",None),
+        r=timeout(Duration::from_secs(s.launch().timeout),work)=>match r{
+            Ok(Ok(outcome))=>(outcome,None),Ok(Err(e))=>("failed",Some(e.to_string())),
+            Err(_)=>("interrupted",Some("execution deadline exceeded".into()))
+        }
+    };
+    // Adapters only return a native outcome once the backend confirms it.
+    if reason.is_none() && outcome != "cancelled" {
+        let _ = s.emit("run.native_ended", json!({"outcome":outcome})).await;
+    }
+    s.expire().await;
+    let clean = match process {
+        Some(mut child) => child.stop().await,
+        None => true,
+    };
+    let mut result = json!({"outcome":if clean{outcome}else{"interrupted"},"cleanup":if clean{"confirmed"}else{"unconfirmed"}});
+    if let Some(why) = reason {
+        result["reason"] = json!(why.chars().take(400).collect::<String>());
+    }
+    let _ = s.emit("run.closed", result).await;
+}

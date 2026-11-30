@@ -1,0 +1,91 @@
+use anyhow::{Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{collections::HashMap, sync::LazyLock};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+
+pub const FRAME_LIMIT: usize = 2 * 1024 * 1024;
+pub async fn read_frame<R: AsyncBufRead + Unpin>(r: &mut R) -> Result<Option<Value>> {
+    let mut frame = Vec::new();
+    loop {
+        let buf = r.fill_buf().await?;
+        if buf.is_empty() {
+            if frame.is_empty() {
+                return Ok(None);
+            }
+            bail!("truncated frame");
+        }
+        let end = buf.iter().position(|b| *b == b'\n');
+        let n = end.unwrap_or(buf.len());
+        ensure!(frame.len() + n <= FRAME_LIMIT, "frame exceeds 2 MiB");
+        frame.extend_from_slice(&buf[..n]);
+        r.consume(n + usize::from(end.is_some()));
+        if end.is_some() {
+            return Ok(Some(serde_json::from_slice(&frame)?));
+        }
+    }
+}
+fn validator(s: &Value) -> jsonschema::Validator {
+    jsonschema::validator_for(s).expect("bundled schema")
+}
+static METHODS: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::new(|| {
+    let s: Value =
+        serde_json::from_str(include_str!("../docs/contracts/host-rpc.schema.json")).unwrap();
+    s["$defs"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), validator(v)))
+        .collect()
+});
+static EVENT: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    validator(
+        &serde_json::from_str(include_str!("../docs/contracts/runtime-event.schema.json")).unwrap(),
+    )
+});
+pub fn params(method: &str, v: &Value) -> bool {
+    METHODS
+        .get(&format!("params.{method}"))
+        .is_some_and(|s| s.is_valid(v))
+}
+pub fn result(method: &str, v: &Value) -> bool {
+    METHODS
+        .get(&format!("result.{method}"))
+        .is_some_and(|s| s.is_valid(v))
+}
+pub fn runtime(e: &Value) -> bool {
+    EVENT.is_valid(e)
+}
+pub fn ok(id: &Value, result: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"result":result})
+}
+pub fn error(id: &Value, code: i32, kind: &str, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message,"data":{"kind":kind,"retryable":false}}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn bounded_reader_handles_crlf_truncation_and_overflow() {
+        let mut ok = &b"{\"v\":42}\r\nnull\n"[..];
+        assert_eq!(read_frame(&mut ok).await.unwrap(), Some(json!({"v":42})));
+        assert_eq!(read_frame(&mut ok).await.unwrap(), Some(Value::Null));
+        assert_eq!(read_frame(&mut ok).await.unwrap(), None);
+        let mut partial = &b"{}"[..];
+        assert!(read_frame(&mut partial).await.is_err());
+        let too_large = vec![b' '; FRAME_LIMIT + 1];
+        assert!(read_frame(&mut too_large.as_slice()).await.is_err());
+    }
+    #[test]
+    fn example_trace_obeys_runtime_and_control_validators() {
+        let spec = json!({"versions":[1],"requiredFeatures":["durable-ack"]});
+        assert!(params("kernel.initialize", &spec));
+        assert!(!params(
+            "kernel.initialize",
+            &json!({"versions":[1],"extra":true})
+        ));
+        assert!(!runtime(
+            &json!({"type":"run.closed","data":{"outcome":"succeeded","cleanup":"unconfirmed"}})
+        ));
+    }
+}

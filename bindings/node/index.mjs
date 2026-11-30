@@ -1,0 +1,201 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { Buffer } from "node:buffer";
+
+/** One OS worker owns one execution lease. commitEvent must return only after durable commit. */
+export async function createKernelClient({
+  binary,
+  config,
+  commitEvent,
+  invokeTool,
+  env = process.env,
+  requestTimeoutMs = 20000,
+}) {
+  if (typeof commitEvent !== "function")
+    throw Error("A durable commitEvent callback is required");
+  const child = spawn(binary, ["serve", "--stdio", "--config", config], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env,
+  });
+  const pending = new Map();
+  let next = 0,
+    consumed = 0n,
+    chain = Promise.resolve(),
+    lease,
+    closing = false,
+    started = false,
+    finished = false,
+    failure;
+  let done, fail;
+  const completion = new Promise((yes, no) => {
+    done = yes;
+    fail = no;
+  });
+  completion.catch(() => {});
+  const exited = once(child, "close").catch(() => {});
+  const write = (frame) =>
+    new Promise((resolve, reject) =>
+      child.stdin.write(JSON.stringify(frame) + "\n", (e) =>
+        e ? reject(e) : resolve(),
+      ),
+    );
+  const fatal = (e) => {
+    if (failure) return;
+    failure = e instanceof Error ? e : Error(String(e));
+    for (const r of pending.values()) {
+      clearTimeout(r.timer);
+      r.reject(failure);
+    }
+    pending.clear();
+    fail(failure);
+    child.stdin.end();
+  };
+  child.once("error", fatal);
+  child.stdin.on("error", fatal);
+  function request(method, params) {
+    if (failure) return Promise.reject(failure);
+    const id = "h:" + String(++next);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(Error("Kernel request timed out: " + method));
+      }, requestTimeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      write({ jsonrpc: "2.0", id, method, params }).catch(fatal);
+    });
+  }
+  function owns(v) {
+    return (
+      lease && lease.executionId === v.executionId && lease.epoch === v.epoch
+    );
+  }
+  function receive(frame) {
+    if (frame.jsonrpc !== "2.0") throw Error("Invalid worker frame");
+    if (frame.method === "runtime.event") {
+      const event = frame.params;
+      if (!owns(event)) throw Error("Unexpected worker lease");
+      chain = chain
+        .then(async () => {
+          if (failure) return;
+          const seq = BigInt(event.runtimeSequence);
+          if (seq > consumed + 1n) throw Error("Gap in runtime event stream");
+          // Call the store even on replay. It must compare content for an existing source key.
+          await commitEvent(event);
+          consumed = consumed > seq ? consumed : seq;
+          await request("events.ack", { ...lease, through: String(consumed) });
+          if (event.type === "run.closed" && !finished) {
+            finished = true;
+            done(event);
+          }
+        })
+        .catch(fatal);
+      return;
+    }
+    if (frame.method === "host.tool.invoke") {
+      const p = frame.params;
+      Promise.resolve()
+        .then(() => {
+          if (!owns(p) || !invokeTool)
+            return { status: "denied", error: "Tool unavailable" };
+          return invokeTool(p);
+        })
+        .then(
+          (result) => write({ jsonrpc: "2.0", id: frame.id, result }),
+          () =>
+            write({
+              jsonrpc: "2.0",
+              id: frame.id,
+              result: { status: "unknown", error: "Host tool failed" },
+            }),
+        )
+        .catch(fatal);
+      return;
+    }
+    const r = pending.get(frame.id);
+    if (!r) return;
+    clearTimeout(r.timer);
+    pending.delete(frame.id);
+    if (frame.error) {
+      const e = Error(frame.error.message);
+      e.kind = frame.error.data?.kind;
+      r.reject(e);
+    } else r.resolve(frame.result);
+  }
+  (async () => {
+    let tail = Buffer.alloc(0);
+    const max = 2 * 1024 * 1024;
+    for await (const bytes of child.stdout) {
+      const all = Buffer.concat([tail, bytes]);
+      let from = 0,
+        at;
+      while ((at = all.indexOf(10, from)) >= 0) {
+        if (at - from > max) throw Error("Worker frame too large");
+        receive(JSON.parse(all.toString("utf8", from, at)));
+        from = at + 1;
+      }
+      tail = all.subarray(from);
+      if (tail.length > max) throw Error("Worker frame too large");
+    }
+    if (tail.length || !closing || pending.size)
+      throw Error("Kernel exited before shutdown completed");
+  })().catch(fatal);
+  try {
+    await request("kernel.initialize", {
+      versions: [1],
+      requiredFeatures: ["durable-ack"],
+    });
+  } catch (e) {
+    fatal(e);
+    await exited;
+    throw e;
+  }
+  return {
+    pid: child.pid,
+    completion,
+    async start(spec) {
+      if (
+        lease &&
+        (lease.executionId !== spec.executionId || lease.epoch !== spec.epoch)
+      )
+        throw Error("Worker is already bound");
+      lease = { executionId: spec.executionId, epoch: spec.epoch };
+      const ack = await request("run.start", spec);
+      started = true;
+      return ack;
+    },
+    replay: (after = "0") => request("events.replay", { ...lease, after }),
+    cancel: (scope = "turn", clientRequestId = randomUUID()) =>
+      request("run.cancel", { ...lease, scope, clientRequestId }),
+    answer: (requestId, answers, clientRequestId = randomUUID()) =>
+      request("interaction.answer", {
+        ...lease,
+        requestId,
+        answers,
+        clientRequestId,
+      }),
+    resolveApproval: (requestId, optionId, clientRequestId = randomUUID()) =>
+      request("approval.resolve", {
+        ...lease,
+        requestId,
+        optionId,
+        clientRequestId,
+      }),
+    async close() {
+      if (!closing) {
+        closing = true;
+        try {
+          if (started && !finished && !failure) {
+            await this.cancel("session");
+            await completion;
+          }
+          await chain;
+          if (!failure) await request("kernel.shutdown", {});
+        } finally {
+          child.stdin.end();
+        }
+      }
+      await exited;
+    },
+  };
+}

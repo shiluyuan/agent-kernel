@@ -1,0 +1,3 @@
+- id: llm-deepseek
+  config:
+    baseURL: !!js process.env.DSH_BASE_URL
