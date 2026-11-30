@@ -1,0 +1,567 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:shiluyuan:agent-kernel:runtime-event:1",
+  "title": "Agent Kernel runtime event v1",
+  "type": "object",
+  "properties": {
+    "eventVersion": {"const": 1},
+    "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+    "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+    "sessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+    "runId": {"anyOf": [{"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}, {"type": "null"}]},
+    "scope": {"enum": ["run", "session"]},
+    "runtimeSequence": {"type": "string", "pattern": "^[1-9][0-9]*$"},
+    "type": {
+      "enum": [
+        "message.delta",
+        "message.completed",
+        "reasoning.delta",
+        "reasoning.completed",
+        "tool.input.delta",
+        "tool.input.ready",
+        "tool.started",
+        "tool.progress",
+        "tool.completed",
+        "interaction.requested",
+        "interaction.answered",
+        "approval.requested",
+        "approval.resolved",
+        "interaction.expired",
+        "approval.expired",
+        "activity.snapshot",
+        "activity.delta",
+        "usage.observed",
+        "execution.prepared",
+        "runtime.process_bound",
+        "runtime.session_bound",
+        "run.input_accepted",
+        "run.native_ended",
+        "run.closed",
+        "delegation.observed",
+        "capabilities.updated",
+        "session.state_observed",
+        "diagnostic"
+      ]
+    },
+    "data": {"type": "object"}
+  },
+  "required": ["eventVersion", "executionId", "epoch", "sessionId", "runId", "scope", "runtimeSequence", "type", "data"],
+  "additionalProperties": false,
+  "$defs": {
+    "choice": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "label": {"type": "string", "minLength": 1}
+      },
+      "required": ["id", "label"],
+      "additionalProperties": false
+    },
+    "question": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "prompt": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["text", "single", "multiple"]},
+        "required": {"type": "boolean"},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/choice"}, "minItems": 1}
+      },
+      "required": ["id", "prompt", "kind", "required"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["single", "multiple"]}}},
+          "then": {"required": ["options"]}
+        }
+      ]
+    },
+    "approvalOption": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "label": {"type": "string", "minLength": 1},
+        "effect": {"enum": ["allow", "deny"]},
+        "scope": {"enum": ["once", "session", "persistent"]}
+      },
+      "required": ["id", "label", "effect", "scope"],
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "label": {"type": "string", "minLength": 1},
+        "status": {"enum": ["pending", "running", "succeeded", "failed", "skipped", "cancelled"]}
+      },
+      "required": ["id", "label", "status"],
+      "additionalProperties": false
+    },
+    "answers": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+      "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "uniqueItems": true}]}
+    },
+    "message.delta": {
+      "type": "object",
+      "properties": {
+        "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string"},
+        "role": {"enum": ["user", "assistant", "system"]}
+      },
+      "required": ["messageId", "text", "role"],
+      "additionalProperties": false
+    },
+    "message.completed": {
+      "type": "object",
+      "properties": {
+        "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string"},
+        "role": {"enum": ["user", "assistant", "system"]}
+      },
+      "required": ["messageId", "text", "role"],
+      "additionalProperties": false
+    },
+    "reasoning.delta": {
+      "type": "object",
+      "properties": {
+        "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string"},
+        "visibility": {"const": "public-summary"}
+      },
+      "required": ["messageId", "text", "visibility"],
+      "additionalProperties": false
+    },
+    "reasoning.completed": {
+      "type": "object",
+      "properties": {
+        "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string"},
+        "visibility": {"const": "public-summary"}
+      },
+      "required": ["messageId", "text", "visibility"],
+      "additionalProperties": false
+    },
+    "tool.input.delta": {
+      "type": "object",
+      "properties": {
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string"}
+      },
+      "required": ["callId", "name", "text"],
+      "additionalProperties": false
+    },
+    "tool.input.ready": {
+      "type": "object",
+      "properties": {
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {}
+      },
+      "required": ["callId", "name", "input"],
+      "additionalProperties": false
+    },
+    "tool.started": {
+      "type": "object",
+      "properties": {
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {}
+      },
+      "required": ["callId", "name"],
+      "additionalProperties": false
+    },
+    "tool.progress": {
+      "type": "object",
+      "properties": {
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "message": {"type": "string"},
+        "completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "total": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      },
+      "required": ["callId", "message"],
+      "additionalProperties": false
+    },
+    "tool.completed": {
+      "type": "object",
+      "properties": {
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "status": {"enum": ["succeeded", "failed", "denied", "cancelled", "unknown"]},
+        "output": {},
+        "contentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "error": {"type": "string"}
+      },
+      "required": ["callId", "status"],
+      "additionalProperties": false
+    },
+    "interaction.requested": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "title": {"type": "string", "minLength": 1},
+        "questions": {"type": "array", "items": {"$ref": "#/$defs/question"}, "minItems": 1}
+      },
+      "required": ["requestId", "title", "questions"],
+      "additionalProperties": false
+    },
+    "interaction.answered": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "answers": {"$ref": "#/$defs/answers"}
+      },
+      "required": ["requestId", "answers"],
+      "additionalProperties": false
+    },
+    "approval.requested": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "title": {"type": "string", "minLength": 1},
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/approvalOption"}, "minItems": 1}
+      },
+      "required": ["requestId", "title", "options"],
+      "additionalProperties": false
+    },
+    "approval.resolved": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "optionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["requestId", "optionId"],
+      "additionalProperties": false
+    },
+    "interaction.expired": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "reason": {"enum": ["timeout", "cancelled", "replaced", "run_closed", "dismissed"]}
+      },
+      "required": ["requestId", "reason"],
+      "additionalProperties": false
+    },
+    "approval.expired": {
+      "type": "object",
+      "properties": {
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "reason": {"enum": ["timeout", "cancelled", "replaced", "run_closed", "dismissed"]}
+      },
+      "required": ["requestId", "reason"],
+      "additionalProperties": false
+    },
+    "activity.snapshot": {
+      "type": "object",
+      "properties": {
+        "activityId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "kind": {"enum": ["plan", "step", "progress"]},
+        "title": {"type": "string", "minLength": 1},
+        "status": {"enum": ["queued", "running", "succeeded", "failed", "cancelled", "interrupted"]},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+        "completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "total": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      },
+      "required": ["activityId", "revision", "kind", "title", "status"],
+      "additionalProperties": false
+    },
+    "activity.delta": {
+      "type": "object",
+      "properties": {
+        "activityId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "baseRevision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "changes": {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string", "minLength": 1},
+            "status": {"enum": ["queued", "running", "succeeded", "failed", "cancelled", "interrupted"]},
+            "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+            "completed": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+            "total": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+          },
+          "required": [],
+          "additionalProperties": false,
+          "minProperties": 1
+        }
+      },
+      "required": ["activityId", "baseRevision", "revision", "changes"],
+      "additionalProperties": false
+    },
+    "usage.observed": {
+      "type": "object",
+      "properties": {
+        "observationId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "scope": {"enum": ["request", "run", "session"]},
+        "mode": {"enum": ["delta", "snapshot", "cumulative"]},
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "input": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "output": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "cacheRead": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "cacheWrite": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "reasoning": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "contextUsed": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]},
+            "contextLimit": {"anyOf": [{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}, {"type": "null"}]}
+          }
+        },
+        "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "final": {"type": "boolean"}
+      },
+      "required": ["observationId", "revision", "scope", "mode", "counts"],
+      "additionalProperties": false
+    },
+    "execution.prepared": {
+      "type": "object",
+      "properties": {"backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]}},
+      "required": ["backend"],
+      "additionalProperties": false
+    },
+    "runtime.process_bound": {
+      "type": "object",
+      "properties": {
+        "pid": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "startIdentity": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "hostIdentity": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["pid", "startIdentity", "hostIdentity"],
+      "additionalProperties": false
+    },
+    "runtime.session_bound": {
+      "type": "object",
+      "properties": {
+        "nativeSessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "nativeTurnId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["nativeSessionId"],
+      "additionalProperties": false
+    },
+    "run.input_accepted": {
+      "type": "object",
+      "properties": {
+        "receiptId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "nativeTurnId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "run.native_ended": {
+      "type": "object",
+      "properties": {
+        "outcome": {"enum": ["succeeded", "failed", "cancelled", "interrupted"]},
+        "reason": {"type": "string"}
+      },
+      "required": ["outcome"],
+      "additionalProperties": false
+    },
+    "run.closed": {
+      "type": "object",
+      "properties": {
+        "outcome": {"enum": ["succeeded", "failed", "cancelled", "interrupted"]},
+        "cleanup": {"enum": ["confirmed", "unconfirmed"]},
+        "reason": {"type": "string"}
+      },
+      "required": ["outcome", "cleanup"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"cleanup": {"const": "unconfirmed"}}},
+          "then": {"properties": {"outcome": {"const": "interrupted"}}}
+        }
+      ]
+    },
+    "delegation.observed": {
+      "type": "object",
+      "properties": {
+        "nativeChildId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "phase": {"enum": ["started", "updated", "ended"]},
+        "agentId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "summary": {"type": "string"},
+        "background": {"type": "boolean"}
+      },
+      "required": ["nativeChildId", "phase"],
+      "additionalProperties": false
+    },
+    "capabilities.updated": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "uniqueItems": true
+        },
+        "limitations": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["enabled"],
+      "additionalProperties": false
+    },
+    "session.state_observed": {
+      "type": "object",
+      "properties": {
+        "nativeSessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "state": {"enum": ["unknown", "running", "idle", "requires_action"]},
+        "detail": {"type": "string"}
+      },
+      "required": ["nativeSessionId", "state"],
+      "additionalProperties": false
+    },
+    "diagnostic": {
+      "type": "object",
+      "properties": {
+        "code": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "severity": {"enum": ["info", "warning", "error"]},
+        "message": {"type": "string"}
+      },
+      "required": ["code", "severity", "message"],
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"type": {"const": "message.delta"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/message.delta"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "message.completed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/message.completed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "reasoning.delta"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/reasoning.delta"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "reasoning.completed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/reasoning.completed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "tool.input.delta"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tool.input.delta"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "tool.input.ready"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tool.input.ready"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "tool.started"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tool.started"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "tool.progress"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tool.progress"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "tool.completed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/tool.completed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "interaction.requested"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/interaction.requested"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "interaction.answered"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/interaction.answered"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "approval.requested"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/approval.requested"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "approval.resolved"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/approval.resolved"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "interaction.expired"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/interaction.expired"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "approval.expired"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/approval.expired"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "activity.snapshot"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/activity.snapshot"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "activity.delta"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/activity.delta"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "usage.observed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/usage.observed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "execution.prepared"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/execution.prepared"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "runtime.process_bound"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/runtime.process_bound"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "runtime.session_bound"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/runtime.session_bound"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "run.input_accepted"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/run.input_accepted"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "run.native_ended"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/run.native_ended"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "run.closed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/run.closed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "delegation.observed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/delegation.observed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "capabilities.updated"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/capabilities.updated"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "session.state_observed"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/session.state_observed"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "diagnostic"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/diagnostic"}}}
+    },
+    {
+      "if": {"properties": {"scope": {"const": "run"}}},
+      "then": {"properties": {"runId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}}}
+    },
+    {
+      "if": {"properties": {"scope": {"const": "session"}}},
+      "then": {
+        "properties": {
+          "runId": {"type": "null"},
+          "type": {
+            "enum": [
+              "session.state_observed",
+              "usage.observed",
+              "diagnostic",
+              "capabilities.updated",
+              "delegation.observed",
+              "message.delta",
+              "message.completed"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"type": {"const": "session.state_observed"}}},
+      "then": {"properties": {"scope": {"const": "session"}}}
+    }
+  ]
+}

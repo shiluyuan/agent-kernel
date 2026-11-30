@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:shiluyuan:agent-kernel:host-rpc:1",
+  "title": "Agent Kernel Host RPC v1",
+  "$defs": {
+    "params.kernel.initialize": {
+      "type": "object",
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "requiredFeatures": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "uniqueItems": true
+        }
+      },
+      "required": ["versions", "requiredFeatures"],
+      "additionalProperties": false
+    },
+    "params.run.start": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "sessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "runId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]},
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {"type": "string", "minLength": 1},
+        "requiredCapabilities": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "uniqueItems": true
+        },
+        "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "systemPrompt": {"type": "string", "minLength": 1},
+        "credentialRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "nativeSessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+              "transport": {"enum": ["callback", "mcp"]}
+            },
+            "required": ["name", "transport"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "executionId",
+        "epoch",
+        "sessionId",
+        "runId",
+        "backend",
+        "workspaceRef",
+        "policyRef",
+        "input",
+        "requiredCapabilities"
+      ],
+      "additionalProperties": false
+    },
+    "params.events.ack": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "through": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}
+      },
+      "required": ["executionId", "epoch", "through"],
+      "additionalProperties": false
+    },
+    "params.events.replay": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "after": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}
+      },
+      "required": ["executionId", "epoch", "after"],
+      "additionalProperties": false
+    },
+    "params.interaction.answer": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "answers": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "additionalProperties": {
+            "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "uniqueItems": true}]
+          }
+        }
+      },
+      "required": ["executionId", "epoch", "requestId", "clientRequestId", "answers"],
+      "additionalProperties": false
+    },
+    "params.approval.resolve": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "requestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "optionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["executionId", "epoch", "requestId", "clientRequestId", "optionId"],
+      "additionalProperties": false
+    },
+    "params.run.cancel": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "scope": {"enum": ["turn", "tool", "session", "background"]},
+        "targetId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["executionId", "epoch", "clientRequestId", "scope"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"scope": {"enum": ["tool", "background"]}}},
+          "then": {"required": ["targetId"]}
+        }
+      ]
+    },
+    "params.kernel.shutdown": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "params.host.tool.invoke": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "operationId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "tool": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {}
+      },
+      "required": ["executionId", "epoch", "operationId", "callId", "tool", "input"],
+      "additionalProperties": false
+    },
+    "result.kernel.initialize": {
+      "type": "object",
+      "properties": {
+        "version": {"const": 1},
+        "kernelVersion": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "features": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "uniqueItems": true
+        },
+        "backends": {
+          "type": "array",
+          "items": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]},
+          "uniqueItems": true
+        }
+      },
+      "required": ["version", "kernelVersion", "features", "backends"],
+      "additionalProperties": false
+    },
+    "result.run.start": {
+      "type": "object",
+      "properties": {"accepted": {"const": true}},
+      "required": ["accepted"],
+      "additionalProperties": false
+    },
+    "result.events.ack": {
+      "type": "object",
+      "properties": {"through": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}},
+      "required": ["through"],
+      "additionalProperties": false
+    },
+    "result.events.replay": {
+      "type": "object",
+      "properties": {"through": {"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}},
+      "required": ["through"],
+      "additionalProperties": false
+    },
+    "result.interaction.answer": {
+      "type": "object",
+      "properties": {"accepted": {"const": true}},
+      "required": ["accepted"],
+      "additionalProperties": false
+    },
+    "result.approval.resolve": {
+      "type": "object",
+      "properties": {"accepted": {"const": true}},
+      "required": ["accepted"],
+      "additionalProperties": false
+    },
+    "result.run.cancel": {
+      "type": "object",
+      "properties": {"state": {"enum": ["requested", "already_closed"]}},
+      "required": ["state"],
+      "additionalProperties": false
+    },
+    "result.kernel.shutdown": {
+      "type": "object",
+      "properties": {"accepted": {"const": true}},
+      "required": ["accepted"],
+      "additionalProperties": false
+    },
+    "result.host.tool.invoke": {
+      "type": "object",
+      "properties": {
+        "status": {"enum": ["succeeded", "failed", "denied", "cancelled", "unknown"]},
+        "output": {},
+        "error": {"type": "string"}
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "method": {
+          "enum": [
+            "kernel.initialize",
+            "run.start",
+            "events.ack",
+            "events.replay",
+            "interaction.answer",
+            "approval.resolve",
+            "run.cancel",
+            "kernel.shutdown",
+            "host.tool.invoke"
+          ]
+        },
+        "params": {"type": "object"}
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"method": {"const": "kernel.initialize"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.kernel.initialize"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "run.start"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.run.start"}, "id": {"type": "string", "pattern": "^h:.+"}}
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "events.ack"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.events.ack"}, "id": {"type": "string", "pattern": "^h:.+"}}
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "events.replay"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.events.replay"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "interaction.answer"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.interaction.answer"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "approval.resolve"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.approval.resolve"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "run.cancel"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.run.cancel"}, "id": {"type": "string", "pattern": "^h:.+"}}
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "kernel.shutdown"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.kernel.shutdown"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "host.tool.invoke"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.host.tool.invoke"},
+              "id": {"type": "string", "pattern": "^k:.+"}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "method": {"const": "runtime.event"},
+        "params": {"$ref": "urn:shiluyuan:agent-kernel:runtime-event:1"}
+      },
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "result": {
+          "anyOf": [
+            {"$ref": "#/$defs/result.kernel.initialize"},
+            {"$ref": "#/$defs/result.run.start"},
+            {"$ref": "#/$defs/result.events.ack"},
+            {"$ref": "#/$defs/result.events.replay"},
+            {"$ref": "#/$defs/result.interaction.answer"},
+            {"$ref": "#/$defs/result.approval.resolve"},
+            {"$ref": "#/$defs/result.run.cancel"},
+            {"$ref": "#/$defs/result.kernel.shutdown"},
+            {"$ref": "#/$defs/result.host.tool.invoke"}
+          ]
+        }
+      },
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
+        "id": {
+          "anyOf": [{"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}, {"type": "null"}]
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {"type": "integer"},
+            "message": {"type": "string", "minLength": 1},
+            "data": {
+              "type": "object",
+              "properties": {
+                "kind": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+                "retryable": {"type": "boolean"}
+              },
+              "required": ["kind", "retryable"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["code", "message"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false
+    }
+  ]
+}
