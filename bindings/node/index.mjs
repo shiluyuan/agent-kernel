@@ -19,6 +19,40 @@ export async function createKernelClient({
     env,
   });
   const pending = new Map();
+  const inputReceipts = new Map(),
+    receiptWaiters = new Set();
+  function settleWaiters() {
+    for (const waiter of receiptWaiters) {
+      const state = inputReceipts.get(waiter.key);
+      if (state || finished || failure)
+        waiter.resolve({ state: state ?? "unconfirmed" });
+    }
+  }
+  async function steerAndWait(expectedTurnId, input, clientRequestId) {
+    await request("run.steer", {
+      ...lease,
+      expectedTurnId,
+      input,
+      clientRequestId,
+    });
+    const key = JSON.stringify([expectedTurnId, clientRequestId]);
+    if (inputReceipts.has(key)) return { state: inputReceipts.get(key) };
+    if (finished || failure) return { state: "unconfirmed" };
+    let waiter, timer;
+    try {
+      return await new Promise((resolve) => {
+        waiter = { key, resolve };
+        receiptWaiters.add(waiter);
+        timer = setTimeout(
+          () => resolve({ state: "unconfirmed" }),
+          requestTimeoutMs,
+        );
+      });
+    } finally {
+      clearTimeout(timer);
+      receiptWaiters.delete(waiter);
+    }
+  }
   let next = 0,
     consumed = 0n,
     chain = Promise.resolve(),
@@ -48,6 +82,7 @@ export async function createKernelClient({
       r.reject(failure);
     }
     pending.clear();
+    settleWaiters();
     fail(failure);
     child.stdin.end();
   };
@@ -84,8 +119,17 @@ export async function createKernelClient({
           await commitEvent(event);
           consumed = consumed > seq ? consumed : seq;
           await request("events.ack", { ...lease, through: String(consumed) });
+          if (event.type === "input.receipt") {
+            const { nativeTurnId, clientRequestId, state } = event.data;
+            inputReceipts.set(
+              JSON.stringify([nativeTurnId, clientRequestId]),
+              state,
+            );
+            settleWaiters();
+          }
           if (event.type === "run.closed" && !finished) {
             finished = true;
+            settleWaiters();
             done(event);
           }
         })
@@ -153,6 +197,8 @@ export async function createKernelClient({
   return {
     pid: child.pid,
     completion,
+    catalog: (policyRef, workspaceRef) =>
+      request("kernel.catalog", { policyRef, workspaceRef }),
     async start(spec) {
       if (
         lease &&
@@ -165,6 +211,14 @@ export async function createKernelClient({
       return ack;
     },
     replay: (after = "0") => request("events.replay", { ...lease, after }),
+    steerAndWait,
+    steer: (expectedTurnId, input, clientRequestId) =>
+      request("run.steer", {
+        ...lease,
+        expectedTurnId,
+        input,
+        clientRequestId,
+      }),
     cancel: (scope = "turn", clientRequestId = randomUUID()) =>
       request("run.cancel", { ...lease, scope, clientRequestId }),
     answer: (requestId, answers, clientRequestId = randomUUID()) =>

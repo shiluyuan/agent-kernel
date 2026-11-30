@@ -3,17 +3,123 @@ const send = (v) => process.stdout.write(JSON.stringify(v) + "\n"),
   reply = (id, result) => send({ id, result }),
   thread = "thread-A",
   turn = "turn-A";
-let ready = false;
+let ready = false,
+  roots = [],
+  sandbox;
 const notice = (method, extra) =>
   send({ method, params: { threadId: thread, turnId: turn, ...extra } });
 for await (const line of createInterface({ input: process.stdin })) {
   const f = JSON.parse(line);
   if (f.method === "initialize") reply(f.id, { userAgent: "fixture" });
-  else if (f.method === "thread/start" || f.method === "thread/resume")
+  else if (f.method === "skills/extraRoots/set") {
+    roots = f.params.extraRoots;
+    reply(f.id, {});
+  } else if (f.method === "thread/start" || f.method === "thread/resume") {
+    sandbox = f.params.sandbox;
     reply(f.id, { thread: { id: thread } });
-  else if (f.method === "turn/start") {
+  } else if (f.method === "turn/steer") {
+    if (f.params.expectedTurnId !== turn || f.params.threadId !== thread)
+      throw Error("wrong turn");
+    const text = f.params.input[0].text;
+    if (text === "lose connection") process.exit(0);
+    if (text === "remain pending") continue;
+    if (text === "reject") {
+      send({ id: f.id, error: { code: -32000, message: "native rejection" } });
+      continue;
+    }
+    reply(f.id, { turnId: text === "wrong reply" ? "other" : turn });
+    if (text === "finish")
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+  } else if (f.method === "turn/start") {
     reply(f.id, { turn: { id: turn } });
     const text = f.params.input[0].text;
+    if (text === "workspace") {
+      notice("item/started", {
+        item: {
+          type: "commandExecution",
+          id: "shell",
+          command: "example",
+          status: "inProgress",
+        },
+      });
+      notice("item/commandExecution/outputDelta", {
+        itemId: "shell",
+        delta: "part",
+      });
+      notice("item/completed", {
+        item: {
+          type: "commandExecution",
+          id: "shell",
+          command: "example",
+          status: "completed",
+          aggregatedOutput: "whole",
+        },
+      });
+      notice("item/completed", {
+        item: {
+          type: "fileChange",
+          id: "edit",
+          status: "completed",
+          changes: [{ path: "note", diff: "-old\n+new" }],
+        },
+      });
+      notice("turn/diff/updated", { diff: "@@ unified @@" });
+      notice("item/completed", {
+        item: {
+          type: "agentMessage",
+          id: "answer",
+          text: JSON.stringify([
+            f.params.input[1]?.text,
+            f.params.input[2]?.url?.split(",")[0],
+          ]),
+        },
+      });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
+    if (text === "hold") continue;
+    if (text === "skills") {
+      notice("item/started", {
+        item: { type: "agentMessage", id: "m", phase: "commentary" },
+      });
+      notice("item/agentMessage/delta", { itemId: "m", delta: "Plan" });
+      notice("item/completed", {
+        item: {
+          type: "agentMessage",
+          id: "m",
+          text: "Plan",
+          phase: "commentary",
+        },
+      });
+      notice("item/started", {
+        item: {
+          type: "collabAgentToolCall",
+          id: "c",
+          agentsStates: { child: { status: "running" } },
+        },
+      });
+      notice("item/completed", {
+        item: {
+          type: "collabAgentToolCall",
+          id: "c",
+          agentsStates: { child: { status: "completed" } },
+        },
+      });
+      notice("item/completed", {
+        item: {
+          type: "agentMessage",
+          id: "final",
+          text: JSON.stringify({
+            sandbox,
+            roots,
+            skills: f.params.input.slice(1),
+          }),
+          phase: "final_answer",
+        },
+      });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
     if (text === "callback") {
       send({
         id: 10,

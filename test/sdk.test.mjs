@@ -42,10 +42,30 @@ async function endpoint(mode) {
     const input = JSON.parse(bytes);
     requests.push({
       model: input.model,
+      hasImage: [input.messages, input.input].some(
+        (rows) =>
+          Array.isArray(rows) &&
+          rows.some(
+            (row) =>
+              Array.isArray(row.content) &&
+              row.content.some(
+                (part) =>
+                  part.type === "input_image" ||
+                  (part.type === "image" &&
+                    part.source?.media_type === "image/png"),
+              ),
+          ),
+      ),
       path,
       usesRouteCredential:
         req.headers.authorization === "Bearer loopback-responses",
       tools: (input.tools ?? []).map((t) => t.name),
+      hostInstruction: JSON.stringify(
+        input.system ?? input.instructions ?? "",
+      ).includes("integration-persona"),
+      receivedOutput: JSON.stringify(input.messages ?? []).includes(
+        "host-result-41",
+      ),
     });
     if (responses)
       return sendTextResponse(res, input.model, expected, requests.length);
@@ -136,6 +156,22 @@ async function endpoint(mode) {
       };
       frames[4].delta.stop_reason = "tool_use";
     }
+    if (
+      mode.startsWith("dsh-host") &&
+      !JSON.stringify(input.messages).includes("tool_result")
+    ) {
+      frames[1].content_block = {
+        type: "tool_use",
+        id: "native-call-41",
+        name: "lookup",
+        input: {},
+      };
+      frames[2].delta = {
+        type: "input_json_delta",
+        partial_json: JSON.stringify({ word: "hello" }),
+      };
+      frames[4].delta.stop_reason = "tool_use";
+    }
     for (const data of frames)
       res.write(
         "event: " + data.type + "\ndata: " + JSON.stringify(data) + "\n\n",
@@ -155,10 +191,15 @@ for (const mode of [
   "acp-v1",
   "dsh-questions",
   "dsh-responses",
+  "dsh-host",
+  "dsh-host-denied",
   "claude-rejected",
+  "dsh-image",
+  "claude-image",
 ]) {
+  const hosted = mode.startsWith("dsh-host");
   const ask = mode === "dsh-questions";
-  const responses = mode === "dsh-responses";
+  const responses = mode === "dsh-responses" || mode === "dsh-image";
   const engine = mode.startsWith("dsh")
     ? "dsh"
     : mode.startsWith("claude")
@@ -224,9 +265,30 @@ for (const mode of [
               backends: [engine],
               workspaces: ["test"],
               acpAgents: ["harness"],
-              capabilities: ask
-                ? ["native-resume", "interaction"]
-                : ["native-resume", "stream"],
+              ...(hosted
+                ? {
+                    tools: {
+                      lookup: {
+                        description: "look up a word",
+                        inputSchema: {
+                          type: "object",
+                          properties: { word: { type: "string" } },
+                          required: ["word"],
+                          additionalProperties: false,
+                        },
+                      },
+                    },
+                  }
+                : {}),
+              capabilities: hosted
+                ? ["native-resume", "system-prompt", "stream", "callback-tools"]
+                : ask
+                  ? ["native-resume", "interaction"]
+                  : [
+                      "native-resume",
+                      "stream",
+                      ...(mode.endsWith("-image") ? ["image-input"] : []),
+                    ],
             },
           },
           acpAgents: { harness: program },
@@ -234,10 +296,17 @@ for (const mode of [
           timeoutSeconds: 65,
         }),
       );
-      const events = [];
+      const events = [],
+        calls = [];
       const client = await createKernelClient({
         binary,
         config: path,
+        invokeTool(p) {
+          calls.push(p);
+          return mode === "dsh-host-denied"
+            ? { status: "denied", error: "Denied" }
+            : { status: "succeeded", output: "host-result-41" };
+        },
         commitEvent: async (e) => {
           events.push(e);
           if (e.type === "interaction.requested")
@@ -254,7 +323,26 @@ for (const mode of [
         workspaceRef: "test",
         policyRef: "p",
         input: "Say transport checked.",
-        requiredCapabilities: [],
+        ...(mode.endsWith("-image")
+          ? {
+              attachments: [
+                {
+                  kind: "image",
+                  mediaType: "image/png",
+                  data: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGNkYPjPQApgIkn1qIZRDUNKAwA+MAEfWiW9ygAAAABJRU5ErkJggg==",
+                },
+              ],
+            }
+          : {}),
+        ...(hosted
+          ? {
+              systemPrompt: "integration-persona",
+              tools: [{ name: "lookup", transport: "callback" }],
+            }
+          : {}),
+        requiredCapabilities: hosted
+          ? ["callback-tools", "system-prompt", "stream"]
+          : [],
         agentRef: acp ? "harness" : undefined,
         model: acp ? undefined : model,
       });
@@ -294,6 +382,46 @@ for (const mode of [
           ]),
         }),
       );
+      if (mode.endsWith("-image"))
+        assert.ok(
+          api.requests.some((q) => q.hasImage),
+          "provider received an image block",
+        );
+      if (hosted) {
+        assert.equal(calls.length, 1);
+        assert.deepEqual(calls[0].input, { word: "hello" });
+        assert.equal(calls[0].callId, "native-call-41");
+        assert.deepEqual(JSON.parse(calls[0].operationId), [
+          "em",
+          "1",
+          "native-call-41",
+        ]);
+        assert.ok(
+          api.requests.some(
+            (r) => r.hostInstruction && r.tools.includes("lookup"),
+          ),
+        );
+        assert.ok(
+          events.some(
+            (e) =>
+              e.type === "tool.completed" &&
+              e.data.status ===
+                (mode.endsWith("denied") ? "denied" : "succeeded"),
+          ),
+        );
+        if (mode === "dsh-host")
+          assert.ok(api.requests.some((r) => r.receivedOutput));
+      }
+      if (hosted || responses || mode === "dsh") {
+        const final = events.find((e) => e.type === "message.completed");
+        const deltas = events.filter(
+          (e) =>
+            e.type === "message.delta" &&
+            e.data.messageId === final?.data.messageId,
+        );
+        assert.equal(deltas.map((e) => e.data.text).join(""), expected);
+        assert.ok(events.indexOf(deltas[0]) < events.indexOf(final));
+      }
       if (ask) assert.ok(events.some((e) => e.type === "interaction.answered"));
       assert.equal(end.data.cleanup, "confirmed");
       assert.ok(api.requests.length > 0);
@@ -312,6 +440,12 @@ for (const mode of [
         const next = await createKernelClient({
           binary,
           config: path,
+          invokeTool(p) {
+            calls.push(p);
+            return mode === "dsh-host-denied"
+              ? { status: "denied", error: "Denied" }
+              : { status: "succeeded", output: "host-result-41" };
+          },
           commitEvent: (e) => resumed.push(e),
         });
         try {

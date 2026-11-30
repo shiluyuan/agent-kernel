@@ -59,7 +59,7 @@ async function dispatch(p) {
     state = "running";
     executing = (async () => {
       try {
-        const outcome = await driver.run(p.input);
+        const outcome = await driver.run(p.input, p.attachments ?? []);
         await driver.close();
         await send({ op: "end", outcome });
       } catch {

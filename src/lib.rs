@@ -3,8 +3,11 @@ mod acp;
 #[cfg(feature = "acp-v2")]
 mod acp2;
 mod acp_events;
+mod acp_options;
 mod acp_transport;
+mod attachments;
 mod bridge;
+mod catalog;
 mod codex;
 pub mod config;
 pub mod host;
@@ -12,4 +15,6 @@ mod mcp;
 mod native;
 pub mod process;
 mod session;
+mod steering;
 mod wire;
+mod workspace;

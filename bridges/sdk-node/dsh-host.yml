@@ -1,0 +1,3 @@
+- insert:
+    - id: agent-kernel-host
+      name: ./dsh-host-plugin.mjs

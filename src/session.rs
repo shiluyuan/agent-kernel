@@ -35,6 +35,7 @@ struct Inner {
     pub closed: AtomicBool,
     pending: Mutex<HashMap<String, Pending>>,
     operations: Mutex<HashMap<String, Value>>,
+    steering: Mutex<crate::steering::Steering>,
     next: AtomicU64,
 }
 impl Session {
@@ -53,11 +54,15 @@ impl Session {
             closed: AtomicBool::new(false),
             pending: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
+            steering: Mutex::default(),
             next: AtomicU64::new(0),
         }))
     }
     pub fn launch(&self) -> &Launch {
         &self.0.launch
+    }
+    pub fn steering(&self) -> &Mutex<crate::steering::Steering> {
+        &self.0.steering
     }
     pub fn closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)
@@ -97,7 +102,11 @@ impl Session {
         ensure!(size <= wire::FRAME_LIMIT, "oversized event");
         let closing = matches!(
             typ,
-            "run.native_ended" | "run.closed" | "approval.expired" | "interaction.expired"
+            "input.receipt"
+                | "run.native_ended"
+                | "run.closed"
+                | "approval.expired"
+                | "interaction.expired"
         );
         while j.frames.len() >= MAX_EVENTS || j.bytes + size > MAX_BYTES {
             if j.frames.front().is_some_and(|x| x.0 <= j.ack) {

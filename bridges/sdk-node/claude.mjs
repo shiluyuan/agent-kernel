@@ -76,8 +76,20 @@ export async function prepare(config, out) {
   return {
     sessionId,
     close,
-    async run(prompt) {
-      deliver(prompt);
+    async run(prompt, attachments = []) {
+      const blocks = attachments.map((b) =>
+        b.type === "text"
+          ? b
+          : {
+              type: "image",
+              source: { type: "base64", media_type: b.mimeType, data: b.data },
+            },
+      );
+      deliver(
+        blocks.length
+          ? [...(prompt ? [{ type: "text", text: prompt }] : []), ...blocks]
+          : prompt,
+      );
       let accepted = false,
         streamId;
       const names = new Map();

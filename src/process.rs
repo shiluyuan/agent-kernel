@@ -152,7 +152,7 @@ pub async fn run(s: Session) {
         }
         match s.launch().spec.backend.as_str() {
             "codex" => crate::codex::run(&s, pipes).await,
-            "dsh" | "claude" => crate::bridge::run(&s, pipes).await,
+            "dsh" | "claude" | "bridge-v1" => crate::bridge::run(&s, pipes).await,
             "acp-v1" => crate::acp::run(&s, pipes).await,
             #[cfg(feature = "acp-v2")]
             "acp-v2" => crate::acp2::run(&s, pipes).await,
@@ -167,6 +167,10 @@ pub async fn run(s: Session) {
             Err(_)=>("interrupted",Some("execution deadline exceeded".into()))
         }
     };
+    let receipts = s.steering().lock().await.close();
+    for receipt in receipts {
+        let _ = s.emit("input.receipt", receipt).await;
+    }
     // Adapters only return a native outcome once the backend confirms it.
     if reason.is_none() && outcome != "cancelled" {
         let _ = s.emit("run.native_ended", json!({"outcome":outcome})).await;

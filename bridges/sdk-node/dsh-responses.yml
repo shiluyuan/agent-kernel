@@ -11,3 +11,4 @@
             apiKeyEnv: DSH_OPENAI_API_KEY
             models:
               - id: !!js process.env.AGENT_KERNEL_DSH_MODEL
+                input: !!js "process.env.AGENT_KERNEL_DSH_IMAGE === '1' ? ['text', 'image'] : ['text']"

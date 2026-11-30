@@ -1,3 +1,4 @@
+use crate::catalog::executable;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,6 +12,8 @@ pub struct Config {
     pub backends: BTreeMap<String, Program>,
     #[serde(default)]
     pub acp_agents: BTreeMap<String, Program>,
+    #[serde(default)]
+    pub bridge_agents: BTreeMap<String, BridgeAgent>,
     #[serde(default)]
     pub credentials: BTreeMap<String, Vec<String>>,
     #[serde(default = "default_timeout")]
@@ -32,9 +35,17 @@ pub struct Program {
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BridgeAgent {
+    pub program: Program,
+    pub capabilities: Vec<String>,
+}
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Policy {
     #[serde(default)]
     pub acp_agents: Vec<String>,
+    #[serde(default)]
+    pub bridge_agents: Vec<String>,
     pub backends: Vec<String>,
     pub workspaces: Vec<String>,
     #[serde(default)]
@@ -43,6 +54,12 @@ pub struct Policy {
     pub credentials: Vec<String>,
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
+    #[serde(default)]
+    pub codex_sandbox: CodexSandbox,
+    #[serde(default)]
+    pub session_modes: Vec<String>,
+    #[serde(default)]
+    pub skills: BTreeMap<String, PathBuf>,
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, Value>,
 }
@@ -53,6 +70,13 @@ pub struct Tool {
     pub input_schema: Value,
     #[serde(default)]
     pub mcp_server: Option<String>,
+}
+#[derive(Clone, Default, Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CodexSandbox {
+    #[default]
+    ReadOnly,
+    WorkspaceWrite,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,11 +92,26 @@ pub struct Input {
     pub input: String,
     pub required_capabilities: Vec<String>,
     pub model: Option<String>,
+    pub mode_id: Option<String>,
     pub system_prompt: Option<String>,
     pub native_session_id: Option<String>,
     pub credential_ref: Option<String>,
     #[serde(default)]
     pub tools: Vec<ToolBinding>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub history: Vec<HistoryMessage>,
+    #[serde(default)]
+    pub attachments: Vec<crate::attachments::Attachment>,
+}
+#[derive(Clone, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryMessage {
+    pub role: String,
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 #[derive(Clone, Deserialize)]
 pub struct ToolBinding {
@@ -87,6 +126,7 @@ pub struct Launch {
     pub policy: Policy,
     pub features: Vec<String>,
     pub timeout: u64,
+    pub skills: Vec<(String, PathBuf)>,
 }
 impl Config {
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
@@ -97,7 +137,7 @@ impl Config {
         );
         Ok(c)
     }
-    pub fn prepare(&self, spec: Input) -> Result<Launch> {
+    pub fn prepare(&self, mut spec: Input) -> Result<Launch> {
         let policy = self
             .policies
             .get(&spec.policy_ref)
@@ -115,7 +155,26 @@ impl Config {
         ensure!(dir.is_absolute(), "workspace must be absolute");
         let dir = dir.canonicalize()?;
         ensure!(dir.is_dir(), "workspace is not a directory");
-        let mut program = if let Some(agent) = &spec.agent_ref {
+        let bridge = if spec.backend == "bridge-v1" {
+            let name = spec
+                .agent_ref
+                .as_ref()
+                .context("bridge-v1 requires agentRef")?;
+            ensure!(
+                policy.bridge_agents.contains(name),
+                "bridge agent not permitted"
+            );
+            Some(
+                self.bridge_agents
+                    .get(name)
+                    .context("bridge agent not configured")?,
+            )
+        } else {
+            None
+        };
+        let mut program = if let Some(bridge) = bridge {
+            &bridge.program
+        } else if let Some(agent) = &spec.agent_ref {
             ensure!(
                 matches!(spec.backend.as_str(), "acp-v1" | "acp-v2")
                     && policy.acp_agents.contains(agent),
@@ -135,37 +194,35 @@ impl Config {
             "v2 model selection unsupported"
         );
         ensure!(
-            program.command.is_absolute() && program.command.is_file(),
-            "backend command must be an installed absolute file"
+            executable(&program.command),
+            "backend command must be an installed executable at an absolute path"
         );
-        let available: &[&str] = match spec.backend.as_str() {
-            "codex" => &[
-                "approval",
-                "interaction",
-                "native-resume",
-                "system-prompt",
-                "callback-tools",
-                "mcp",
-                "stream",
-            ],
-            "dsh" => &["native-resume", "interaction"],
-            "claude" => &[
-                "approval",
-                "native-resume",
-                "system-prompt",
-                "mcp",
-                "stream",
-            ],
-            "acp-v1" => &["approval", "native-resume", "mcp", "stream"],
-            #[cfg(feature = "acp-v2")]
-            "acp-v2" => &["stream"],
-            _ => anyhow::bail!("unsupported backend in this build"),
-        };
-        let features = available
-            .iter()
-            .filter(|f| policy.capabilities.iter().any(|s| s == **f))
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>();
+        let available = Self::backend_features(&spec.backend);
+        ensure!(!available.is_empty(), "unsupported backend in this build");
+        let mut features = Self::allowed_features(&policy, &spec.backend);
+        if let Some(bridge) = bridge {
+            features.retain(|f| bridge.capabilities.contains(f));
+        }
+        if let Some(mode) = &spec.mode_id {
+            ensure!(
+                spec.backend == "acp-v1" && features.iter().any(|f| f == "session-options"),
+                "session mode unsupported"
+            );
+            ensure!(
+                policy.session_modes.contains(mode),
+                "session mode not permitted"
+            );
+        }
+        crate::attachments::validate(&spec.attachments)?;
+        ensure!(
+            !spec.attachments.iter().any(|a| a.image().is_some())
+                || features.iter().any(|c| c == "image-input"),
+            "image input unsupported"
+        );
+        ensure!(
+            spec.attachments.is_empty() || spec.backend != "acp-v2",
+            "structured attachments unsupported by ACP v2 adapter"
+        );
         ensure!(
             spec.required_capabilities
                 .iter()
@@ -217,7 +274,39 @@ impl Config {
                 );
             }
         }
+        ensure!(
+            spec.skills.is_empty() || features.iter().any(|f| f == "skills"),
+            "skills unsupported"
+        );
+        let mut skills = Vec::new();
+        for name in &spec.skills {
+            let path = policy.skills.get(name).context("skill not permitted")?;
+            ensure!(
+                path.is_absolute() && path.file_name().is_some_and(|f| f == "SKILL.md"),
+                "skill must be an absolute SKILL.md file"
+            );
+            let canonical = path.canonicalize()?;
+            ensure!(
+                canonical == *path && canonical.is_file(),
+                "skill must be a canonical regular file"
+            );
+            skills.push((name.clone(), canonical));
+        }
+        if !spec.history.is_empty() {
+            ensure!(
+                spec.native_session_id.is_none(),
+                "choose native resume or supplied history"
+            );
+            let history = serde_json::to_string(&spec.history)?;
+            ensure!(history.len() <= 256 * 1024, "host history exceeds 256 KiB");
+            // This is user-role context, never elevated to developer instructions.
+            spec.input = format!(
+                "Earlier conversation (JSON):\n{history}\n\nCurrent user message:\n{}",
+                spec.input
+            );
+        }
         let launch = Launch {
+            skills,
             spec,
             dir,
             program,

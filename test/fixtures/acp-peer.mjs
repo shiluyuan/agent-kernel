@@ -4,7 +4,24 @@ const send = (v) =>
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...v }) + "\n");
 const response = (id, result) => send({ id, result });
 const sid = "acp-fixture-session";
-let promptId;
+let promptId,
+  selected = "normal";
+const modes = [
+  { id: "normal", name: "Normal" },
+  { id: "review", name: "Review" },
+];
+function configOptions() {
+  return [
+    {
+      id: "behavior",
+      category: "mode",
+      name: "Mode",
+      type: "select",
+      currentValue: selected,
+      options: modes.map(({ id, name }) => ({ value: id, name })),
+    },
+  ];
+}
 const decisions = new Map();
 const update = (data, sessionId = sid) =>
   send({ method: "session/update", params: { sessionId, update: data } });
@@ -36,12 +53,30 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "initialize":
       response(f.id, {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: process.argv[2] !== "no-resume" },
+        agentCapabilities: {
+          loadSession: process.argv[2] !== "no-resume",
+          promptCapabilities: { image: process.argv[2] !== "no-image" },
+        },
         authMethods: [],
       });
       break;
     case "session/new":
-      response(f.id, { sessionId: sid });
+      response(f.id, {
+        sessionId: sid,
+        ...(process.argv[2] === "catalog"
+          ? { modes: { currentModeId: selected, availableModes: modes } }
+          : process.argv[2] === "modern"
+            ? { configOptions: configOptions() }
+            : {}),
+      });
+      break;
+    case "session/set_mode":
+      selected = p.modeId;
+      response(f.id, {});
+      break;
+    case "session/set_config_option":
+      selected = p.value;
+      response(f.id, { configOptions: configOptions() });
       break;
     case "session/load":
       update(
@@ -56,6 +91,47 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "session/prompt": {
       promptId = f.id;
       const text = p.prompt[0].text;
+      if (text === "workspace") {
+        update({
+          sessionUpdate: "available_commands_update",
+          availableCommands: [
+            { name: "review", description: "Review changes" },
+          ],
+        });
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "edit",
+          title: "Edit note",
+          kind: "edit",
+          status: "in_progress",
+          content: [
+            {
+              type: "diff",
+              path: "/work/note",
+              oldText: "original",
+              newText: "revised",
+            },
+          ],
+        });
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "edit",
+          status: "completed",
+        });
+        update({
+          sessionUpdate: "agent_message_chunk",
+          content: {
+            type: "text",
+            text: JSON.stringify([
+              selected,
+              p.prompt[1]?.text,
+              p.prompt[2]?.mimeType,
+            ]),
+          },
+        });
+        response(f.id, { stopReason: "end_turn" });
+        break;
+      }
       if (text === "wait") break;
       if (text === "crash") process.exit(17);
       update(

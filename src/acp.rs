@@ -118,10 +118,22 @@ async fn execute(
     let spec = &c.spec;
     let caps = serde_json::to_value(init.agent_capabilities).map_err(protocol_error)?;
     let load = caps["loadSession"] == true;
+    let images = caps["promptCapabilities"]["image"] == true;
+    if !images
+        && (spec.attachments.iter().any(|a| a.image().is_some())
+            || spec
+                .required_capabilities
+                .iter()
+                .any(|f| f == "image-input"))
+    {
+        return Err(Error::invalid_params().data("ACP peer does not advertise image input"));
+    }
     let enabled = c
         .features
         .iter()
-        .filter(|v| v.as_str() != "native-resume" || load)
+        .filter(|v| {
+            (v.as_str() != "native-resume" || load) && (v.as_str() != "image-input" || images)
+        })
         .collect::<Vec<_>>();
     if !load
         && (spec.native_session_id.is_some()
@@ -175,29 +187,67 @@ async fn execute(
             serde_json::to_value(r).map_err(protocol_error)?,
         )
     };
-    if let Some(m) = &spec.model {
+    let mut settings = crate::acp_options::settings(&opts);
+    for (category, selection) in [("model", &spec.model), ("mode", &spec.mode_id)] {
+        let Some(value) = selection else { continue };
         let config = opts["configOptions"]
             .as_array()
             .into_iter()
             .flatten()
-            .find(|o| o["category"] == "model" && o["type"] == "select")
-            .ok_or_else(|| Error::invalid_params().data("agent does not expose model selection"))?;
-        let arg = serde_json::from_value::<SetSessionConfigOptionRequest>(
-            json!({"sessionId":id,"configId":config["id"],"type":"select","value":m}),
-        )
-        .map_err(protocol_error)?;
-        conn.send_request(arg).block_task().await?;
+            .find(|o| o["category"] == category && o["type"] == "select");
+        if let Some(config) = config {
+            let arg = serde_json::from_value::<SetSessionConfigOptionRequest>(
+                json!({"sessionId":id,"configId":config["id"],"type":"select","value":value}),
+            )
+            .map_err(protocol_error)?;
+            let response = conn.send_request(arg).block_task().await?;
+            let next = crate::acp_options::settings(
+                &serde_json::to_value(response).map_err(protocol_error)?,
+            );
+            settings
+                .as_object_mut()
+                .unwrap()
+                .extend(next.as_object().unwrap().clone());
+        } else if category == "mode"
+            && settings["modes"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|m| m["id"] == value.as_str()))
+        {
+            let req: SetSessionModeRequest =
+                serde_json::from_value(json!({"sessionId":id,"modeId":value}))
+                    .map_err(protocol_error)?;
+            conn.send_request(req).block_task().await?;
+            settings["currentModeId"] = json!(value);
+        } else {
+            return Err(
+                Error::invalid_params().data(format!("agent does not expose {category} selection"))
+            );
+        }
     }
     session
         .barrier("runtime.session_bound", json!({"nativeSessionId":id}))
         .await
         .map_err(protocol_error)?;
+    if session.enabled("session-options") && settings.as_object().is_some_and(|m| !m.is_empty()) {
+        session
+            .emit("run.options", settings)
+            .await
+            .map_err(protocol_error)?;
+    }
     *state.write().await = Some(id.to_string());
+    let mut blocks = Vec::new();
+    if !spec.input.is_empty() {
+        blocks.push(ContentBlock::Text(TextContent::new(spec.input.clone())));
+    }
+    for a in &spec.attachments {
+        if let Some((mime, data)) = a.image() {
+            blocks.push(ContentBlock::Image(ImageContent::new(data, mime)));
+        } else if let Some(t) = a.block()["text"].as_str() {
+            blocks.push(ContentBlock::Text(TextContent::new(t)));
+        }
+    }
     let prompt = conn
-        .send_request(PromptRequest::new(
-            id,
-            vec![ContentBlock::Text(TextContent::new(spec.input.clone()))],
-        ))
+        .send_request(PromptRequest::new(id, blocks))
         .block_task();
     tokio::pin!(prompt);
     let mut proj = Projection::new();

@@ -1,8 +1,8 @@
-# 0.1.0 接入与发布验证
+# 接入与发布验证
 
 部署单元是 Linux Rust worker。DSH、Claude 使用 Node.js 24 和固定 SDK bridge。宿主负责账号认证、不同用户的工作区隔离、任务队列、事务存储和产物授权。每个 worker 一次执行，JSON-RPC 通过 stdio 传输；可在宿主现有 HTTP 或 SSE 服务后部署。
 
-## 实际执行记录
+## 基线与持续适用的验证记录
 
 | 路径 | 本次验证 |
 | --- | --- |
@@ -71,3 +71,23 @@ KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Comp
 执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
 
 每个版本解包到独立目录，宿主启动新 worker 时从 `current` 选择版本。切版前用测试工作区完成一次握手、真实回答与清理，再原子更新 `current` 链接。原有 worker 完成本轮后退出。保留上一版本及其 bridge 和引擎版本，回退时将新请求路由回上一版本。两版共享的租约、游标及外部操作回执继续由宿主持久化。
+
+## 0.2.0 外接引擎与业务宿主验收
+
+| 场景 | 实际运行的路径与结果 |
+| --- | --- |
+| 同模型图片验收 | 随机产生双色 PNG，分别让 Codex 0.147.0、DSH 0.2.2-rc.5 和外部 codex-acp 2.12.1 通过各自原生输入调用 GPT-5.6-Luna。三条路径均返回正确的左右颜色顺序。外部 ACP 同时返回可选模型。 |
+| Ark 创建两项后台任务 | 使用 Ark `8c6270d` 的 RuntimeRouter、JobService、聊天工具、Store、迁移和 PGlite。DSH 调用真实模型建单，并读回任务 ID 及历史随机标识。用相同原生 call ID 重试仍只有两个任务和两张原对话卡。修改首项到修订 2、取消第二项后，前端检查点恢复相应状态。此次覆盖接单和控制，执行产物由 Ark 的 scheduler 负责。 |
+| Loom 轮内追加 | 使用 Loom `4fdc0bc` 的 Messages、Store、迁移和 PGlite。向正在调用工具的真实 Codex turn 追加随机标记，原生回执使该输入进入 accepted，next 消息保持 queued。模型终稿包含追加的标记。 |
+| 编辑与命令输出 | Codex 协议进程覆盖逐文件及整轮 diff、命令增量与完整快照。ACP 进程覆盖编辑前后文本、模型输入块、现代和旧版模式选择、缺少图片能力时停止。自定义 bridge 进程覆盖独立注册、策略交集、工具回调及回执。 |
+| Claude SDK | 正式 SDK 和 CLI 在本机 Messages 服务验证成功响应、图像输入、续接和权限拒绝。在外部网关上，该账号的 Messages 请求返回 HTTP 403。 |
+| Codex workspace-write | 原生会话读到注册 Skill 中的随机标识。该环境的 Linux 沙箱启动代理桥时出错，实盘写入验收未通过。上线开放原生编辑前，需在部署机器上验证隔离和文件结果。 |
+
+源码对照覆盖 Orca 的工作区、AionCore 的会话事件及 OpenMausBot 的 ACP 驱动。此次没有使用 Grok 账号，也没有部署这三个应用的完整客户端。各路径与宿主功能见[接入矩阵](external-apps.md)。
+
+部署方也可重新运行独立的彩色图像验收。脚本每次随机选择颜色、生成 PNG、核验真实返回值，使用 Node 24。目标策略需要允许 `image-input`；具名 ACP 引擎设置 `KERNEL_AGENT_REF`。
+
+```sh
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/live-vision.mjs codex
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT_REF=reviewer node test/live-vision.mjs acp-v1
+```

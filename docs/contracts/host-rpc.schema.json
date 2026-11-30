@@ -28,11 +28,11 @@
         "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "sessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "runId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
-        "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]},
+        "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
         "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
-        "input": {"type": "string", "minLength": 1},
+        "input": {"type": "string"},
         "requiredCapabilities": {
           "type": "array",
           "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
@@ -53,7 +53,56 @@
             "required": ["name", "transport"],
             "additionalProperties": false
           }
-        }
+        },
+        "skills": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["role", "content"],
+            "properties": {
+              "role": {"enum": ["user", "assistant"]},
+              "content": {"type": "string", "maxLength": 65536},
+              "agentId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {"const": "text"},
+                  "label": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+                  "text": {"type": "string", "minLength": 1, "maxLength": 65536}
+                },
+                "required": ["kind", "label", "text"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {"const": "image"},
+                  "mediaType": {"enum": ["image/png", "image/jpeg", "image/webp"]},
+                  "data": {"type": "string", "minLength": 4, "maxLength": 1048576}
+                },
+                "required": ["kind", "mediaType", "data"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "modeId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
       },
       "required": [
         "executionId",
@@ -66,7 +115,13 @@
         "input",
         "requiredCapabilities"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"input": {"maxLength": 0}}},
+          "then": {"required": ["attachments"], "properties": {"attachments": {"minItems": 1}}}
+        }
+      ]
     },
     "params.events.ack": {
       "type": "object",
@@ -163,7 +218,7 @@
         },
         "backends": {
           "type": "array",
-          "items": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]},
+          "items": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
           "uniqueItems": true
         }
       },
@@ -221,6 +276,59 @@
       },
       "required": ["status"],
       "additionalProperties": false
+    },
+    "params.run.steer": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "expectedTurnId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {"type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S"}
+      },
+      "required": ["executionId", "epoch", "expectedTurnId", "clientRequestId", "input"],
+      "additionalProperties": false
+    },
+    "result.run.steer": {
+      "type": "object",
+      "properties": {"state": {"enum": ["submitted", "accepted", "rejected", "unconfirmed"]}},
+      "required": ["state"],
+      "additionalProperties": false
+    },
+    "params.kernel.catalog": {
+      "type": "object",
+      "properties": {
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["workspaceRef", "policyRef"],
+      "additionalProperties": false
+    },
+    "result.kernel.catalog": {
+      "type": "object",
+      "properties": {
+        "backends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
+              "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+              "available": {"type": "boolean"},
+              "capabilities": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+                "uniqueItems": true
+              },
+              "negotiatedAtStart": {"type": "boolean"}
+            },
+            "required": ["backend", "available", "capabilities", "negotiatedAtStart"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["backends"],
+      "additionalProperties": false
     }
   },
   "oneOf": [
@@ -239,7 +347,9 @@
             "approval.resolve",
             "run.cancel",
             "kernel.shutdown",
-            "host.tool.invoke"
+            "host.tool.invoke",
+            "run.steer",
+            "kernel.catalog"
           ]
         },
         "params": {"type": "object"}
@@ -318,6 +428,21 @@
               "id": {"type": "string", "pattern": "^k:.+"}
             }
           }
+        },
+        {
+          "if": {"properties": {"method": {"const": "run.steer"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.run.steer"}, "id": {"type": "string", "pattern": "^h:.+"}}
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "kernel.catalog"}}},
+          "then": {
+            "properties": {
+              "params": {"$ref": "#/$defs/params.kernel.catalog"},
+              "id": {"type": "string", "pattern": "^h:.+"}
+            }
+          }
         }
       ]
     },
@@ -346,7 +471,9 @@
             {"$ref": "#/$defs/result.approval.resolve"},
             {"$ref": "#/$defs/result.run.cancel"},
             {"$ref": "#/$defs/result.kernel.shutdown"},
-            {"$ref": "#/$defs/result.host.tool.invoke"}
+            {"$ref": "#/$defs/result.host.tool.invoke"},
+            {"$ref": "#/$defs/result.run.steer"},
+            {"$ref": "#/$defs/result.kernel.catalog"}
           ]
         }
       },

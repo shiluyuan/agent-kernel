@@ -6,7 +6,16 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let mut rpc = Native::new(p);
     let c = s.launch();
     let spec = &c.spec;
-    rpc.write(json!({"op":"prepare","version":1,"backend":spec.backend,"cwd":c.dir,"model":spec.model,"nativeSessionId":spec.native_session_id,"systemPrompt":spec.system_prompt,"mcpServers":c.mcp()?,"tools":spec.tools.iter().filter_map(|t|c.policy.tools[&t.name].mcp_server.as_ref().map(|server|json!({"server":server,"name":t.name}))).collect::<Vec<_>>(),"capabilities":c.features})).await?;
+    let callbacks: Vec<_> = spec
+        .tools
+        .iter()
+        .filter(|t| t.transport == "callback")
+        .map(|t| {
+            let def = &c.policy.tools[&t.name];
+            json!({"name":t.name,"description":def.description,"inputSchema":def.input_schema})
+        })
+        .collect();
+    rpc.write(json!({"op":"prepare","version":1,"backend":spec.backend,"agentRef":spec.agent_ref,"cwd":c.dir,"model":spec.model,"nativeSessionId":spec.native_session_id,"systemPrompt":spec.system_prompt,"mcpServers":c.mcp()?,"tools":spec.tools.iter().filter_map(|t|c.policy.tools[&t.name].mcp_server.as_ref().map(|server|json!({"server":server,"name":t.name}))).collect::<Vec<_>>(),"callbackTools":callbacks,"capabilities":c.features})).await?;
     let f = rpc.recv().await?;
     ensure!(
         f["op"] == "ready" && f["version"] == 1,
@@ -20,13 +29,21 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     );
     s.barrier("runtime.session_bound", json!({"nativeSessionId":id}))
         .await?;
-    rpc.write(json!({"op":"run","input":spec.input})).await?;
+    rpc.write(json!({"op":"run","input":spec.input,"attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()})).await?;
     let mut accepted = false;
     let mut pending = JoinSet::new();
     loop {
         let f: Value = tokio::select! {
             Some(r)=pending.join_next(),if !pending.is_empty()=>{rpc.write(r?).await?;continue;},v=rpc.recv()=>v?,
         };
+        if spec.backend == "bridge-v1"
+            && matches!(f["op"].as_str(), Some("event" | "ask" | "expire"))
+        {
+            ensure!(
+                accepted,
+                "custom bridge reported execution before accepting input"
+            );
+        }
         match f["op"].as_str() {
             Some("accepted") if !accepted => {
                 s.emit("run.input_accepted", json!({})).await?;
@@ -45,9 +62,19 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                             | "activity.snapshot"
                             | "delegation.observed"
                             | "usage.observed"
+                            | "tool.progress"
+                            | "reasoning.delta"
+                            | "reasoning.completed"
+                            | "diff.updated"
+                            | "terminal.output"
                             | "diagnostic"
                     ),
                     "unsupported SDK event"
+                );
+                ensure!(
+                    (k != "diff.updated" || s.enabled("file-diffs"))
+                        && (k != "terminal.output" || s.enabled("terminal-output")),
+                    "workspace output not permitted"
                 );
                 s.emit(k, f["data"].clone()).await?;
             }
@@ -57,13 +84,25 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                     .context("missing request kind")?
                     .to_owned();
                 ensure!(
-                    matches!(kind.as_str(), "approval" | "interaction") && pending.len() < 64,
+                    matches!(kind.as_str(), "approval" | "interaction" | "tool")
+                        && pending.len() < 64,
                     "invalid bridge request"
                 );
                 let ctx = s.clone();
                 pending.spawn(async move {
                     let id = f["data"]["requestId"].clone();
-                    match ctx.ask(&kind, f["data"].clone()).await {
+                    let data = &f["data"];
+                    let result = if kind == "tool" {
+                        match (data["callId"].as_str(), data["tool"].as_str()) {
+                            (Some(call), Some(tool)) if !call.is_empty() && call.len() <= 512 => {
+                                ctx.invoke(call, tool, data["input"].clone()).await
+                            }
+                            _ => Err(anyhow::anyhow!("invalid tool call")),
+                        }
+                    } else {
+                        ctx.ask(&kind, data.clone()).await
+                    };
+                    match result {
                         Ok(data) => json!({"op":"reply","id":id,"data":data}),
                         Err(_) => json!({"op":"reply","id":id,"error":"denied"}),
                     }

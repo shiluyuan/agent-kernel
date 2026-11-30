@@ -1,5 +1,6 @@
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
+import { openHost } from "./dsh-host.mjs";
 import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(name, import.meta.url));
 const visible = (blocks) =>
@@ -71,6 +72,11 @@ export async function prepare(config, out) {
       signal.removeEventListener("abort", expired);
     }
   }
+  const hosted =
+    config.capabilities.includes("stream") || config.callbackTools?.length;
+  const host = hosted ? await openHost(config, out) : undefined;
+  if (host) patches.push(patch("./dsh-host.yml"));
+  if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
   const harness = new DeepSeekHarness({
     ...(interaction ? { onUserQuestion } : {}),
     cwd: config.cwd,
@@ -80,9 +86,17 @@ export async function prepare(config, out) {
     patches,
     ...(responses ? { provider: "kernel-gateway" } : {}),
     model: config.model ?? undefined,
-    env: responses
-      ? { ...process.env, AGENT_KERNEL_DSH_MODEL: config.model }
-      : process.env,
+    env: {
+      ...process.env,
+      ...host?.env,
+      AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
+        ? "1"
+        : "0",
+      ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
+      ...(config.systemPrompt
+        ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
+        : {}),
+    },
   });
   try {
     await harness.start();
@@ -92,16 +106,27 @@ export async function prepare(config, out) {
     const cwd = await session.getWorkingDirectory();
     if (resolve(cwd) !== resolve(config.cwd))
       throw Error("DSH workspace mismatch");
+    host?.bind(session.id);
     return {
       sessionId: session.id,
-      close: () => harness.close(),
-      async run(input) {
+      async close() {
+        host?.close();
+        await harness.close();
+      },
+      async run(input, attachments = []) {
         // The high-level SDK routes leading slashes to native commands even inside text blocks.
-        if (input.trimStart().startsWith("/"))
+        const firstText =
+          input ||
+          attachments.find((block) => block.type === "text")?.text ||
+          "";
+        if (firstText.trimStart().startsWith("/"))
           throw Error("Native commands are unavailable");
         let accepted = false;
         const tools = new Map();
-        const result = await session.run(input, {
+        const content = attachments.length
+          ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
+          : input;
+        const result = await session.run(content, {
           onNotification({ method, params }) {
             if (method !== "session.event" || params.sessionId !== session.id)
               return;
@@ -115,7 +140,8 @@ export async function prepare(config, out) {
             }
             if (type === "assistant/message") {
               const text = visible(data.message.content);
-              if (text)
+              if (host) host.completed(seq, text);
+              else if (text)
                 out.event("message.completed", {
                   messageId: "dsh-" + seq,
                   role: "assistant",
@@ -139,7 +165,9 @@ export async function prepare(config, out) {
               out.event("tool.completed", {
                 callId: msg.toolCallId,
                 name: tools.get(msg.toolCallId) ?? "tool",
-                status: msg.isError ? "failed" : "succeeded",
+                status:
+                  host?.toolStatus(msg.toolCallId, msg.isError) ??
+                  (msg.isError ? "failed" : "succeeded"),
                 output: visible(msg.content),
               });
             }
@@ -149,7 +177,10 @@ export async function prepare(config, out) {
         if (!accepted && result.events.length) {
           out.accepted();
         }
-        if (result.finishReason === "completed") return "succeeded";
+        if (result.finishReason === "completed") {
+          host?.verify();
+          return "succeeded";
+        }
         if (result.finishReason === "aborted") return "cancelled";
         if (
           result.finishReason === "max_tokens" ||
@@ -160,6 +191,7 @@ export async function prepare(config, out) {
       },
     };
   } catch (e) {
+    host?.close();
     await harness.close();
     throw e;
   }

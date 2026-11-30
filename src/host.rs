@@ -134,10 +134,12 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
     let method = f["method"].as_str().unwrap_or("");
     let known = [
         "kernel.initialize",
+        "kernel.catalog",
         "run.start",
         "events.ack",
         "events.replay",
         "run.cancel",
+        "run.steer",
         "approval.resolve",
         "interaction.answer",
         "kernel.shutdown",
@@ -155,8 +157,8 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
             Err(e) => {
                 let message = e.to_string();
                 let kind = match message.as_str() {
-                    "version_mismatch" | "identity_conflict" | "stale_execution"
-                    | "request_expired" | "replay_unavailable" => message.as_str(),
+                    "version_mismatch" | "identity_conflict" | "stale_execution" | "stale_turn"
+                    | "turn_closed" | "request_expired" | "replay_unavailable" => message.as_str(),
                     _ if message.contains("unsupported") => "unsupported_capability",
                     _ => "invalid_operation",
                 };
@@ -191,6 +193,9 @@ impl Host {
                 .filter(|name| name.as_str() != "acp-v2" || cfg!(feature = "acp-v2"))
                 .map(String::as_str)
                 .collect::<std::collections::BTreeSet<_>>();
+            if !self.config.bridge_agents.is_empty() {
+                configured.insert("bridge-v1");
+            }
             if !self.config.acp_agents.is_empty() {
                 configured.insert("acp-v1");
                 if cfg!(feature = "acp-v2") {
@@ -202,6 +207,12 @@ impl Host {
             );
         }
         ensure!(self.initialized, "handshake required");
+        if m == "kernel.catalog" {
+            return self.config.catalog(
+                p["policyRef"].as_str().unwrap(),
+                p["workspaceRef"].as_str().unwrap(),
+            );
+        }
         if m == "kernel.shutdown" {
             return Ok(json!({"accepted":true}));
         }
@@ -229,6 +240,15 @@ impl Host {
             "approval.resolve" | "interaction.answer" => {
                 s.resolve(m, p).await?;
                 Ok(json!({"accepted":true}))
+            }
+            "run.steer" => {
+                ensure!(s.enabled("steer"), "unsupported steer capability");
+                s.steering().lock().await.submit(
+                    p["expectedTurnId"].as_str().unwrap(),
+                    p["clientRequestId"].as_str().unwrap(),
+                    p["input"].as_str().unwrap(),
+                    s.cancelling(),
+                )
             }
             "run.cancel" => {
                 ensure!(

@@ -37,3 +37,5 @@ bridge 接受结构化执行描述、发送原生输出、处理反向请求和�
 - AionCore 将后端原生输出归一为 SessionEvent，再交给共享的状态归约器。可借鉴这条依赖方向。[会话模块](https://github.com/iOfficeAI/AionCore/blob/503a87199eb978790ca77675b39c84b241535bf3/crates/aionui-session/src/lib.rs)
 
 升级记录至少包含 OS/架构、Kernel commit、bridge commit、SDK/CLI 精确版本、协议/schema、引擎配置摘要、通过的能力及已知限制。先执行离线协议回归，再录制隔离环境中的真实引擎流，最后验证旧会话恢复与回退。文档链接用于追溯接口设计，兼容表只填写实际跑过的组合。
+
+按策略发现引擎、运行前选择模式、具名非 ACP bridge、选区和图片的示例见[外接应用接口](external-apps.md)。

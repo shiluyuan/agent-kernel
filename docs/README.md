@@ -18,3 +18,7 @@
 打开 [带方向的宿主传输记录](examples/host-trace.jsonl)。从握手、启动、原生绑定，到申请读取文件、宿主给出一次性决定、工具返回结果、引擎结束，记录覆盖同一个 Run。`examples/check.py` 可离线检查传输和运行时事件的结构及关键顺序。运行方式见[验收说明](acceptance.md)。
 
 两份可供 Rust、TypeScript 等实现共同使用的 JSON Schema 位于 [host-rpc.schema.json](contracts/host-rpc.schema.json) 和 [runtime-event.schema.json](contracts/runtime-event.schema.json)。后者是 `runtime.event.params` 的权威字段定义。宿主生成 UI 顺序和业务回执；配套的 Agent UI Kit 可以消费宿主授权发布的事件。两项目分别发布、分别协商版本。
+
+[Loom 与 Ark 的接入场景](host-scenarios.md)
+
+[Orca、AionUi 与 OpenMausBot 的能力对照](external-apps.md)

@@ -20,6 +20,7 @@ Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可�
 | `interaction.requested / answered / expired` | 一组结构化问题，绑定 requestId | 问答卡，回调为 `interaction.answer` |
 | `approval.requested / resolved / expired` | 请求批准的动作、选项作用域、实际决定 | 审批卡，回调为 `approval.resolve` |
 | `activity.snapshot`、`activity.delta` | 同一 activityId 的计划/进度，带实体修订号 | 有效修订覆盖同一张卡；缺失基础版本时请求快照 |
+| `input.receipt` | 当前轮的追加输入、原生 turn 和客户端请求标识 | 依据 accepted、rejected 或 unconfirmed 完成宿主交付回执 |
 | `delegation.observed` | 原生子 Agent 标识、阶段和可证明的父子关系 | 宿主绑定子 Run 后发 `run.started` 和 `parentRunId`；后台业务任务另行绑定 taskId |
 | `usage.observed` | 来源、统计口径、本轮或会话范围、修订号和已知计数 | 可选用量面板；宿主负责计价 |
 | `session.state_observed`、`diagnostic` | 原生会话动态及结构化诊断 | 按权限显示会话状态或记录诊断，原始供应商帧不会自动成为 UI 事件 |
@@ -31,3 +32,5 @@ Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可�
 - **子任务仍在跑。** 前台 Run 正常闭合时只清理属于该 Run 的临时交互。宿主已接单的后台工作有独立 taskId 和所有者。后续事件写回原卡，在新的 Run 中执行也能继续更新。
 
 在宿主数据库用来源键加 `projectionIndex` 做唯一约束，同一事务内写入原事件、外显事件、游标和待处理请求，然后再 ACK。该索引对相同版本的映射必须确定。宿主自主产生的事件必须使用独立稳定的来源键。改变投影逻辑后重建视图使用版本化策略，避免把历史当作新事件再次广播。
+
+可选的 `run.options` 返回 ACP 模型、模式或命令当前列表。新增 `diff.updated` 与 `terminal.output` 有独立策略能力，补丁与完整终端快照按实体覆盖，终端增量按顺序追加。[接入与截断语义](external-apps.md)

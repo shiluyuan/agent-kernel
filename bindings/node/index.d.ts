@@ -1,4 +1,10 @@
-export type Backend = "codex" | "claude" | "dsh" | "acp-v1" | "acp-v2";
+export type Backend =
+  | "codex"
+  | "claude"
+  | "dsh"
+  | "acp-v1"
+  | "acp-v2"
+  | "bridge-v1";
 export interface Execution {
   executionId: string;
   epoch: string;
@@ -13,6 +19,17 @@ export interface Execution {
   credentialRef?: string;
   systemPrompt?: string;
   model?: string;
+  modeId?: string;
+  skills?: string[];
+  attachments?: (
+    | { kind: "text"; label: string; text: string }
+    | {
+        kind: "image";
+        mediaType: "image/png" | "image/jpeg" | "image/webp";
+        data: string;
+      }
+  )[];
+  history?: { role: "user" | "assistant"; content: string; agentId?: string }[];
   nativeSessionId?: string;
   tools?: { name: string; transport: "mcp" | "callback" }[];
 }
@@ -38,8 +55,32 @@ export interface ToolRequest {
 export interface KernelClient {
   readonly pid: number;
   readonly completion: Promise<RuntimeEvent>;
+  catalog(
+    policyRef: string,
+    workspaceRef: string,
+  ): Promise<{
+    backends: {
+      backend: Backend;
+      agentRef?: string;
+      available: boolean;
+      capabilities: string[];
+      negotiatedAtStart: boolean;
+    }[];
+  }>;
   start(spec: Execution): Promise<unknown>;
   replay(after?: string): Promise<unknown>;
+  steerAndWait(
+    expectedTurnId: string,
+    input: string,
+    clientRequestId: string,
+  ): Promise<{ state: "accepted" | "rejected" | "unconfirmed" }>;
+  steer(
+    expectedTurnId: string,
+    input: string,
+    clientRequestId: string,
+  ): Promise<{
+    state: "submitted" | "accepted" | "rejected" | "unconfirmed";
+  }>;
   cancel(
     scope?: "turn" | "session",
     clientRequestId?: string,

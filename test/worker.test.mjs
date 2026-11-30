@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,21 +17,40 @@ export async function setup(t, opts = {}) {
     args: [join(root, "test/fixtures/" + name + ".mjs"), ...args],
   });
   const config = join(dir, "config.json");
+  const skillDir = join(dir, "catalog", "receipt-note");
+  if (opts.skills) {
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(join(skillDir, "SKILL.md"), "# Receipt");
+  }
   await writeFile(
     config,
     JSON.stringify({
       workspaces: { test: dir },
       policies: {
         p: {
-          backends: ["codex", "acp-v1"],
+          backends: ["codex", "acp-v1", ...(opts.custom ? ["bridge-v1"] : [])],
+          bridgeAgents: opts.custom ? ["desk"] : [],
+          sessionModes: ["review"],
           workspaces: ["test"],
           acpAgents: ["second"],
+          ...(opts.skills
+            ? {
+                codexSandbox: "workspace-write",
+                skills: { "receipt-note": join(skillDir, "SKILL.md") },
+              }
+            : {}),
           capabilities: [
             "stream",
             "native-resume",
             "approval",
             "interaction",
             "callback-tools",
+            "steer",
+            "skills",
+            "file-diffs",
+            "terminal-output",
+            "session-options",
+            "image-input",
           ],
           tools: {
             lookup: {
@@ -51,6 +70,18 @@ export async function setup(t, opts = {}) {
         codex: peer("codex-peer"),
       },
       acpAgents: { second: peer("acp-peer") },
+      bridgeAgents: opts.custom
+        ? {
+            desk: {
+              program: peer("custom-bridge"),
+              capabilities: ["stream", "terminal-output", "callback-tools"],
+            },
+            hidden: {
+              program: peer("custom-bridge"),
+              capabilities: ["stream"],
+            },
+          }
+        : {},
       timeoutSeconds: opts.timeoutSeconds ?? 12,
     }),
   );
@@ -78,7 +109,7 @@ export async function setup(t, opts = {}) {
       requiredCapabilities: [],
       ...overrides,
     });
-  return { events, worker, run };
+  return { events, worker, run, dir };
 }
 test("external ACP stdio supports named agents, final text, process identity and exact replay", async (t) => {
   const { events, worker, run } = await setup(t);
@@ -270,4 +301,269 @@ test("SIGTERM shuts down the registered process group", async (t) => {
   process.kill(worker.pid, "SIGTERM");
   await until(() => !existsSync("/proc/" + pid));
   await worker.completion.catch(() => {});
+});
+
+test("in-turn input is idempotent and only native receipts can confirm delivery", async (t) => {
+  const { worker, run, events } = await setup(t);
+  await run("hold", { backend: "codex", requiredCapabilities: ["steer"] });
+  await until(() => events.some((e) => e.type === "run.input_accepted"));
+  await assert.rejects(
+    worker.steer("old-turn", "hello", "one"),
+    (e) => e.kind === "stale_turn",
+  );
+  for (const [id, text, state] of [
+    ["one", "hello", "accepted"],
+    ["two", "reject", "rejected"],
+    ["three", "wrong reply", "unconfirmed"],
+    ["four", "finish", "accepted"],
+  ]) {
+    assert.equal((await worker.steer("turn-A", text, id)).state, "submitted");
+    await until(() =>
+      events.some(
+        (e) => e.type === "input.receipt" && e.data.clientRequestId === id,
+      ),
+    );
+    assert.equal((await worker.steer("turn-A", text, id)).state, state);
+    await assert.rejects(
+      worker.steer("turn-A", "conflicting input", id),
+      (e) => e.kind === "identity_conflict",
+    );
+  }
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.equal(events.filter((e) => e.type === "input.receipt").length, 4);
+  assert.deepEqual(await worker.steerAndWait("turn-A", "finish", "four"), {
+    state: "accepted",
+  });
+  await assert.rejects(
+    worker.steer("turn-A", "late", "five"),
+    (e) => e.kind === "turn_closed",
+  );
+});
+test("transport loss during native steering records uncertainty before closure", async (t) => {
+  const { worker, run, events } = await setup(t);
+  await run("hold", { backend: "codex" });
+  await until(() => events.some((e) => e.type === "run.input_accepted"));
+  await worker.steer("turn-A", "lose connection", "lost");
+  assert.equal((await worker.completion).data.outcome, "failed");
+  assert.equal(
+    events.find((e) => e.type === "input.receipt").data.state,
+    "unconfirmed",
+  );
+  assert.equal(
+    (await worker.steer("turn-A", "lose connection", "lost")).state,
+    "unconfirmed",
+  );
+});
+test("Codex uses the policy sandbox and registered native skill blocks, preserving message phase and child states", async (t) => {
+  const { worker, events, run, dir } = await setup(t, { skills: true });
+  await assert.rejects(
+    run("skills", { backend: "codex", skills: ["../foreign"] }),
+    /not permitted/,
+  );
+  await run("skills", {
+    backend: "codex",
+    skills: ["receipt-note"],
+    requiredCapabilities: ["skills"],
+  });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "delegation.observed")
+      .map((e) => e.data.status),
+    ["running", "succeeded"],
+  );
+  assert.equal(
+    events.find((e) => e.type === "message.delta").data.phase,
+    "commentary",
+  );
+  const final = events.find(
+    (e) => e.type === "message.completed" && e.data.phase === "final_answer",
+  );
+  assert.deepEqual(JSON.parse(final.data.text), {
+    sandbox: "workspace-write",
+    roots: [join(dir, "catalog")],
+    skills: [
+      {
+        type: "skill",
+        name: "receipt-note",
+        path: join(dir, "catalog", "receipt-note", "SKILL.md"),
+      },
+    ],
+  });
+});
+test("Codex defaults to read-only and rejects mixing injected history with native resume", async (t) => {
+  const { worker, events, run } = await setup(t);
+  await assert.rejects(
+    run("skills", {
+      backend: "codex",
+      nativeSessionId: "thread-A",
+      history: [{ role: "user", content: "earlier" }],
+    }),
+    /resume or supplied history/,
+  );
+  await run("skills", { backend: "codex" });
+  await worker.completion;
+  assert.equal(
+    JSON.parse(
+      events.filter((e) => e.type === "message.completed").at(-1).data.text,
+    ).sandbox,
+    "read-only",
+  );
+});
+
+const contextBlocks = [
+  { kind: "text", label: "Selection", text: "selected lines" },
+  {
+    kind: "image",
+    mediaType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAGUlEQVR4nGNkYPjPQApgIkn1qIZRDUNKAwA+MAEfWiW9ygAAAABJRU5ErkJggg==",
+  },
+];
+
+test("policy catalog and custom bridge isolate aliases and invoke a registered host tool", async (t) => {
+  const { worker, events, run, dir } = await setup(t, {
+    custom: true,
+    invokeTool: (p) => ({
+      status: "succeeded",
+      output: p.input.word + " result",
+    }),
+  });
+  const { backends } = await worker.catalog("p", "test");
+  assert.deepEqual(
+    backends.map((x) => [x.backend, x.agentRef]),
+    [
+      ["codex", undefined],
+      ["acp-v1", undefined],
+      ["acp-v1", "second"],
+      ["bridge-v1", "desk"],
+    ],
+  );
+  assert.ok(!JSON.stringify(backends).includes(dir));
+  assert.equal(backends.at(-1).available, true);
+  assert.deepEqual(backends.at(-1).capabilities.sort(), [
+    "callback-tools",
+    "stream",
+    "terminal-output",
+  ]);
+  await assert.rejects(worker.catalog("p", "unlisted"));
+  await assert.rejects(
+    run("custom", { backend: "bridge-v1", agentRef: "hidden" }),
+  );
+  await assert.rejects(
+    run("custom", {
+      backend: "bridge-v1",
+      agentRef: "desk",
+      requiredCapabilities: ["image-input"],
+    }),
+  );
+  await run("custom", {
+    backend: "bridge-v1",
+    agentRef: "desk",
+    tools: [{ name: "lookup", transport: "callback" }],
+  });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.equal(
+    events.find((e) => e.type === "message.completed").data.text,
+    "custom result",
+  );
+  assert.equal(
+    events.find((e) => e.type === "terminal.output").data.text,
+    "done",
+  );
+});
+
+for (const version of ["catalog", "modern"])
+  test(
+    "ACP negotiates pictures and selects the advertised " +
+      version +
+      " mode before prompting",
+    async (t) => {
+      const { worker, events, run } = await setup(t, { peerArgs: [version] });
+      await assert.rejects(run("workspace", { modeId: "full-access" }));
+      await run("workspace", {
+        modeId: "review",
+        requiredCapabilities: ["image-input", "session-options", "file-diffs"],
+        attachments: contextBlocks,
+      });
+      assert.equal(
+        (await worker.completion).data.outcome,
+        "succeeded",
+        JSON.stringify(events.filter((x) => x.type === "diagnostic")),
+      );
+      assert.deepEqual(
+        JSON.parse(
+          events.find((e) => e.type === "message.completed").data.text,
+        ),
+        ["review", "Selection\nselected lines", "image/png"],
+      );
+      const options = events
+        .filter((e) => e.type === "run.options")
+        .map((e) => e.data);
+      assert.ok(
+        options.some(
+          (o) => o.currentModeId === "review" && o.modes.length === 2,
+        ),
+      );
+      assert.ok(options.some((o) => o.commands?.[0].id === "review"));
+      assert.deepEqual(events.find((e) => e.type === "diff.updated").data, {
+        callId: "edit",
+        changeId: "change-0-edit",
+        path: "/work/note",
+        newText: "revised",
+        oldText: "original",
+        truncated: false,
+      });
+    },
+  );
+
+test("ACP refuses an image before sending a prompt when the peer does not advertise images", async (t) => {
+  const { worker, events, run } = await setup(t, { peerArgs: ["no-image"] });
+  await run("", { attachments: [contextBlocks[1]] });
+  assert.equal((await worker.completion).data.outcome, "failed");
+  assert.equal(
+    events.some((e) => e.type === "run.input_accepted"),
+    false,
+  );
+});
+
+test("Codex projects final command output and both per-file and turn-wide patches; validates attachment content", async (t) => {
+  const { worker, events, run } = await setup(t);
+  await assert.rejects(run("", { backend: "codex", attachments: [] }));
+  await assert.rejects(
+    run("workspace", {
+      backend: "codex",
+      attachments: [{ ...contextBlocks[1], mediaType: "image/jpeg" }],
+    }),
+  );
+  await assert.rejects(
+    run("workspace", { backend: "codex", modeId: "review" }),
+  );
+  await run("workspace", {
+    backend: "codex",
+    attachments: contextBlocks,
+    requiredCapabilities: ["image-input", "file-diffs", "terminal-output"],
+  });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.deepEqual(
+    JSON.parse(events.find((e) => e.type === "message.completed").data.text),
+    ["Selection\nselected lines", "data:image/png;base64"],
+  );
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "terminal.output")
+      .map((e) => [e.data.mode, e.data.text]),
+    [
+      ["delta", "part"],
+      ["snapshot", "whole"],
+    ],
+  );
+  assert.deepEqual(
+    events
+      .filter((e) => e.type === "diff.updated")
+      .map((e) => [e.data.path, e.data.patch]),
+    [
+      ["note", "-old\n+new"],
+      [undefined, "@@ unified @@"],
+    ],
+  );
 });

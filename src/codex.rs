@@ -10,8 +10,35 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         .await?;
     let c = s.launch();
     let spec = &c.spec;
-    let mut options = json!({"cwd":c.dir,"sandbox":"read-only","approvalPolicy":if s.enabled("approval"){"on-request"}else{"never"}});
+    let mut options = json!({"cwd":c.dir,"sandbox":c.policy.codex_sandbox,"approvalPolicy":if s.enabled("approval"){"on-request"}else{"never"}});
     options["config"] = json!({"mcp_servers":c.mcp()?});
+    let mut input = Vec::new();
+    if !spec.input.is_empty() {
+        input.push(json!({"type":"text","text":spec.input,"text_elements":[]}));
+    }
+    for attachment in &spec.attachments {
+        let block = attachment.block();
+        if let Some((mime, data)) = attachment.image() {
+            input.push(json!({"type":"image","url":format!("data:{mime};base64,{data}")}));
+        } else {
+            input.push(json!({"type":"text","text":block["text"],"text_elements":[]}));
+        }
+    }
+    if !c.skills.is_empty() {
+        let mut roots = std::collections::BTreeSet::new();
+        for (name, path) in &c.skills {
+            let root = path
+                .parent()
+                .and_then(|parent| parent.parent())
+                .context("invalid skill directory")?;
+            ensure!(root.parent().is_some(), "invalid skill root");
+            roots.insert(root);
+            input.push(json!({"type":"skill","name":name,"path":path}));
+        }
+        options["config"]["features"] = json!({"skill_mcp_dependency_install":false});
+        rpc.request(4, "skills/extraRoots/set", json!({"extraRoots":roots}))
+            .await?;
+    }
     if let Some(model) = &spec.model {
         options["model"] = json!(model);
     }
@@ -48,11 +75,17 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     );
     s.barrier("runtime.session_bound", json!({"nativeSessionId":thread}))
         .await?;
-    let r=rpc.request(3,"turn/start",json!({"threadId":thread,"input":[{"type":"text","text":spec.input,"text_elements":[]}]})).await?;
+    let r = rpc
+        .request(3, "turn/start", json!({"threadId":thread,"input":input}))
+        .await?;
     let turn = r["turn"]["id"]
         .as_str()
         .context("missing Codex turn id")?
         .to_owned();
+    let mut steering = s.steering().lock().await.open(&turn);
+    let mut requests = std::collections::HashMap::new();
+    let mut next_request = 5_u64;
+    let mut phases = std::collections::HashMap::new();
     s.emit("run.input_accepted", json!({"nativeTurnId":turn}))
         .await?;
     let mut pending = JoinSet::new();
@@ -65,10 +98,34 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         } else {
             tokio::select! {
                 r=pending.join_next(),if !pending.is_empty()=>{rpc.write(r.unwrap()?).await?;continue;},
+                Some(cmd)=steering.recv(), if requests.len() < 16 => {
+                    let id = next_request;
+                    next_request += 1;
+                    s.steering().lock().await.mark_sent(&cmd.id);
+                    rpc.write(json!({"id":id,"method":"turn/steer","params":{"threadId":thread,"expectedTurnId":turn,"clientUserMessageId":cmd.id,"input":[{"type":"text","text":cmd.text,"text_elements":[]}]}})).await?;
+                    requests.insert(id,cmd.id);
+                    continue;
+                },
                 v=rpc.recv()=>v?,
             }
         };
         let method = f["method"].as_str().unwrap_or("");
+        if method.is_empty() {
+            if let Some(id) = f["id"].as_u64().and_then(|id| requests.remove(&id)) {
+                let state = if f.get("error").is_some() {
+                    "rejected"
+                } else if f["result"]["turnId"] == turn {
+                    "accepted"
+                } else {
+                    "unconfirmed"
+                };
+                let receipt = s.steering().lock().await.resolve(&id, state);
+                if let Some(data) = receipt {
+                    s.emit("input.receipt", data).await?;
+                }
+            }
+            continue;
+        }
         let data = &f["params"];
         if f.get("id").is_some() && !method.is_empty() {
             ensure!(pending.len() < 64, "too many native requests");
@@ -119,14 +176,35 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                 }
             }
             "item/agentMessage/delta" => {
-                s.emit(
-                    "message.delta",
-                    json!({"messageId":data["itemId"],"role":"assistant","text":data["delta"]}),
-                )
-                .await?;
+                let mut body =
+                    json!({"messageId":data["itemId"],"role":"assistant","text":data["delta"]});
+                if let Some(phase) = data["itemId"].as_str().and_then(|id| phases.get(id)) {
+                    body["phase"] = json!(phase);
+                }
+                s.emit("message.delta", body).await?;
             }
             "item/started" | "item/completed" => {
-                item(s, &data["item"], method == "item/completed").await?
+                let v = &data["item"];
+                if v["type"] == "agentMessage"
+                    && let Some(id) = v["id"].as_str()
+                {
+                    if method == "item/completed" {
+                        phases.remove(id);
+                    } else if let Some(phase) = message_phase(v) {
+                        phases.insert(id.to_owned(), phase.to_owned());
+                    }
+                }
+                item(s, v, method == "item/completed").await?
+            }
+            "turn/diff/updated" if s.enabled("file-diffs") => {
+                if let Some(diff) = data["diff"].as_str() {
+                    crate::workspace::turn_patch(s, &turn, diff).await?;
+                }
+            }
+            "item/commandExecution/outputDelta" if s.enabled("terminal-output") => {
+                if let (Some(id), Some(delta)) = (data["itemId"].as_str(), data["delta"].as_str()) {
+                    crate::workspace::terminal(s, id, delta, "delta").await?;
+                }
             }
             "item/mcpToolCall/progress" => {
                 s.emit(
@@ -152,15 +230,52 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         }
     }
 }
+fn message_phase(v: &Value) -> Option<&str> {
+    v["phase"]
+        .as_str()
+        .filter(|p| matches!(*p, "commentary" | "final_answer"))
+}
 async fn item(s: &Session, v: &Value, ended: bool) -> Result<()> {
     let id = &v["id"];
     let typ = v["type"].as_str().unwrap_or("");
+    if ended && let Some(call) = id.as_str() {
+        if typ == "fileChange" && s.enabled("file-diffs") {
+            for (i, change) in v["changes"].as_array().into_iter().flatten().enumerate() {
+                if let Some(diff) = change["diff"].as_str() {
+                    crate::workspace::patch(s, call, i, change["path"].as_str(), diff).await?;
+                }
+            }
+        }
+        if typ == "commandExecution"
+            && s.enabled("terminal-output")
+            && let Some(output) = v["aggregatedOutput"].as_str()
+        {
+            crate::workspace::terminal(s, call, output, "snapshot").await?;
+        }
+    }
     if typ == "agentMessage" && ended {
-        s.emit(
-            "message.completed",
-            json!({"messageId":id,"role":"assistant","text":v["text"]}),
-        )
-        .await?;
+        let mut body = json!({"messageId":id,"role":"assistant","text":v["text"]});
+        if let Some(phase) = message_phase(v) {
+            body["phase"] = json!(phase);
+        }
+        s.emit("message.completed", body).await?;
+    } else if typ == "collabAgentToolCall" {
+        for (child, state) in v["agentsStates"].as_object().into_iter().flatten() {
+            let (phase, status) = match state["status"].as_str() {
+                Some("pendingInit") => ("started", "pending"),
+                Some("running") => ("updated", "running"),
+                Some("completed") => ("ended", "succeeded"),
+                Some("errored") => ("ended", "failed"),
+                Some("interrupted") => ("ended", "interrupted"),
+                Some("shutdown") => ("ended", "closed"),
+                _ => ("updated", "unknown"),
+            };
+            s.emit(
+                "delegation.observed",
+                json!({"nativeChildId":child,"phase":phase,"status":status}),
+            )
+            .await?;
+        }
     } else if typ == "reasoning" && ended {
         let item = id.as_str().context("missing reasoning item ID")?;
         for (index, text) in v["summary"].as_array().into_iter().flatten().enumerate() {

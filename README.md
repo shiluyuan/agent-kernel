@@ -9,6 +9,9 @@
 | Claude Code | 官方 Agent SDK、流式正文、终稿、用量、受限 MCP 工具与审批、续接指定工作区的会话 |
 | ACP v1 | 官方 Rust SDK，经 stdio 连接多个具名 Agent。协商能力后创建或加载会话，处理流式消息、计划、工具和并发权限请求 |
 | ACP v2 | 编译 feature `acp-v2`，显式选择实验后端。支持独占新会话、文本、前台活动到 idle、关闭和 session 级取消 |
+| 自定义 CLI | 具名 bridge-v1 进程、策略允许的能力、版本握手、宿主工具与终态 |
+
+可按策略发现引擎并按每次运行协商能力。图片、Skills、轮内追加、代码差异、命令输出和模式选择的逐引擎支持见[外接应用矩阵](docs/external-apps.md)。
 
 ## 构建和验证
 
@@ -80,3 +83,5 @@ try {
 前台会话和后台任务分别使用独立 worker。宿主在接受任务时自行持久化任务卡并分配操作 ID。Kernel 的 `run.closed` 含原生结果与清理结果，宿主依据自己的业务回执决定任务是否交付。生产环境使用专用 Unix 身份、持久的引擎配置目录、受控工作区和宿主事务事件库。部署边界、实测版本及验收命令见[运行与验证](docs/release.md)。
 
 [宿主协议](docs/host-protocol.md) · [运行时事件](docs/runtime-events.md) · [引擎配置与能力](docs/backends.md) · [发生中断后的恢复](docs/operations.md)
+
+[Loom 与 Ark 接入指南](docs/host-scenarios.md)

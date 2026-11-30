@@ -58,6 +58,23 @@ impl Projection {
             }
             Some("tool_call" | "tool_call_update") => {
                 let id = u["toolCallId"].as_str().context("missing ACP tool id")?;
+                if s.enabled("file-diffs") {
+                    for (index, part) in u["content"].as_array().into_iter().flatten().enumerate() {
+                        if part["type"] == "diff"
+                            && let Some(after) = part["newText"].as_str()
+                        {
+                            crate::workspace::replacement(
+                                s,
+                                id,
+                                index,
+                                part["path"].as_str(),
+                                part["oldText"].as_str(),
+                                after,
+                            )
+                            .await?;
+                        }
+                    }
+                }
                 if let Some(title) = u["title"].as_str() {
                     self.names.insert(id.to_owned(), title.to_owned());
                 }
@@ -81,6 +98,21 @@ impl Projection {
                 }
                 if u["sessionUpdate"] == "tool_call" {
                     self.segment += 1;
+                }
+            }
+            Some("available_commands_update") if s.enabled("session-options") => {
+                s.emit("run.options", crate::acp_options::commands(u))
+                    .await?;
+            }
+            Some("current_mode_update") if s.enabled("session-options") => {
+                if let Some(m) = u["currentModeId"].as_str() {
+                    s.emit("run.options", json!({"currentModeId":m})).await?;
+                }
+            }
+            Some("config_option_update") if s.enabled("session-options") => {
+                let options = crate::acp_options::settings(u);
+                if options.as_object().is_some_and(|m| !m.is_empty()) {
+                    s.emit("run.options", options).await?;
                 }
             }
             Some("plan") => {

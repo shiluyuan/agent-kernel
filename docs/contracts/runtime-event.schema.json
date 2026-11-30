@@ -40,7 +40,11 @@
         "delegation.observed",
         "capabilities.updated",
         "session.state_observed",
-        "diagnostic"
+        "diagnostic",
+        "input.receipt",
+        "diff.updated",
+        "terminal.output",
+        "run.options"
       ]
     },
     "data": {"type": "object"}
@@ -107,7 +111,8 @@
       "properties": {
         "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "text": {"type": "string"},
-        "role": {"enum": ["user", "assistant", "system"]}
+        "role": {"enum": ["user", "assistant", "system"]},
+        "phase": {"enum": ["commentary", "final_answer"]}
       },
       "required": ["messageId", "text", "role"],
       "additionalProperties": false
@@ -117,7 +122,8 @@
       "properties": {
         "messageId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "text": {"type": "string"},
-        "role": {"enum": ["user", "assistant", "system"]}
+        "role": {"enum": ["user", "assistant", "system"]},
+        "phase": {"enum": ["commentary", "final_answer"]}
       },
       "required": ["messageId", "text", "role"],
       "additionalProperties": false
@@ -320,7 +326,7 @@
     },
     "execution.prepared": {
       "type": "object",
-      "properties": {"backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2"]}},
+      "properties": {"backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]}},
       "required": ["backend"],
       "additionalProperties": false
     },
@@ -384,7 +390,8 @@
         "phase": {"enum": ["started", "updated", "ended"]},
         "agentId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "summary": {"type": "string"},
-        "background": {"type": "boolean"}
+        "background": {"type": "boolean"},
+        "status": {"enum": ["pending", "running", "succeeded", "failed", "interrupted", "closed", "unknown"]}
       },
       "required": ["nativeChildId", "phase"],
       "additionalProperties": false
@@ -420,6 +427,101 @@
         "message": {"type": "string"}
       },
       "required": ["code", "severity", "message"],
+      "additionalProperties": false
+    },
+    "input.receipt": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "nativeTurnId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "state": {"enum": ["accepted", "rejected", "unconfirmed"]}
+      },
+      "required": ["clientRequestId", "nativeTurnId", "state"],
+      "additionalProperties": false
+    },
+    "diff.updated": {
+      "type": "object",
+      "properties": {
+        "changeId": {"type": "string", "minLength": 1, "maxLength": 1024, "pattern": "\\S"},
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "path": {"type": "string", "maxLength": 4096},
+        "patch": {"type": "string", "maxLength": 65536},
+        "truncated": {"type": "boolean"},
+        "oldText": {"type": "string", "maxLength": 65536},
+        "newText": {"type": "string", "maxLength": 65536}
+      },
+      "required": ["changeId", "truncated"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": ["patch"],
+              "not": {"anyOf": [{"required": ["oldText"]}, {"required": ["newText"]}]}
+            },
+            {"required": ["newText"], "not": {"required": ["patch"]}}
+          ]
+        }
+      ]
+    },
+    "terminal.output": {
+      "type": "object",
+      "properties": {
+        "terminalId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "callId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "text": {"type": "string", "maxLength": 65536},
+        "truncated": {"type": "boolean"},
+        "mode": {"enum": ["delta", "snapshot"]}
+      },
+      "required": ["terminalId", "text", "truncated", "mode"],
+      "additionalProperties": false
+    },
+    "run.options": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+              "label": {"type": "string", "maxLength": 512}
+            },
+            "required": ["id", "label"],
+            "additionalProperties": false
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+              "label": {"type": "string", "maxLength": 512}
+            },
+            "required": ["id", "label"],
+            "additionalProperties": false
+          }
+        },
+        "modes": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+              "label": {"type": "string", "maxLength": 512}
+            },
+            "required": ["id", "label"],
+            "additionalProperties": false
+          }
+        },
+        "currentModeId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "currentModelId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "minProperties": 1,
       "additionalProperties": false
     }
   },
@@ -562,6 +664,22 @@
     {
       "if": {"properties": {"type": {"const": "session.state_observed"}}},
       "then": {"properties": {"scope": {"const": "session"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "input.receipt"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/input.receipt"}, "scope": {"const": "run"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "diff.updated"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/diff.updated"}, "scope": {"const": "run"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "terminal.output"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/terminal.output"}, "scope": {"const": "run"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "run.options"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/run.options"}, "scope": {"const": "run"}}}
     }
   ]
 }
