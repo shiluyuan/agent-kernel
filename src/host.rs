@@ -135,6 +135,9 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
     let known = [
         "kernel.initialize",
         "kernel.catalog",
+        "extensions.list",
+        "extensions.get",
+        "extensions.apply",
         "run.start",
         "events.ack",
         "events.replay",
@@ -157,8 +160,11 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
             Err(e) => {
                 let message = e.to_string();
                 let kind = match message.as_str() {
-                    "version_mismatch" | "identity_conflict" | "stale_execution" | "stale_turn"
-                    | "turn_closed" | "request_expired" | "replay_unavailable" => message.as_str(),
+                    "revision_conflict" | "registry_busy" | "extension_disabled"
+                    | "version_mismatch" | "identity_conflict" | "stale_execution"
+                    | "stale_turn" | "turn_closed" | "request_expired" | "replay_unavailable" => {
+                        message.as_str()
+                    }
                     _ if message.contains("unsupported") => "unsupported_capability",
                     _ => "invalid_operation",
                 };
@@ -182,7 +188,7 @@ impl Host {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .all(|x| x == "durable-ack"),
+                    .all(|x| x == "durable-ack" || x == "extension-registry"),
                 "unsupported required feature"
             );
             self.initialized = true;
@@ -203,7 +209,7 @@ impl Host {
                 }
             }
             return Ok(
-                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":["durable-ack"],"backends":configured}),
+                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":["durable-ack","extension-registry"],"backends":configured}),
             );
         }
         ensure!(self.initialized, "handshake required");
@@ -212,6 +218,40 @@ impl Host {
                 p["policyRef"].as_str().unwrap(),
                 p["workspaceRef"].as_str().unwrap(),
             );
+        }
+        if m == "extensions.list" {
+            return self.config.extension_list(p);
+        }
+        if m == "extensions.get" {
+            let (pr, w) = (
+                p["policyRef"].as_str().unwrap(),
+                p["workspaceRef"].as_str().unwrap(),
+            );
+            let policy = self.config.extension_policy(pr, w)?;
+            let scope =
+                crate::extension_store::read(policy.extension_registry.as_ref().unwrap(), pr, w)?;
+            let e = scope
+                .entries
+                .get(p["id"].as_str().unwrap())
+                .context("unknown extension")?;
+            return Ok(
+                json!({"revision":scope.revision,"enabled":e.enabled,"definition":e.definition}),
+            );
+        }
+        if m == "extensions.apply" {
+            let (pr, w) = (
+                p["policyRef"].as_str().unwrap(),
+                p["workspaceRef"].as_str().unwrap(),
+            );
+            let policy = self.config.extension_policy(pr, w)?;
+            let rev = crate::extension_store::apply(
+                policy,
+                pr,
+                w,
+                p["expectedRevision"].as_u64().unwrap(),
+                serde_json::from_value(p["change"].clone())?,
+            )?;
+            return Ok(json!({"revision":rev}));
         }
         if m == "kernel.shutdown" {
             return Ok(json!({"accepted":true}));

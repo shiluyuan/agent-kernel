@@ -27,10 +27,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     if !c.skills.is_empty() {
         let mut roots = std::collections::BTreeSet::new();
         for (name, path) in &c.skills {
-            let root = path
-                .parent()
-                .and_then(|parent| parent.parent())
-                .context("invalid skill directory")?;
+            let root = path.parent().context("invalid skill directory")?;
             ensure!(root.parent().is_some(), "invalid skill root");
             roots.insert(root);
             input.push(json!({"type":"skill","name":name,"path":path}));

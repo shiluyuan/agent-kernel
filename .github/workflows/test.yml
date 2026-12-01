@@ -20,7 +20,7 @@ jobs:
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
       - run: npm ci --prefix bridges/sdk-node
-      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs test/extensions.test.mjs test/mcp-transports.test.mjs
       - name: Verify a native Codex edit in an isolated Git worktree
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel

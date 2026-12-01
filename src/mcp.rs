@@ -103,6 +103,52 @@ fn list_pairs(entries: BTreeMap<String, String>) -> Value {
     )
 }
 
+/// Validate a user-registered descriptor before it is persisted. Secrets stay in the trusted store.
+pub fn validate_descriptor(s: &Value) -> Result<()> {
+    let obj = s.as_object().context("invalid MCP descriptor")?;
+    match s["type"].as_str() {
+        Some("stdio") => {
+            ensure!(
+                obj.keys()
+                    .all(|k| matches!(k.as_str(), "type" | "command" | "args" | "env")),
+                "invalid stdio descriptor"
+            );
+            ensure!(
+                s["command"]
+                    .as_str()
+                    .is_some_and(|v| crate::catalog::executable(std::path::Path::new(v))),
+                "MCP executable unavailable"
+            );
+            ensure!(
+                s.get("args")
+                    .is_none_or(|v| v.as_array().is_some_and(|a| a.iter().all(Value::is_string))),
+                "invalid MCP args"
+            );
+            pairs(s.get("env"))?;
+        }
+        Some("http" | "sse") => {
+            ensure!(
+                obj.keys()
+                    .all(|k| matches!(k.as_str(), "type" | "url" | "headers")),
+                "invalid remote descriptor"
+            );
+            let url = fluent_uri::Uri::parse(s["url"].as_str().context("missing MCP url")?)
+                .map_err(|_| anyhow::anyhow!("invalid MCP URL"))?;
+            ensure!(
+                matches!(url.scheme().as_str(), "http" | "https")
+                    && url
+                        .authority()
+                        .is_some_and(|a| !a.host().is_empty() && a.userinfo().is_none())
+                    && url.fragment().is_none(),
+                "invalid MCP URL"
+            );
+            pairs(s.get("headers"))?;
+        }
+        _ => bail!("invalid MCP transport"),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

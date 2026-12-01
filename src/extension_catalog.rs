@@ -1,0 +1,87 @@
+use crate::{
+    config::{Config, Policy},
+    extension_store,
+    extensions::Definition,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+impl Config {
+    pub fn extension_policy(&self, p: &str, w: &str) -> Result<&Policy> {
+        let policy = self.policies.get(p).context("unknown policyRef")?;
+        ensure!(
+            policy.workspaces.iter().any(|v| v == w)
+                && self
+                    .workspaces
+                    .get(w)
+                    .is_some_and(|v| v.is_absolute() && v.is_dir()),
+            "policy denies workspace"
+        );
+        ensure!(
+            policy
+                .extension_registry
+                .as_ref()
+                .is_some_and(|p| p.is_absolute() && p.file_name().is_some()),
+            "registry not configured"
+        );
+        Ok(policy)
+    }
+    pub fn extension_list(&self, p: &Value) -> Result<Value> {
+        let (pr, w) = (
+            p["policyRef"].as_str().unwrap(),
+            p["workspaceRef"].as_str().unwrap(),
+        );
+        let policy = self.extension_policy(pr, w)?;
+        let backends = self.catalog(pr, w)?;
+        let b = backends["backends"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["backend"] == p["backend"] && b.get("agentRef") == p.get("agentRef"))
+            .context("backend not permitted")?;
+        let cap: Vec<String> = serde_json::from_value(b["capabilities"].clone())?;
+        let backend = p["backend"].as_str().unwrap();
+        let scope = extension_store::read(policy.extension_registry.as_ref().unwrap(), pr, w)?;
+        let mut routes = BTreeMap::new();
+        for (id, e) in &scope.entries {
+            let route = if b["available"] != true {
+                Err(anyhow::anyhow!("engine_unavailable"))
+            } else {
+                e.definition
+                    .validate(policy)
+                    .and_then(|()| e.definition.route(backend, &cap, policy))
+            };
+            routes.insert(id, route);
+        }
+        let ready: BTreeSet<_> = scope
+            .entries
+            .iter()
+            .filter(|(id, e)| e.enabled && routes[*id].is_ok())
+            .flat_map(|(_, e)| e.definition.names())
+            .collect();
+        let items=scope.entries.iter().map(|(id,e)|{
+            let (kind,requires)=match &e.definition{Definition::Tool{..}=>("tool",&[][..]),Definition::Mcp{..}=>("mcp",&[][..]),Definition::Skill{required_tools,..}=>("skill",required_tools.as_slice())};
+            let mut item=json!({"id":id,"kind":kind,"description":e.definition.description(),"enabled":e.enabled,"available":false,"requiredTools":requires,"tools":e.definition.names()});
+            match &routes[id]{Err(err)=>item["reason"]=json!(err.to_string()),Ok(route)=>{
+                item["route"]=json!(route);
+                if !e.enabled{item["reason"]=json!("disabled");}
+                else if requires.iter().any(|n|!ready.contains(n.as_str())&&!fixed_tool_available(policy,&cap,backend,n)){item["reason"]=json!("required_tool_unavailable");}
+                else{item["available"]=json!(true);}
+            }} item
+        }).collect::<Vec<_>>();
+        Ok(json!({"revision":scope.revision,"items":items}))
+    }
+}
+fn fixed_tool_available(p: &Policy, caps: &[String], backend: &str, n: &str) -> bool {
+    p.tools.get(n).is_some_and(|t| {
+        if let Some(s) = &t.mcp_server {
+            caps.iter().any(|x| x == "mcp")
+                && p.mcp_servers
+                    .get(s)
+                    .is_some_and(|v| backend != "codex" || v["type"] != "sse")
+                && (backend != "claude" || caps.iter().any(|x| x == "approval"))
+        } else {
+            caps.iter().any(|x| x == "callback-tools")
+        }
+    })
+}

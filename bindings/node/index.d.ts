@@ -21,6 +21,8 @@ export interface Execution {
   model?: string;
   modeId?: string;
   skills?: string[];
+  extensions?: string[];
+  extensionRevision?: number;
   attachments?: (
     | { kind: "text"; label: string; text: string }
     | {
@@ -58,7 +60,71 @@ export class KernelCloseTimeoutError extends Error {
   readonly committedThrough: string;
   readonly acknowledgedThrough: string;
 }
+export interface ExtensionScope {
+  policyRef: string;
+  workspaceRef: string;
+}
+export type ExtensionDefinition = { id: string; description: string } & (
+  | { kind: "tool"; inputSchema: Record<string, unknown> }
+  | {
+      kind: "mcp";
+      server:
+        | {
+            type: "stdio";
+            command: string;
+            args?: string[];
+            env?: Record<string, string>;
+          }
+        | {
+            type: "http" | "sse";
+            url: string;
+            headers?: Record<string, string>;
+          };
+      tools: {
+        name: string;
+        description: string;
+        inputSchema: Record<string, unknown>;
+      }[];
+    }
+  | {
+      kind: "skill";
+      path: string;
+      instructionsOnly?: boolean;
+      requiredTools?: string[];
+    }
+);
+export type ExtensionChange =
+  | { op: "put"; definition: ExtensionDefinition }
+  | { op: "setEnabled"; id: string; enabled: boolean; stopActive?: boolean }
+  | { op: "remove"; id: string };
+export interface ExtensionItem {
+  id: string;
+  kind: "tool" | "mcp" | "skill";
+  description: string;
+  enabled: boolean;
+  available: boolean;
+  route?: "callback" | "host-mcp" | "mcp" | "native-skill" | "instructions";
+  reason?: string;
+  tools: string[];
+  requiredTools: string[];
+}
 export interface KernelClient {
+  getExtension(
+    scope: ExtensionScope,
+    id: string,
+  ): Promise<{
+    revision: number;
+    enabled: boolean;
+    definition: ExtensionDefinition;
+  }>;
+  listExtensions(
+    query: ExtensionScope & { backend: Backend; agentRef?: string },
+  ): Promise<{ revision: number; items: ExtensionItem[] }>;
+  applyExtension(
+    scope: ExtensionScope,
+    expectedRevision: number,
+    change: ExtensionChange,
+  ): Promise<{ revision: number }>;
   readonly pid: number;
   readonly completion: Promise<RuntimeEvent>;
   catalog(

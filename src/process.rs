@@ -134,6 +134,12 @@ pub fn subreaper() -> Result<()> {
 pub async fn run(s: Session) {
     let mut process = None;
     let work = async {
+        let _relay = s
+            .launch()
+            .relay
+            .as_ref()
+            .map(|ep| ep.listen(s.clone()))
+            .transpose()?;
         s.emit(
             "execution.prepared",
             json!({"backend":s.launch().spec.backend}),
@@ -162,6 +168,10 @@ pub async fn run(s: Session) {
     let (outcome, reason) = tokio::select! {
         biased;
         _=s.cancelled()=>("cancelled",None),
+        reason=crate::extension_store::wait_for_stop(s.launch())=>{
+            s.cancel();
+            match reason {Ok(())=>("cancelled",Some("extension_stopped".into())),Err(_)=>("interrupted",Some("extension_registry_unavailable".into()))}
+        },
         reason = s.wait_for_ack_timeout() => ("interrupted",Some(reason)),
         result = timeout(Duration::from_secs(s.launch().timeout), work) => {
             if let Some(reason) = s.ack_timeout_reason() {
@@ -175,6 +185,9 @@ pub async fn run(s: Session) {
             }
         }
     };
+    if let Some(endpoint) = &s.launch().relay {
+        endpoint.discard_unstarted();
+    }
     let receipts = s.steering().lock().await.close();
     for receipt in receipts {
         let _ = s.emit("input.receipt", receipt).await;

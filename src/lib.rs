@@ -18,3 +18,8 @@ mod session;
 mod steering;
 mod wire;
 mod workspace;
+
+mod extension_catalog;
+mod extension_store;
+mod extensions;
+pub mod relay;

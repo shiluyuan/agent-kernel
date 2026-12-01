@@ -288,11 +288,15 @@ impl Session {
         let cfg = self.launch();
         ensure!(
             !self.cancelling()
-                && cfg
+                && (cfg
                     .spec
                     .tools
                     .iter()
-                    .any(|t| t.name == name && t.transport == "callback"),
+                    .any(|t| t.name == name && t.transport == "callback")
+                    || cfg
+                        .relay
+                        .as_ref()
+                        .is_some_and(|r| r.tools.iter().any(|t| t == name))),
             "tool not authorized"
         );
         let definition = &cfg.policy.tools[name];

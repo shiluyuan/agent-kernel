@@ -1,10 +1,12 @@
+import { connectMcp } from "./dsh-mcp.mjs";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 
 // Join process-local live attempts with durable session events by their committed sequence.
 export async function openHost(config, out) {
   const token = randomBytes(32).toString("hex");
-  const tools = config.callbackTools ?? [];
+  const mcp = config.tools.length ? await connectMcp(config) : undefined;
+  const tools = [...(config.callbackTools ?? []), ...config.tools];
   const stream = config.capabilities.includes("stream");
   const messages = new Map(),
     ended = new Map(),
@@ -70,11 +72,13 @@ export async function openHost(config, out) {
         typeof body.callId === "string" &&
         tools.some((t) => t.name === body.tool)
       ) {
-        result = await out.ask("tool", {
-          callId: body.callId,
-          tool: body.tool,
-          input: body.input,
-        });
+        result = config.tools.some((t) => t.name === body.tool)
+          ? await mcp.invoke(body.tool, body.input)
+          : await out.ask("tool", {
+              callId: body.callId,
+              tool: body.tool,
+              input: body.input,
+            });
         outcomes.set(body.callId, result.status);
       } else {
         res.writeHead(404).end();
@@ -90,6 +94,9 @@ export async function openHost(config, out) {
   await new Promise((ok, fail) => {
     server.once("error", fail);
     server.listen(0, "127.0.0.1", ok);
+  }).catch(async (error) => {
+    await mcp?.close();
+    throw error;
   });
   return {
     env: {
@@ -123,9 +130,10 @@ export async function openHost(config, out) {
       if (messages.size || ended.size)
         throw Error("Native stream settlement incomplete");
     },
-    close() {
+    async close() {
       server.closeAllConnections();
       server.close();
+      await mcp?.close();
     },
   };
 }

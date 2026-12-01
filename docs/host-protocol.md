@@ -42,3 +42,5 @@ JSON-RPC 标准错误使用 -32700、-32600、-32601、-32602、-32603。项目�
 客户端命令按 `clientRequestId + executionId + epoch` 和规范化负载摘要去重，同键不同答案或权限选项返回冲突。一次性授权只适用于所绑定的请求。响应丢失时先查持久回执。交互的真实处理结果通过 `interaction.answered` / `approval.resolved` 确认。工具回调超时且外部效果未知时返回 `unknown`，恢复时读回核对。
 
 序号 0 是“尚未接收任何事件”的游标。重传与实时帧可交错，宿主按原序归并，最大连续位点以前的旧帧验证后去重。进程退出前对闭合事件的确认采用排空时间上限，不能让退出永远等待丢失的 ACK。期间所有真实副作用由宿主回执保护。
+
+宿主可在握手中要求 extension-registry。extensions.list 查询可展示的目录，extensions.get 返回可信管理服务编辑所需的定义，extensions.apply 使用 expectedRevision 原子修改。run.start 支持 extensions 和 extensionRevision。注册、启停、立即取消及错误恢复见[用户扩展](extensions.md)。

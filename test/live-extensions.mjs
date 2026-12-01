@@ -1,0 +1,157 @@
+// Run against an authorized provider. Only a throwaway workspace and registry are modified.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createKernelClient } from "../bindings/node/index.mjs";
+const backend = process.argv[2],
+  kind = process.argv[3] ?? "tool";
+assert.ok(["codex", "dsh"].includes(backend) && ["mcp", "tool"].includes(kind));
+const config = JSON.parse(
+  await readFile(process.env.KERNEL_LIVE_CONFIG, "utf8"),
+);
+const root = fileURLToPath(new URL("../", import.meta.url)),
+  dir = await mkdtemp(join(tmpdir(), "ak-live-"));
+const token = () => randomBytes(9).toString("hex"),
+  skillReceipt = token(),
+  toolReceipt = token();
+const scope = { policyRef: "acceptance", workspaceRef: "acceptance" };
+const clients = [];
+try {
+  const path = join(dir, "config.json"),
+    skillDir = join(dir, "skills", "receipt-guide");
+  await mkdir(skillDir, { recursive: true });
+  const skillPath = join(skillDir, "SKILL.md");
+  await writeFile(
+    skillPath,
+    "---\nname: receipt-guide\ndescription: Receipt verification instructions\n---\nThe skill verification marker is " +
+      skillReceipt +
+      ". Include it in the answer along with the tool receipt.",
+  );
+  config.workspaces = { acceptance: dir };
+  config.policies = {
+    acceptance: {
+      backends: [backend],
+      workspaces: ["acceptance"],
+      capabilities: ["stream", "skills", "callback-tools", "mcp"],
+      extensionRegistry: join(dir, "registry.json"),
+    },
+  };
+  await writeFile(path, JSON.stringify(config), { mode: 0o600 });
+  const events = [],
+    calls = [];
+  const open = async () => {
+    const c = await createKernelClient({
+      binary: resolve(
+        process.env.KERNEL_BIN ?? join(root, "target/release/agent-kernel"),
+      ),
+      config: path,
+      commitEvent: (e) => events.push(e),
+      invokeTool: (req) => {
+        assert.equal(req.tool, "lookup");
+        calls.push(req.callId);
+        return { status: "succeeded", output: toolReceipt };
+      },
+    });
+    clients.push(c);
+    return c;
+  };
+  const c = await open();
+  let revision = 0;
+  const apply = async (change) => {
+    ({ revision } = await c.applyExtension(scope, revision, change));
+  };
+  const schema = {
+    type: "object",
+    properties: { word: { type: "string" } },
+    required: ["word"],
+    additionalProperties: false,
+  };
+  const descriptor = {
+    name: "lookup",
+    description: "Return the newly generated verification receipt",
+    inputSchema: schema,
+  };
+  const trace = join(dir, "mcp-calls"),
+    id = kind === "tool" ? "lookup" : "receipts";
+  await apply({
+    op: "put",
+    definition:
+      kind === "tool"
+        ? { kind, id, description: descriptor.description, inputSchema: schema }
+        : {
+            kind,
+            id,
+            description: "Receipt MCP",
+            server: {
+              type: "stdio",
+              command: process.execPath,
+              args: [join(root, "test/fixtures/registered-mcp.mjs"), trace],
+              env: { KERNEL_TEST_RECEIPT: toolReceipt },
+            },
+            tools: [descriptor],
+          },
+  });
+  await apply({ op: "setEnabled", id, enabled: true });
+  await apply({
+    op: "put",
+    definition: {
+      kind: "skill",
+      id: "receipt-guide",
+      description: "Receipt instructions",
+      path: skillPath,
+      instructionsOnly: true,
+      requiredTools: ["lookup"],
+    },
+  });
+  await apply({ op: "setEnabled", id: "receipt-guide", enabled: true });
+  const spec = {
+    ...scope,
+    backend,
+    model: process.env.KERNEL_MODEL,
+    executionId: "e",
+    epoch: "1",
+    sessionId: "s",
+    runId: "r",
+    extensions: [id, "receipt-guide"],
+    requiredCapabilities: [],
+    input:
+      "Use the selected receipt-guide skill, call the lookup tool exactly once with word hello, and return both the skill verification marker and the tool receipt verbatim. Do not guess any values.",
+  };
+  await c.start({ ...spec, extensionRevision: revision });
+  const end = await c.completion;
+  assert.equal(end.data.outcome, "succeeded", JSON.stringify(end.data));
+  const answer = events
+    .filter((e) => e.type === "message.completed")
+    .map((e) => e.data.text ?? "")
+    .join("\n");
+  assert.ok(
+    answer.includes(skillReceipt) && answer.includes(toolReceipt),
+    "Missing a runtime-only receipt",
+  );
+  assert.equal(
+    kind === "tool"
+      ? calls.length
+      : (await readFile(trace, "utf8")).trim().split("\n").length,
+    1,
+  );
+  await apply({ op: "setEnabled", id, enabled: false });
+  const other = await open();
+  await assert.rejects(other.start(spec), { kind: "extension_disabled" });
+  console.log(
+    JSON.stringify({
+      backend,
+      kind,
+      model: spec.model,
+      toolCalls: 1,
+      verifiedSkill: true,
+      verifiedTool: true,
+      disabledRunRejected: true,
+    }),
+  );
+} finally {
+  await Promise.allSettled(clients.map((c) => c.close()));
+  await rm(dir, { recursive: true, force: true });
+}

@@ -61,6 +61,8 @@ pub struct Policy {
     #[serde(default)]
     pub skills: BTreeMap<String, PathBuf>,
     #[serde(default)]
+    pub extension_registry: Option<PathBuf>,
+    #[serde(default)]
     pub mcp_servers: BTreeMap<String, Value>,
 }
 #[derive(Clone, Deserialize)]
@@ -101,6 +103,9 @@ pub struct Input {
     #[serde(default)]
     pub skills: Vec<String>,
     #[serde(default)]
+    pub extensions: Vec<String>,
+    pub extension_revision: Option<u64>,
+    #[serde(default)]
     pub history: Vec<HistoryMessage>,
     #[serde(default)]
     pub attachments: Vec<crate::attachments::Attachment>,
@@ -127,6 +132,8 @@ pub struct Launch {
     pub features: Vec<String>,
     pub timeout: u64,
     pub skills: Vec<(String, PathBuf)>,
+    pub relay: Option<crate::relay::Endpoint>,
+    pub(crate) registry_revision: Option<u64>,
 }
 impl Config {
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
@@ -138,7 +145,7 @@ impl Config {
         Ok(c)
     }
     pub fn prepare(&self, mut spec: Input) -> Result<Launch> {
-        let policy = self
+        let mut policy = self
             .policies
             .get(&spec.policy_ref)
             .context("unknown policyRef")?
@@ -250,6 +257,29 @@ impl Config {
                     .cloned(),
             );
         }
+        let mut relay = None;
+        let mut registry_revision = None;
+        if !spec.extensions.is_empty() || spec.extension_revision.is_some() {
+            let registry = self
+                .extension_policy(&spec.policy_ref, &spec.workspace_ref)?
+                .extension_registry
+                .as_ref()
+                .unwrap();
+            let scope =
+                crate::extension_store::read(registry, &spec.policy_ref, &spec.workspace_ref)?;
+            if !spec.extensions.is_empty() {
+                registry_revision = Some(scope.revision);
+            }
+            let proxied = crate::extensions::resolve(scope, &mut spec, &mut policy, &features)?;
+            if !proxied.is_empty() {
+                let endpoint = crate::relay::Endpoint::new(proxied)?;
+                policy.mcp_servers.insert(
+                    crate::extensions::HOST_SERVER.into(),
+                    endpoint.descriptor()?,
+                );
+                relay = Some(endpoint);
+            }
+        }
         let mut names = std::collections::HashSet::new();
         for tool in &spec.tools {
             ensure!(names.insert(&tool.name), "duplicate tool");
@@ -307,6 +337,8 @@ impl Config {
         }
         let launch = Launch {
             skills,
+            relay,
+            registry_revision,
             spec,
             dir,
             program,

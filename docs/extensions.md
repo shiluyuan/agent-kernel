@@ -1,0 +1,91 @@
+# 用户扩展的注册与启停
+
+应用后端根据登录身份和 Bot 选择 policyRef、workspaceRef。可管理的策略在部署配置中设置 extensionRegistry，值为服务账号可写的绝对 JSON 文件路径。父目录须预先创建，位于受信任的本地文件系统。相同文件中的每个策略和工作区分别计版本。不同 Bot 需要不同授权时使用不同策略。
+
+扩展管理 RPC 只向可信宿主开放。应用负责核实当前用户有权管理该工作区，也须批准实际的 MCP 可执行程序、参数、网络目标、凭据和 Skill 文件。浏览器只读取目录摘要和提交选择。管理 RPC 不应直接代理到浏览器。工具的业务授权、计费和副作用去重在宿主执行。
+
+| 操作 | 契约 |
+| --- | --- |
+| 查询 | extensions.list 接受作用域、backend 和可选 agentRef，返回 revision 和当前引擎下各扩展的 enabled、available、route 或 reason |
+| 注册与编辑 | extensions.apply 的 put 接受受信任的定义。新增及内容变更后为停用状态，相同内容保留原状态 |
+| 获取定义 | extensions.get 只供已授权的宿主管理服务读取完整定义以便编辑，可能含 MCP 凭据。面向用户的响应需由宿主脱敏 |
+| 启用与停用 | setEnabled 修改持久配置。启用使其可供新运行显式选择；MCP 随选用它的运行启动或连接 |
+| 删除 | remove 取消注册。并发修改必须提供 expectedRevision，过期修改返回 revision_conflict，应重新查询 |
+| 在运行中使用 | run.start.extensions 是本轮选择的 ID 数组。Kernel 在启动时重新检查作用域、状态、依赖和后端能力。可带 extensionRevision，要求使用刚查询到的目录版本 |
+
+停用确认后，随后选择该项的新运行会在启动 Agent 前失败。默认允许已接单的执行使用原快照完成。如果需要同时停止正在使用该扩展的执行，提交 setEnabled(false) 并带 stopActive: true。worker 会观察共享注册表里持久化的停用版本并取消整次运行。即使迅速重新启用，旧运行仍会结束。宿主通过 run.closed 的 cancelled、extension_stopped 和 cleanup 确认结果。同一工作区未选用此项的运行继续。业务服务需要实时撤销写权限时在每次调用处鉴权。已返回的工具结果和已进入会话历史的说明仍是会话的一部分。远程 MCP 服务由部署它的一方管理，关闭运行只结束本方连接。
+
+业务工具只注册名称、描述及 JSON Schema，执行函数由宿主统一绑定 invokeTool。MCP 定义包含服务描述和经宿主核实的工具清单。Skill 可以声明 requiredTools 和是否可仅以说明文本使用。原生 Skill 交给后端加载；只有宿主显式标记 instructionsOnly 的单文件技能可在支持文本的其他后端作为本轮用户上下文使用。脚本、资源和依赖须分别验证。
+
+## 一个 Bot 如何注册并使用扩展
+
+为 Bot 配置的 policy 需允许目标 backend、工作区和相应 capabilities。下面的字段加入现有策略。注册表文件由首次写入创建。
+
+```json
+{"extensionRegistry":"/srv/agent/state/extensions.json","capabilities":["stream","mcp","approval","callback-tools","skills"]}
+```
+
+```js
+const scope = {policyRef: "assistant", workspaceRef: "project"};
+const query = {...scope, backend: "dsh"};
+const {revision} = await client.listExtensions(query);
+const {revision: saved} = await client.applyExtension(scope, revision, {
+  op: "put",
+  definition: {
+    kind: "tool", id: "create_task", description: "Create a task for the current user",
+    inputSchema: {type:"object",properties:{title:{type:"string"}},required:["title"],additionalProperties:false}
+  }
+});
+const {revision: enabled} = await client.applyExtension(scope, saved, {
+  op:"setEnabled", id:"create_task", enabled:true
+});
+await client.start({...runIdentity, ...query, input:"Create a review task",
+  requiredCapabilities:[], extensions:["create_task"], extensionRevision:enabled});
+await client.completion;
+// 可以在另一个 worker 中停用。刷新后取最新版本，避免覆盖他人修改。
+const current = await client.listExtensions(query);
+await client.applyExtension(scope, current.revision, {op:"setEnabled", id:"create_task", enabled:false});
+```
+
+宿主在 createKernelClient 的 invokeTool 回调中按 req.tool 分派，校验租户、用户和参数，按 req.operationId 在业务事务内去重并返回 succeeded、failed、denied 或 unknown。该回调与扩展定义分开，后端切换后仍使用同一个业务函数。管理注册表使用 Linux 本地文件锁、同目录原子替换和 fsync。registry_busy 可以短暂退避重试，revision_conflict 则应刷新。响应丢失后先查询当前状态。多台主机各用本地文件会得到独立目录。
+
+MCP 和 Skill 使用相同的 put、setEnabled 与 remove 操作。以下为两种定义示例。MCP 清单须与授权的服务器导出一致，尤其是 ACP 将整个服务器交给对端时。MCP 目前管理工具调用。
+
+```json
+[
+  {"kind":"mcp","id":"notes","description":"Read notes","server":{"type":"http","url":"https://mcp.example.org/notes"},"tools":[{"name":"find_note","description":"Find a note","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}]},
+  {"kind":"skill","id":"review","description":"Review selected notes","path":"/srv/agent/skills/review/SKILL.md","instructionsOnly":true,"requiredTools":["find_note"]}
+]
+```
+
+若选择 review，同时选中提供 find_note 的 notes。requiredTools 描述业务工具名称，目录返回的 tools 字段可用来查找对应扩展。目录只返回通过管理接口注册的条目。部署配置原有的固定 tools、mcpServers、skills 仍走原接口，名称受保护。
+
+| 引擎 | 宿主函数 | 已注册 MCP 服务 | 选中的 Skill |
+| --- | --- | --- | --- |
+| Codex | 原生动态工具 | stdio、HTTP | 原生 Skill |
+| DSH | 宿主回调 | bridge 的 MCP 客户端只向 DSH 暴露选中的工具 | 显式声明的单文件说明 |
+| Claude Code | 本轮专用 MCP 转到 invokeTool，需要 approval、mcp 和 callback-tools 策略 | 受审批控制的 MCP | 显式声明的单文件说明 |
+| ACP v1 | 本轮专用 stdio MCP 转到 invokeTool，需要 mcp 和 callback-tools 策略 | stdio；HTTP、SSE 还需对端握手支持 | 显式声明的单文件说明 |
+
+具名 bridge 按其声明能力参与选择。ACP v2 为实验性文本适配器。目录里的 available 表示按部署策略和本地定义可选择，远程服务健康、ACP 对端和模型是否会调用工具由实际运行确定。每个宿主工具中继只监听回环地址，使用本轮随机凭据。部署时为不同信任级别的程序隔离系统账号与凭据。注册表、Skill 和 MCP 运行环境应放在模型不可写的宿主管理目录中。
+
+Codex 在新建原生 thread 时注册动态工具。使用原生 resume 时沿用该 thread 的动态工具集，变更工具集合时应新建 thread。Kernel 对实际宿主调用持续检查本轮选择。跨 worker 的 stopActive 依赖同一个注册表，默认每 400 毫秒检查文件变化。管理接口返回 revision 表示停用已持久化，各运行实际结束以 run.closed 为准。
+
+
+宿主在用户明确选择“同时停止正在使用的任务”时可以提交以下变更。进行中的外部业务写入保留其真实结果，回滚由业务服务管理。
+
+```js
+await client.applyExtension(scope, revision, {
+  op: "setEnabled", id: "create_task", enabled: false, stopActive: true
+});
+```
+
+## 验证记录
+
+注册、隔离、版本冲突、重启、停用及快速重新启用、按次选择、审批、Skill 依赖和真实 stdio MCP 服务由 test/extensions.test.mjs 覆盖。Codex 和 DSH 还通过 gpt-5.6-luna 实测，同一次运行读回 Skill 和工具各自独立生成的标识。DSH 额外用外部 MCP 服务跑通同一场景。Claude 使用真实 SDK 和 CLI 搭配回环模型端点，ACP 测试对端使用独立 MCP 客户端。复测真实提供商时，给测试配置目标引擎和模型路由后运行以下命令。测试脚本只调整临时配置副本。
+
+```sh
+KERNEL_LIVE_CONFIG=/srv/agent/test-config.json KERNEL_MODEL=gpt-5.6-luna node test/live-extensions.mjs dsh mcp
+```
+
+operationId 标识这次回调。外部调用方断开后重新发起一项业务请求时可能生成新的调用 ID。创建任务、付款等业务需要跨次去重时，工具输入还应携带业务幂等键。活跃 worker 若无法读取注册表以确认停用状态，会以 interrupted 和 extension_registry_unavailable 收尾。

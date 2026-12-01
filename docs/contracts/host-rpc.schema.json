@@ -3,6 +3,203 @@
   "$id": "urn:shiluyuan:agent-kernel:host-rpc:1",
   "title": "Agent Kernel Host RPC v1",
   "$defs": {
+    "extension.definition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "tool"},
+            "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "inputSchema": {"type": "object"}
+          },
+          "required": ["kind", "id", "description", "inputSchema"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "mcp"},
+            "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "server": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {"const": "stdio"},
+                    "command": {"type": "string"},
+                    "args": {"type": "array", "items": {"type": "string"}},
+                    "env": {"type": "object", "additionalProperties": {"type": "string"}}
+                  },
+                  "required": ["type", "command"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {"enum": ["http", "sse"]},
+                    "url": {"type": "string"},
+                    "headers": {"type": "object", "additionalProperties": {"type": "string"}}
+                  },
+                  "required": ["type", "url"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+                  "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+                  "inputSchema": {"type": "object"}
+                },
+                "required": ["name", "description", "inputSchema"],
+                "additionalProperties": false
+              },
+              "maxItems": 64,
+              "uniqueItems": true,
+              "minItems": 1
+            }
+          },
+          "required": ["kind", "id", "description", "server", "tools"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "skill"},
+            "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "path": {"type": "string"},
+            "instructionsOnly": {"type": "boolean"},
+            "requiredTools": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "required": ["kind", "id", "description", "path"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "params.extensions.get": {
+      "type": "object",
+      "properties": {
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+      },
+      "required": ["policyRef", "workspaceRef", "id"],
+      "additionalProperties": false
+    },
+    "result.extensions.get": {
+      "type": "object",
+      "properties": {
+        "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "enabled": {"type": "boolean"},
+        "definition": {"$ref": "#/$defs/extension.definition"}
+      },
+      "required": ["revision", "enabled", "definition"],
+      "additionalProperties": false
+    },
+    "params.extensions.list": {
+      "type": "object",
+      "properties": {
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
+        "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
+      },
+      "required": ["policyRef", "workspaceRef", "backend"],
+      "additionalProperties": false
+    },
+    "result.extensions.list": {
+      "type": "object",
+      "properties": {
+        "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+              "kind": {"enum": ["tool", "mcp", "skill"]},
+              "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+              "enabled": {"type": "boolean"},
+              "available": {"type": "boolean"},
+              "route": {"enum": ["callback", "host-mcp", "mcp", "native-skill", "instructions"]},
+              "reason": {"type": "string"},
+              "tools": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+                "maxItems": 64,
+                "uniqueItems": true
+              },
+              "requiredTools": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+                "maxItems": 64,
+                "uniqueItems": true
+              }
+            },
+            "required": ["id", "kind", "description", "enabled", "available", "tools", "requiredTools"],
+            "additionalProperties": false
+          },
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      },
+      "required": ["revision", "items"],
+      "additionalProperties": false
+    },
+    "params.extensions.apply": {
+      "type": "object",
+      "properties": {
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "expectedRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "change": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {"op": {"const": "put"}, "definition": {"$ref": "#/$defs/extension.definition"}},
+              "required": ["op", "definition"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "op": {"const": "setEnabled"},
+                "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+                "stopActive": {"type": "boolean"},
+                "enabled": {"type": "boolean"}
+              },
+              "required": ["op", "id", "enabled"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"op": {"const": "remove"}, "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
+              "required": ["op", "id"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["policyRef", "workspaceRef", "expectedRevision", "change"],
+      "additionalProperties": false
+    },
+    "result.extensions.apply": {
+      "type": "object",
+      "properties": {"revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}},
+      "required": ["revision"],
+      "additionalProperties": false
+    },
     "params.kernel.initialize": {
       "type": "object",
       "properties": {
@@ -40,6 +237,8 @@
         },
         "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "systemPrompt": {"type": "string", "minLength": 1},
+        "extensions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "maxItems": 64, "uniqueItems": true},
+        "extensionRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "credentialRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "nativeSessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "tools": {
@@ -349,7 +548,10 @@
             "kernel.shutdown",
             "host.tool.invoke",
             "run.steer",
-            "kernel.catalog"
+            "kernel.catalog",
+            "extensions.get",
+            "extensions.list",
+            "extensions.apply"
           ]
         },
         "params": {"type": "object"}
@@ -357,6 +559,9 @@
       "required": ["jsonrpc", "id", "method", "params"],
       "additionalProperties": false,
       "allOf": [
+        {"if": {"properties": {"method": {"const": "extensions.apply"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.apply"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
+        {"if": {"properties": {"method": {"const": "extensions.get"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.get"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
+        {"if": {"properties": {"method": {"const": "extensions.list"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.list"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
         {
           "if": {"properties": {"method": {"const": "kernel.initialize"}}},
           "then": {
@@ -473,6 +678,9 @@
             {"$ref": "#/$defs/result.kernel.shutdown"},
             {"$ref": "#/$defs/result.host.tool.invoke"},
             {"$ref": "#/$defs/result.run.steer"},
+            {"$ref": "#/$defs/result.extensions.get"},
+            {"$ref": "#/$defs/result.extensions.list"},
+            {"$ref": "#/$defs/result.extensions.apply"},
             {"$ref": "#/$defs/result.kernel.catalog"}
           ]
         }

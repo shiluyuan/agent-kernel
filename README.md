@@ -2,6 +2,8 @@
 
 通用 Rust Agent 执行内核。宿主提供一份已授权的执行请求，Kernel 启动指定引擎、绑定原生会话，回传可确认和重放的事件。Loom、Ark 和其他应用可以共用这一层，保留自己的会话权限、任务调度和界面。
 
+[用户扩展的注册、启停与按次选择](docs/extensions.md)
+
 | 接入 | 已实现的路径 |
 | --- | --- |
 | Codex CLI | app-server 双向 RPC、文本流、会话续接、原生问答和审批、宿主工具回调、MCP、进程清理 |
@@ -68,7 +70,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --release --locked
 npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs test/extensions.test.mjs test/mcp-transports.test.mjs
 ./scripts/package-linux.sh
 ```
 

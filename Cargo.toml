@@ -1,6 +1,6 @@
 [package]
 name = "agent-kernel"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Rust worker and host protocol for command-line agents and ACP sessions"
@@ -17,6 +17,8 @@ anyhow = "1"
 base64 = "0.22"
 jsonschema = { version = "0.33", default-features = false }
 libc = "0.2"
+fluent-uri = "0.3"
+uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time", "signal"] }

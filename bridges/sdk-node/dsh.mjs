@@ -73,7 +73,9 @@ export async function prepare(config, out) {
     }
   }
   const hosted =
-    config.capabilities.includes("stream") || config.callbackTools?.length;
+    config.capabilities.includes("stream") ||
+    config.callbackTools?.length ||
+    config.tools.length;
   const host = hosted ? await openHost(config, out) : undefined;
   if (host) patches.push(patch("./dsh-host.yml"));
   if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
@@ -110,7 +112,7 @@ export async function prepare(config, out) {
     return {
       sessionId: session.id,
       async close() {
-        host?.close();
+        await host?.close();
         await harness.close();
       },
       async run(input, attachments = []) {
@@ -191,7 +193,7 @@ export async function prepare(config, out) {
       },
     };
   } catch (e) {
-    host?.close();
+    await host?.close();
     await harness.close();
     throw e;
   }

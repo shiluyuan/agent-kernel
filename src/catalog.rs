@@ -39,6 +39,7 @@ impl Config {
                 "terminal-output",
             ],
             "dsh" => &[
+                "mcp",
                 "image-input",
                 "native-resume",
                 "interaction",

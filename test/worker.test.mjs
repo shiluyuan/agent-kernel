@@ -387,7 +387,7 @@ test("Codex uses the policy sandbox and registered native skill blocks, preservi
   );
   assert.deepEqual(JSON.parse(final.data.text), {
     sandbox: "workspace-write",
-    roots: [join(dir, "catalog")],
+    roots: [join(dir, "catalog", "receipt-note")],
     skills: [
       {
         type: "skill",

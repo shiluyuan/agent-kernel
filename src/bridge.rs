@@ -15,7 +15,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
             json!({"name":t.name,"description":def.description,"inputSchema":def.input_schema})
         })
         .collect();
-    rpc.write(json!({"op":"prepare","version":1,"backend":spec.backend,"agentRef":spec.agent_ref,"cwd":c.dir,"model":spec.model,"nativeSessionId":spec.native_session_id,"systemPrompt":spec.system_prompt,"mcpServers":c.mcp()?,"tools":spec.tools.iter().filter_map(|t|c.policy.tools[&t.name].mcp_server.as_ref().map(|server|json!({"server":server,"name":t.name}))).collect::<Vec<_>>(),"callbackTools":callbacks,"capabilities":c.features})).await?;
+    rpc.write(json!({"op":"prepare","version":1,"backend":spec.backend,"agentRef":spec.agent_ref,"cwd":c.dir,"model":spec.model,"nativeSessionId":spec.native_session_id,"systemPrompt":spec.system_prompt,"mcpServers":c.mcp()?,"tools":spec.tools.iter().filter_map(|t|c.policy.tools[&t.name].mcp_server.as_ref().map(|server|json!({"server":server,"name":t.name,"description":c.policy.tools[&t.name].description,"inputSchema":c.policy.tools[&t.name].input_schema}))).collect::<Vec<_>>(),"callbackTools":callbacks,"capabilities":c.features})).await?;
     let f = rpc.recv().await?;
     ensure!(
         f["op"] == "ready" && f["version"] == 1,

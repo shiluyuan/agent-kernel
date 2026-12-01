@@ -14,6 +14,9 @@ async fn main() -> Result<()> {
         );
         return Ok(());
     }
+    if args.first().is_some_and(|a| a == "mcp-host") {
+        return agent_kernel::relay::proxy().await;
+    }
     let path = args
         .windows(2)
         .find(|pair| pair[0] == "--config")

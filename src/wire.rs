@@ -30,11 +30,19 @@ fn validator(s: &Value) -> jsonschema::Validator {
 static METHODS: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::new(|| {
     let s: Value =
         serde_json::from_str(include_str!("../docs/contracts/host-rpc.schema.json")).unwrap();
-    s["$defs"]
-        .as_object()
-        .unwrap()
+    let defs = s["$defs"].as_object().unwrap();
+    let shared: serde_json::Map<_, _> = defs
         .iter()
-        .map(|(k, v)| (k.clone(), validator(v)))
+        .filter(|(key, _)| !key.starts_with("params.") && !key.starts_with("result."))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    defs.iter()
+        .filter(|(key, _)| key.starts_with("params.") || key.starts_with("result."))
+        .map(|(key, value)| {
+            let mut method = value.clone();
+            method["$defs"] = Value::Object(shared.clone());
+            (key.clone(), validator(&method))
+        })
         .collect()
 });
 static EVENT: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
@@ -59,7 +67,7 @@ pub fn ok(id: &Value, result: Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 pub fn error(id: &Value, code: i32, kind: &str, message: &str) -> Value {
-    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message,"data":{"kind":kind,"retryable":false}}})
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message,"data":{"kind":kind,"retryable":kind=="registry_busy"}}})
 }
 
 #[cfg(test)]

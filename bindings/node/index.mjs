@@ -225,6 +225,10 @@ export async function createKernelClient({
     completion,
     catalog: (policyRef, workspaceRef) =>
       request("kernel.catalog", { policyRef, workspaceRef }),
+    getExtension: (scope, id) => request("extensions.get", { ...scope, id }),
+    listExtensions: (query) => request("extensions.list", query),
+    applyExtension: (scope, expectedRevision, change) =>
+      request("extensions.apply", { ...scope, expectedRevision, change }),
     async start(spec) {
       if (closing) throw Error("Kernel client is closing");
       if (
