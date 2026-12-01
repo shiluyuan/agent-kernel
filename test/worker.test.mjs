@@ -74,7 +74,12 @@ export async function setup(t, opts = {}) {
         ? {
             desk: {
               program: peer("custom-bridge"),
-              capabilities: ["stream", "terminal-output", "callback-tools"],
+              capabilities: [
+                "stream",
+                "terminal-output",
+                "callback-tools",
+                ...(opts.customApproval ? ["approval"] : []),
+              ],
             },
             hidden: {
               program: peer("custom-bridge"),
@@ -567,3 +572,84 @@ test("Codex projects final command output and both per-file and turn-wide patche
     ],
   );
 });
+
+for (const [burst, action] of [
+  ["burst-count", "recover"],
+  ["burst-bytes", "recover"],
+  ["burst-count", "cancel"],
+  ["burst-bytes", "timeout"],
+]) {
+  test(
+    "full event window: " + burst + " / " + action,
+    { timeout: 45000 },
+    async (t) => {
+      let delayed = false;
+      const { worker, events, run } = await setup(t, {
+        custom: true,
+        timeoutSeconds: 40,
+        async onEvent(event, client) {
+          if (event.type !== "message.delta" || delayed) return;
+          delayed = true;
+          // Hold the first durable commit while the native process produces the full burst.
+          await new Promise((done) =>
+            setTimeout(done, action === "timeout" ? 18000 : 1000),
+          );
+          if (action === "cancel") await client.cancel();
+        },
+      });
+      await run(burst, { backend: "bridge-v1", agentRef: "desk" });
+      const end = await worker.completion;
+      assert.ok(delayed);
+      assert.equal(end.data.cleanup, "confirmed");
+      assert.equal(
+        end.data.outcome,
+        { recover: "succeeded", cancel: "cancelled", timeout: "interrupted" }[
+          action
+        ],
+      );
+      assert.deepEqual(
+        events.map((e) => Number(e.runtimeSequence)),
+        events.map((_, i) => i + 1),
+      );
+      if (action === "timeout")
+        assert.equal(end.data.reason, "host acknowledgement window timed out");
+      const chunks = events.filter((e) => e.type === "message.delta");
+      if (action === "recover") {
+        assert.equal(chunks.length, burst === "burst-count" ? 2160 : 160);
+        if (burst === "burst-count")
+          assert.ok(chunks.every((e, i) => e.data.text === String(i)));
+      } else assert.ok(chunks.length < (burst === "burst-count" ? 2160 : 160));
+    },
+  );
+}
+
+test(
+  "a full event window can accept a pending approval before the host resumes ACKs",
+  { timeout: 45000 },
+  async (t) => {
+    const { worker, events, run } = await setup(t, {
+      custom: true,
+      customApproval: true,
+      timeoutSeconds: 40,
+      async onEvent(event, client) {
+        if (event.type === "approval.requested") {
+          // Hold the commit (and its ACK) while the bridge fills the ordinary window.
+          await new Promise((done) => setTimeout(done, 1000));
+          await client.resolveApproval(event.data.requestId, "yes", "decision");
+        }
+      },
+    });
+    await run("burst-approval", {
+      backend: "bridge-v1",
+      agentRef: "desk",
+      requiredCapabilities: ["approval"],
+    });
+    const closed = await worker.completion;
+    assert.equal(closed.data.outcome, "succeeded");
+    assert.equal(closed.data.cleanup, "confirmed");
+    assert.equal(events.filter((e) => e.type === "message.delta").length, 2160);
+    const resolution = events.filter((e) => e.type === "approval.resolved");
+    assert.equal(resolution.length, 1);
+    assert.ok(Number(resolution[0].runtimeSequence) >= 2048);
+  },
+);

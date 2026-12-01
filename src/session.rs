@@ -9,8 +9,10 @@ use std::{
     },
 };
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
-use tokio::time::{Duration, timeout};
+use tokio::time::{Duration, Instant, sleep_until, timeout};
 
+pub(crate) const ACK_TIMEOUT_REASON: &str = "host acknowledgement window timed out";
+const ACK_WINDOW_WAIT: Duration = Duration::from_secs(15);
 const MAX_EVENTS: usize = 2048;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 struct Journal {
@@ -18,6 +20,18 @@ struct Journal {
     ack: u64,
     bytes: usize,
     frames: VecDeque<(u64, Value, usize)>,
+}
+impl Journal {
+    fn make_room(&mut self, size: usize) -> bool {
+        while self.frames.len() >= MAX_EVENTS || self.bytes + size > MAX_BYTES {
+            if self.frames.front().is_none_or(|frame| frame.0 > self.ack) {
+                return false;
+            }
+            let old = self.frames.pop_front().expect("confirmed frame exists");
+            self.bytes -= old.2;
+        }
+        true
+    }
 }
 struct Pending {
     kind: String,
@@ -33,6 +47,7 @@ struct Inner {
     ack: watch::Sender<u64>,
     pub cancel: watch::Sender<bool>,
     pub closed: AtomicBool,
+    ack_timed_out: watch::Sender<bool>,
     pending: Mutex<HashMap<String, Pending>>,
     operations: Mutex<HashMap<String, Value>>,
     steering: Mutex<crate::steering::Steering>,
@@ -52,6 +67,7 @@ impl Session {
             ack: watch::channel(0).0,
             cancel: watch::channel(false).0,
             closed: AtomicBool::new(false),
+            ack_timed_out: watch::channel(false).0,
             pending: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
             steering: Mutex::default(),
@@ -66,6 +82,13 @@ impl Session {
     }
     pub fn closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)
+    }
+    pub fn ack_timed_out(&self) -> bool {
+        *self.0.ack_timed_out.borrow()
+    }
+    pub async fn wait_for_ack_timeout(&self) {
+        let mut rx = self.0.ack_timed_out.subscribe();
+        let _ = rx.wait_for(|v| *v).await;
     }
     pub fn cancel(&self) {
         self.0.cancel.send_replace(true);
@@ -91,47 +114,60 @@ impl Session {
             .map_err(|_| anyhow::anyhow!("host output closed"))
     }
     pub async fn emit(&self, typ: &str, data: Value) -> Result<u64> {
-        let mut j = self.0.journal.lock().await;
-        ensure!(!self.closed(), "event after closure");
-        let s = &self.launch().spec;
-        let seq = j.last + 1;
-        let event = json!({"eventVersion":1,"executionId":s.execution_id,"epoch":s.epoch,"sessionId":s.session_id,"runId":s.run_id,"scope":"run","runtimeSequence":seq.to_string(),"type":typ,"data":data});
-        ensure!(wire::runtime(&event), "invalid normalized event: {typ}");
-        let frame = json!({"jsonrpc":"2.0","method":"runtime.event","params":event});
-        let size = serde_json::to_vec(&frame)?.len();
-        ensure!(size <= wire::FRAME_LIMIT, "oversized event");
-        let closing = matches!(
+        // Host control handlers share their input loop with events.ack. A reply
+        // to one of the bounded pending requests must not wait on its own loop.
+        let control = matches!(
             typ,
             "input.receipt"
                 | "run.native_ended"
                 | "run.closed"
                 | "approval.expired"
                 | "interaction.expired"
+                | "approval.resolved"
+                | "interaction.answered"
         );
-        while j.frames.len() >= MAX_EVENTS || j.bytes + size > MAX_BYTES {
-            if j.frames.front().is_some_and(|x| x.0 <= j.ack) {
-                let old = j.frames.pop_front().unwrap();
-                j.bytes -= old.2;
-            } else if closing {
-                break;
-            } else {
-                bail!("unacknowledged event window full");
+        let deadline = Instant::now() + ACK_WINDOW_WAIT;
+        let mut ack = self.0.ack.subscribe();
+        loop {
+            let mut j = self.0.journal.lock().await;
+            ensure!(!self.closed(), "event after closure");
+            let s = &self.launch().spec;
+            let seq = j.last + 1;
+            let event = json!({"eventVersion":1,"executionId":s.execution_id,"epoch":s.epoch,"sessionId":s.session_id,"runId":s.run_id,"scope":"run","runtimeSequence":seq.to_string(),"type":typ,"data":data});
+            ensure!(wire::runtime(&event), "invalid normalized event: {typ}");
+            let frame = json!({"jsonrpc":"2.0","method":"runtime.event","params":event});
+            let size = serde_json::to_vec(&frame)?.len();
+            ensure!(size <= wire::FRAME_LIMIT, "oversized event");
+            if !j.make_room(size) && !control {
+                drop(j);
+                tokio::select! {
+                    biased;
+                    _ = self.cancelled() => bail!("cancelled"),
+                    _ = sleep_until(deadline) => {
+                        self.0.ack_timed_out.send_replace(true);
+                        bail!(ACK_TIMEOUT_REASON);
+                    }
+                    changed = ack.changed() => { changed.context("ack channel closed")?; }
+                }
+                continue;
             }
+            self.send(frame.clone()).await?;
+            j.frames.push_back((seq, frame, size));
+            j.bytes += size;
+            j.last = seq;
+            if typ == "run.closed" {
+                self.0.closed.store(true, Ordering::Release);
+            }
+            return Ok(seq);
         }
-        self.send(frame.clone()).await?;
-        j.frames.push_back((seq, frame, size));
-        j.bytes += size;
-        j.last = seq;
-        if typ == "run.closed" {
-            self.0.closed.store(true, Ordering::Release);
-        }
-        Ok(seq)
     }
     pub async fn ack(&self, n: u64) -> Result<u64> {
         let mut j = self.0.journal.lock().await;
         ensure!(n <= j.last, "ack beyond sent prefix");
-        j.ack = j.ack.max(n);
-        self.0.ack.send_replace(j.ack);
+        if n > j.ack {
+            j.ack = n;
+            self.0.ack.send_replace(n);
+        }
         Ok(j.ack)
     }
     pub async fn replay(&self, after: u64) -> Result<u64> {

@@ -91,3 +91,17 @@ KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Comp
 KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/live-vision.mjs codex
 KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT_REF=reviewer node test/live-vision.mjs acp-v1
 ```
+
+## 0.3.0 慢写与交互稳定性
+
+以下压力测试使用真实 Rust Release worker、Node 宿主和可控的原生协议进程。宿主延迟提交第一条正文增量，逼近普通事件的条数或字节上限。
+
+| 场景 | 核对结果 |
+| --- | --- |
+| 2,160 条连续增量，暂缓确认 | 恢复提交后完整送达，序号连续，每段内容顺序正确 |
+| 160 条 64 KiB 增量（共 10 MiB），暂缓确认 | 超过 8 MiB 窗口后恢复，160 条全部送达 |
+| 窗口满时取消 | 终态为 cancelled，未继续投递剩余的全部增量，确认原生进程已清理 |
+| 暂缓确认 18 秒 | 窗口等待到 15 秒时产生 interrupted，原因指向宿主确认超时。恢复提交后收到终态和清理确认 |
+| 未提交审批事件，窗口已满 | 在提交 ACK 前响应已挂起的审批，原生进程收到一次决策，全部 2,160 条增量有序闭合 |
+
+真实模型复验使用 gpt-5.6-luna。DSH 调用一次宿主工具，读回当场生成的随机回执和历史标识。Codex 给出 42，回答经 SQLite 与 SSE 到达 Chromium，刷新后恢复。真实请求使用 Responses，两轮场景的网关均返回 HTTP 200。

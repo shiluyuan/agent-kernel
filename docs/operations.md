@@ -37,3 +37,7 @@
 `usage.observed` 使用 `observationId, revision, scope, mode, counts`。十进制字符串保存计数；null 或缺省字段表示未知，0 仅用于真实观测为零。delta、snapshot、cumulative 三种口径分别处理，修订覆盖同观察键；session 累计在 resume 前固定基线，计数回退需重新核对。宿主按自己的版本化价格计算费用。进程 RSS、排队时间、首个真实 delta 延迟和清理耗时可独立衡量。
 
 工作目录按执行和主体隔离，文件引用由宿主解析，进程使用受控 argv、环境和工具清单。凭据、完整提示词、原始思考载荷与未过滤的工具内容不进入公开事件或常规诊断。Kernel 自身运行权限来自部署的 OS/容器隔离；协议里的 policyRef 只能表达授权意图。生产诊断使用 requestId、runId、epoch、adapter 版本等非敏感字段关联故障。
+
+## 慢存储期间的事件交付
+
+普通事件受 2,048 条和 8 MiB 的重放窗口约束。窗口满时，worker 等待已提交的连续 ACK 后再投递下一条。等待期间释放日志锁，宿主可以确认、重放或取消。等待上限为 15 秒，整轮 deadline 较短时先按整轮 deadline 收尾。等待超时以 interrupted 和固定原因 `host acknowledgement window timed out` 闭合，清理情况单独记录。已发出的审批和提问可在窗口满时接收答复，待决请求最多 64 项。回执、请求过期和执行闭合可继续发送，避免控制通道等待自身要处理的 ACK。宿主只应在事务提交后确认，不应通过提前确认来掩盖存储延迟。

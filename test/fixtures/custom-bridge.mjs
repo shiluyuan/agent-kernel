@@ -8,6 +8,39 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ op: "ready", version: 1, sessionId: "custom-session" });
   } else if (frame.op === "run") {
     send({ op: "accepted" });
+    if (
+      ["burst-count", "burst-bytes", "burst-approval"].includes(frame.input)
+    ) {
+      const approve = frame.input === "burst-approval";
+      if (approve) {
+        send({
+          op: "ask",
+          kind: "approval",
+          data: {
+            requestId: "confirm",
+            callId: "one",
+            title: "Continue?",
+            options: [
+              { id: "yes", label: "Allow", effect: "allow", scope: "once" },
+            ],
+          },
+        });
+      }
+      const byBytes = frame.input === "burst-bytes";
+      for (let i = 0; i < (byBytes ? 160 : 2160); i++) {
+        send({
+          op: "event",
+          type: "message.delta",
+          data: {
+            messageId: "burst",
+            role: "assistant",
+            text: byBytes ? "x".repeat(65536) : String(i),
+          },
+        });
+      }
+      if (!approve) send({ op: "end", outcome: "succeeded" });
+      continue;
+    }
     send({
       op: "event",
       type: "terminal.output",
@@ -27,6 +60,11 @@ for await (const line of createInterface({ input: process.stdin })) {
         tool: "lookup",
         input: { word: "custom" },
       },
+    });
+  } else if (frame.op === "reply" && frame.id === "confirm") {
+    send({
+      op: "end",
+      outcome: frame.data?.optionId === "yes" ? "succeeded" : "failed",
     });
   } else if (frame.op === "reply") {
     send({
