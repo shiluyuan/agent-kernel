@@ -21,6 +21,13 @@ jobs:
       - run: cargo build --locked --release
       - run: npm ci --prefix bridges/sdk-node
       - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+      - name: Verify a native Codex edit in an isolated Git worktree
+        env:
+          KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
+          KERNEL_WORKTREE_PROOF: ${{ runner.temp }}/worktree-proof.json
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.147.0
+          KERNEL_CODEX_BIN="$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - uses: actions/upload-artifact@v4

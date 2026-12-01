@@ -64,3 +64,7 @@ await client.start({
 ```
 
 协议使用按行 JSON。Kernel 发送 `prepare`，适配进程返回带版本 1 和原生会话 ID 的 `ready`。宿主提交会话绑定后，Kernel 发送 `run`，适配进程确认 `accepted`，再发送规范化的 `event` 和明确的 `end`。宿主工具通过 `ask` 与 `reply` 关联。注册适配器需由部署方信任。完整可执行的最小进程见[自定义 bridge 测试](../test/fixtures/custom-bridge.mjs)，实测范围见[发布记录](release.md)。
+
+## 真实 worktree 编辑的验收标准
+
+为测试创建独立的临时 Git 仓库和链接 worktree，只授权该 worktree。用已提交的文本作为基线，请引擎修改指定文件。分别核对文件字节、Git 差异、主工作区状态、运行终态与清理回执。用新的执行 ID 续接同一原生会话，验证第二轮可以读回第一轮的标识。界面展示的差异应与已写入的文件相符。测试记录区分原生文件工具和经宿主授权的文件工具，以及真实模型与可重复协议响应。

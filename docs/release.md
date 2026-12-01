@@ -105,3 +105,14 @@ KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT
 | 未提交审批事件，窗口已满 | 在提交 ACK 前响应已挂起的审批，原生进程收到一次决策，全部 2,160 条增量有序闭合 |
 
 真实模型复验使用 gpt-5.6-luna。DSH 调用一次宿主工具，读回当场生成的随机回执和历史标识。Codex 给出 42，回答经 SQLite 与 SSE 到达 Chromium，刷新后恢复。真实请求使用 Responses，两轮场景的网关均返回 HTTP 200。
+
+## worktree 实盘验收
+
+在仓库根目录执行以下命令。脚本创建一次性仓库及独立 worktree。native 使用批准了 workspace-write 和 file-diffs 的 Codex 策略，host-tool 使用只读 Codex 加具名宿主工具。工具仅改变测试目录中 note.txt 的状态行。两种模式均需允许 native-resume。配置应注册 project 工作区和 default 策略。host-tool 的策略需声明 callback-tools，并为 set_review_state 注册只接收一个字符串 state 的工具定义。脚本只在临时配置副本内替换 project 的路径。
+
+```sh
+KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/native.json node test/live-worktree.mjs native
+KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/host-tool.json node test/live-worktree.mjs host-tool
+```
+
+KERNEL_WORKTREE_PROOF 可指向一个尚不存在的文件。脚本在磁盘内容、Git 差异、原工作区、同一会话续接和进程清理均通过后写出结果。native 模式还要求引擎上报的文件和增删行与 Git 一致。host-tool 模式由宿主从 Git 读回差异。配套 UI Kit 的 Vue 验收可载入这份结果。CI 使用固定版本的原生 Codex 和本机 Responses 服务来验证操作系统中的实际写入，无需模型账号。部署环境复验时请使用上面的真实模型入口。
