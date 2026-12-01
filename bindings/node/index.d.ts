@@ -52,6 +52,12 @@ export interface ToolRequest {
   tool: string;
   input: unknown;
 }
+export class KernelCloseTimeoutError extends Error {
+  readonly executionId?: string;
+  readonly epoch?: string;
+  readonly committedThrough: string;
+  readonly acknowledgedThrough: string;
+}
 export interface KernelClient {
   readonly pid: number;
   readonly completion: Promise<RuntimeEvent>;
@@ -100,8 +106,9 @@ export interface KernelClient {
 export function createKernelClient(options: {
   binary: string;
   config: string;
-  commitEvent: (event: RuntimeEvent) => unknown;
+  commitEvent: (event: RuntimeEvent, signal: AbortSignal) => unknown;
   invokeTool?: (req: ToolRequest) => unknown;
   env?: Record<string, string | undefined>;
   requestTimeoutMs?: number;
+  closeTimeoutMs?: number;
 }): Promise<KernelClient>;

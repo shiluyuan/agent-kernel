@@ -94,13 +94,14 @@ export async function setup(t, opts = {}) {
   const worker = await createKernelClient({
     binary: resolve(binary),
     config,
-    commitEvent: async (event) => {
+    closeTimeoutMs: opts.closeTimeoutMs,
+    commitEvent: async (event, signal) => {
       events.push(event);
-      await opts.onEvent?.(event, worker);
+      await opts.onEvent?.(event, worker, signal);
     },
     invokeTool: opts.invokeTool,
   });
-  t.after(() => worker.close());
+  t.after(() => (opts.afterClose ? opts.afterClose(worker) : worker.close()));
   const run = (input, overrides = {}) =>
     worker.start({
       backend: "acp-v1",
@@ -653,3 +654,126 @@ test(
     assert.ok(Number(resolution[0].runtimeSequence) >= 2048);
   },
 );
+
+test(
+  "bounded close shares its deadline and retains the last durable cursor",
+  { timeout: 8000 },
+  async (t) => {
+    let release, entered, signal, childPid;
+    const hit = new Promise((r) => (entered = r)),
+      gate = new Promise((r) => (release = r));
+    const { worker, run, events } = await setup(t, {
+      closeTimeoutMs: 200,
+      afterClose: () => {},
+      onEvent: async (e, _worker, s) => {
+        if (e.type === "runtime.process_bound") {
+          signal = s;
+          childPid = e.data.pid;
+          entered();
+          await gate;
+        }
+      },
+    });
+    try {
+      await run("wait");
+      await hit;
+      const a = worker.close(),
+        b = worker.close();
+      const [first, second, completion] = await Promise.allSettled([
+        a,
+        b,
+        worker.completion,
+      ]);
+      assert.equal(first.status, "rejected");
+      const err = first.reason;
+      assert.equal(err.name, "KernelCloseTimeoutError");
+      assert.equal(err.committedThrough, "1");
+      assert.equal(err.acknowledgedThrough, "1");
+      assert.equal(err.executionId, "ex");
+      assert.equal(err.epoch, "epoch");
+      assert.equal(second.reason, err);
+      assert.equal(completion.reason, err);
+      assert.equal(signal.aborted, true);
+      await until(
+        () =>
+          !existsSync("/proc/" + worker.pid) &&
+          !existsSync("/proc/" + childPid),
+      );
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(events.length, 2);
+    } finally {
+      release();
+      await worker.close().catch(() => {});
+    }
+  },
+);
+for (const stage of ["runtime.process_bound", "runtime.session_bound"]) {
+  test(
+    "slow binding interrupts before input at " + stage,
+    { timeout: 24000 },
+    async (t) => {
+      const { worker, run, events, dir } = await setup(t, {
+        peerArgs: ["trace-prompt"],
+        timeoutSeconds: 22,
+        onEvent: async (event) => {
+          if (event.type === stage)
+            await new Promise((r) => setTimeout(r, 15800));
+        },
+      });
+      await run("wait");
+      const end = await worker.completion;
+      assert.deepEqual(end.data, {
+        outcome: "interrupted",
+        cleanup: "confirmed",
+        reason: "host acknowledgement timed out: " + stage,
+      });
+      assert.ok(!events.some((e) => e.type === "run.input_accepted"));
+      assert.equal(existsSync(join(dir, "received-prompt")), false);
+    },
+  );
+}
+
+test("close during start waits for the start receipt and commits the cancelled terminal", async (t) => {
+  const { worker, run } = await setup(t);
+  const start = run("wait");
+  const closing = worker.close();
+  await start;
+  await closing;
+  assert.equal((await worker.completion).data.outcome, "cancelled");
+});
+test("cancelling a delayed native binding never delivers the prompt", async (t) => {
+  let release, entered;
+  const gate = new Promise((r) => (release = r)),
+    hit = new Promise((r) => (entered = r));
+  const { worker, run, dir } = await setup(t, {
+    peerArgs: ["trace-prompt"],
+    onEvent: async (e) => {
+      if (e.type === "runtime.session_bound") {
+        entered();
+        await gate;
+      }
+    },
+  });
+  await run("wait");
+  await hit;
+  try {
+    await worker.cancel();
+  } finally {
+    release();
+  }
+  assert.equal((await worker.completion).data.outcome, "cancelled");
+  assert.equal(existsSync(join(dir, "received-prompt")), false);
+});
+test("a delayed but durable native binding delivers the prompt", async (t) => {
+  const { worker, run, dir } = await setup(t, {
+    peerArgs: ["trace-prompt"],
+    onEvent: async (e) => {
+      if (e.type === "runtime.session_bound")
+        await new Promise((r) => setTimeout(r, 40));
+    },
+  });
+  await run("hello");
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.equal(existsSync(join(dir, "received-prompt")), true);
+});

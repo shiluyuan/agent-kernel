@@ -47,7 +47,7 @@ struct Inner {
     ack: watch::Sender<u64>,
     pub cancel: watch::Sender<bool>,
     pub closed: AtomicBool,
-    ack_timed_out: watch::Sender<bool>,
+    ack_timed_out: watch::Sender<Option<String>>,
     pending: Mutex<HashMap<String, Pending>>,
     operations: Mutex<HashMap<String, Value>>,
     steering: Mutex<crate::steering::Steering>,
@@ -67,7 +67,7 @@ impl Session {
             ack: watch::channel(0).0,
             cancel: watch::channel(false).0,
             closed: AtomicBool::new(false),
-            ack_timed_out: watch::channel(false).0,
+            ack_timed_out: watch::channel(None).0,
             pending: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
             steering: Mutex::default(),
@@ -83,12 +83,25 @@ impl Session {
     pub fn closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)
     }
-    pub fn ack_timed_out(&self) -> bool {
-        *self.0.ack_timed_out.borrow()
+    pub fn ack_timeout_reason(&self) -> Option<String> {
+        self.0.ack_timed_out.borrow().clone()
     }
-    pub async fn wait_for_ack_timeout(&self) {
+    fn record_ack_timeout(&self, reason: String) {
+        self.0.ack_timed_out.send_if_modified(|current| {
+            if current.is_some() {
+                return false;
+            }
+            *current = Some(reason);
+            true
+        });
+    }
+    pub async fn wait_for_ack_timeout(&self) -> String {
         let mut rx = self.0.ack_timed_out.subscribe();
-        let _ = rx.wait_for(|v| *v).await;
+        rx.wait_for(Option::is_some)
+            .await
+            .expect("session owns the sender")
+            .clone()
+            .expect("timeout reason is present")
     }
     pub fn cancel(&self) {
         self.0.cancel.send_replace(true);
@@ -144,7 +157,7 @@ impl Session {
                     biased;
                     _ = self.cancelled() => bail!("cancelled"),
                     _ = sleep_until(deadline) => {
-                        self.0.ack_timed_out.send_replace(true);
+                        self.record_ack_timeout(ACK_TIMEOUT_REASON.into());
                         bail!(ACK_TIMEOUT_REASON);
                     }
                     changed = ack.changed() => { changed.context("ack channel closed")?; }
@@ -187,7 +200,18 @@ impl Session {
     pub async fn barrier(&self, typ: &str, data: Value) -> Result<()> {
         let n = self.emit(typ, data).await?;
         let mut ack = self.0.ack.subscribe();
-        tokio::select! {r=timeout(Duration::from_secs(15),ack.wait_for(|v|*v>=n))=>{r.context("durable ack timeout")??;Ok(())},_=self.cancelled()=>bail!("cancelled")}
+        tokio::select! {
+            biased;
+            _ = self.cancelled() => bail!("cancelled"),
+            result = timeout(ACK_WINDOW_WAIT, ack.wait_for(|v| *v >= n)) => match result {
+                Ok(received) => { received.context("ack channel closed")?; Ok(()) }
+                Err(_) => {
+                    let reason = format!("host acknowledgement timed out: {typ}");
+                    self.record_ack_timeout(reason.clone());
+                    bail!(reason)
+                }
+            }
+        }
     }
     pub async fn ask(&self, kind: &str, data: Value) -> Result<Value> {
         ensure!(

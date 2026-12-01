@@ -3,6 +3,17 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 
+export class KernelCloseTimeoutError extends Error {
+  constructor(lease, committed, acknowledged) {
+    super("Kernel shutdown timed out; check the durable execution record");
+    this.name = "KernelCloseTimeoutError";
+    this.executionId = lease?.executionId;
+    this.epoch = lease?.epoch;
+    this.committedThrough = String(committed);
+    this.acknowledgedThrough = String(acknowledged);
+  }
+}
+
 /** One OS worker owns one execution lease. commitEvent must return only after durable commit. */
 export async function createKernelClient({
   binary,
@@ -11,9 +22,17 @@ export async function createKernelClient({
   invokeTool,
   env = process.env,
   requestTimeoutMs = 20000,
+  closeTimeoutMs = 20000,
 }) {
   if (typeof commitEvent !== "function")
     throw Error("A durable commitEvent callback is required");
+  if (
+    !Number.isSafeInteger(closeTimeoutMs) ||
+    closeTimeoutMs < 1 ||
+    closeTimeoutMs > 2147483647
+  )
+    throw RangeError("closeTimeoutMs must be a positive timer duration");
+  const lifetime = new AbortController();
   const child = spawn(binary, ["serve", "--stdio", "--config", config], {
     stdio: ["pipe", "pipe", "ignore"],
     env,
@@ -55,9 +74,12 @@ export async function createKernelClient({
   }
   let next = 0,
     consumed = 0n,
+    acknowledged = 0n,
+    closePromise,
     chain = Promise.resolve(),
     lease,
     closing = false,
+    starting,
     started = false,
     finished = false,
     failure;
@@ -82,6 +104,7 @@ export async function createKernelClient({
       r.reject(failure);
     }
     pending.clear();
+    lifetime.abort(failure);
     settleWaiters();
     fail(failure);
     child.stdin.end();
@@ -116,9 +139,11 @@ export async function createKernelClient({
           const seq = BigInt(event.runtimeSequence);
           if (seq > consumed + 1n) throw Error("Gap in runtime event stream");
           // Call the store even on replay. It must compare content for an existing source key.
-          await commitEvent(event);
+          await commitEvent(event, lifetime.signal);
+          if (failure) return;
           consumed = consumed > seq ? consumed : seq;
           await request("events.ack", { ...lease, through: String(consumed) });
+          acknowledged = consumed;
           if (event.type === "input.receipt") {
             const { nativeTurnId, clientRequestId, state } = event.data;
             inputReceipts.set(
@@ -142,6 +167,7 @@ export async function createKernelClient({
         .then(() => {
           if (!owns(p) || !invokeTool)
             return { status: "denied", error: "Tool unavailable" };
+          if (failure) throw failure;
           return invokeTool(p);
         })
         .then(
@@ -200,13 +226,15 @@ export async function createKernelClient({
     catalog: (policyRef, workspaceRef) =>
       request("kernel.catalog", { policyRef, workspaceRef }),
     async start(spec) {
+      if (closing) throw Error("Kernel client is closing");
       if (
         lease &&
         (lease.executionId !== spec.executionId || lease.epoch !== spec.epoch)
       )
         throw Error("Worker is already bound");
       lease = { executionId: spec.executionId, epoch: spec.epoch };
-      const ack = await request("run.start", spec);
+      starting = request("run.start", spec);
+      const ack = await starting;
       started = true;
       return ack;
     },
@@ -235,21 +263,51 @@ export async function createKernelClient({
         optionId,
         clientRequestId,
       }),
-    async close() {
-      if (!closing) {
-        closing = true;
+    close() {
+      if (closePromise) return closePromise;
+      closing = true;
+      let timer;
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new KernelCloseTimeoutError(
+            lease,
+            consumed,
+            acknowledged,
+          );
+          fatal(error);
+          // EOF and SIGTERM both enter the Rust worker's native process-group cleanup.
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill("SIGTERM");
+            const fallback = setTimeout(() => child.kill("SIGKILL"), 5000);
+            fallback.unref();
+            exited.then(() => clearTimeout(fallback));
+          }
+          reject(error);
+        }, closeTimeoutMs);
+      });
+      const shutdown = async () => {
         try {
+          // A start already written to the worker may still be awaiting its receipt.
+          await starting?.catch(() => {});
           if (started && !finished && !failure) {
-            await this.cancel("session");
+            await request("run.cancel", {
+              ...lease,
+              scope: "session",
+              clientRequestId: randomUUID(),
+            });
             await completion;
           }
           await chain;
           if (!failure) await request("kernel.shutdown", {});
         } finally {
           child.stdin.end();
+          await exited;
         }
-      }
-      await exited;
+      };
+      closePromise = Promise.race([deadline, shutdown()]).finally(() =>
+        clearTimeout(timer),
+      );
+      return closePromise;
     },
   };
 }

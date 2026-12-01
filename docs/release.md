@@ -116,3 +116,9 @@ KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/host-tool.json node test/
 ```
 
 KERNEL_WORKTREE_PROOF 可指向一个尚不存在的文件。脚本在磁盘内容、Git 差异、原工作区、同一会话续接和进程清理均通过后写出结果。native 模式还要求引擎上报的文件和增删行与 Git 一致。host-tool 模式由宿主从 Git 读回差异。配套 UI Kit 的 Vue 验收可载入这份结果。CI 使用固定版本的原生 Codex 和本机 Responses 服务来验证操作系统中的实际写入，无需模型账号。部署环境复验时请使用上面的真实模型入口。
+
+## 0.3.1 关闭期限与输入前持久化
+
+Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/worker.test.mjs`。
+
+本轮 Linux 回归通过 3 项 Rust 测试与 44 项 worker/SDK 测试，并完成 Clippy 与发行包构建。真实 gpt-5.6-luna 在 Vue 群聊审批路径返回 HTTP 200，获准分支继续执行，刷新后恢复结果。

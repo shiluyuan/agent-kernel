@@ -162,11 +162,17 @@ pub async fn run(s: Session) {
     let (outcome, reason) = tokio::select! {
         biased;
         _=s.cancelled()=>("cancelled",None),
-        _=s.wait_for_ack_timeout()=>("interrupted",Some(crate::session::ACK_TIMEOUT_REASON.into())),
-        r=timeout(Duration::from_secs(s.launch().timeout),work)=>match r{
-            Ok(_) if s.ack_timed_out()=>("interrupted",Some(crate::session::ACK_TIMEOUT_REASON.into())),
-            Ok(Ok(outcome))=>(outcome,None),Ok(Err(e))=>("failed",Some(e.to_string())),
-            Err(_)=>("interrupted",Some("execution deadline exceeded".into()))
+        reason = s.wait_for_ack_timeout() => ("interrupted",Some(reason)),
+        result = timeout(Duration::from_secs(s.launch().timeout), work) => {
+            if let Some(reason) = s.ack_timeout_reason() {
+                ("interrupted", Some(reason))
+            } else {
+                match result {
+                    Ok(Ok(outcome)) => (outcome,None),
+                    Ok(Err(e)) => ("failed",Some(e.to_string())),
+                    Err(_) => ("interrupted",Some("execution deadline exceeded".into())),
+                }
+            }
         }
     };
     let receipts = s.steering().lock().await.close();

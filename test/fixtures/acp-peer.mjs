@@ -1,4 +1,5 @@
 // Deterministic stdio peer for permission, resume, lifecycle and failure regressions.
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const send = (v) =>
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...v }) + "\n");
@@ -89,6 +90,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       response(f.id, {});
       break;
     case "session/prompt": {
+      if (process.argv[2] === "trace-prompt")
+        writeFileSync("received-prompt", "yes");
       promptId = f.id;
       const text = p.prompt[0].text;
       if (text === "workspace") {

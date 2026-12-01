@@ -41,3 +41,9 @@
 ## 慢存储期间的事件交付
 
 普通事件受 2,048 条和 8 MiB 的重放窗口约束。窗口满时，worker 等待已提交的连续 ACK 后再投递下一条。等待期间释放日志锁，宿主可以确认、重放或取消。等待上限为 15 秒，整轮 deadline 较短时先按整轮 deadline 收尾。等待超时以 interrupted 和固定原因 `host acknowledgement window timed out` 闭合，清理情况单独记录。已发出的审批和提问可在窗口满时接收答复，待决请求最多 64 项。回执、请求过期和执行闭合可继续发送，避免控制通道等待自身要处理的 ACK。宿主只应在事务提交后确认，不应通过提前确认来掩盖存储延迟。
+
+## 宿主关闭与绑定确认
+
+Node 客户端的 closeTimeoutMs 控制整个 close()，默认 20 秒。并发关闭共享同一次取消和结果。关闭超时会停止发送 ACK，通知正在执行的 commitEvent 的 AbortSignal，关闭控制通道让 worker 清理原生进程。调用方获得 KernelCloseTimeoutError，其中 committedThrough 表示存储回调已返回的连续前缀，acknowledgedThrough 表示 worker 已回复确认的前缀。晚到的存储提交仍须由宿主按执行租约和来源键核对。未能确认终态时，禁止仅凭超时重做外部操作。
+
+worker 在进程绑定和原生会话绑定处分别等待 15 秒的持久化 ACK，这两个阶段均在投递本轮用户输入之前。等待超时的终态为 interrupted，reason 分别是 `host acknowledgement timed out: runtime.process_bound` 和 `host acknowledgement timed out: runtime.session_bound`。运行中事件窗口拥塞保留原有原因。取消、整轮 deadline 及进程清理情况仍分别记录。
