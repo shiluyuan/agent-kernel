@@ -1,6 +1,12 @@
 {
   "name": "@shiluyuan/agent-kernel-client",
-  "version": "0.3.1",
+  "version": "0.3.2",
+  "description": "Node.js host client for the Agent Kernel stdio worker",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shiluyuan/agent-kernel.git",
+    "directory": "bindings/node"
+  },
   "type": "module",
   "exports": {
     ".": {

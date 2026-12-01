@@ -30,6 +30,13 @@ jobs:
           KERNEL_CODEX_BIN="$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
+      - name: Verify the extracted distribution as a new consumer
+        run: |
+          cd target/packages
+          sha256sum -c *.sha256
+          tar -xzf agent-kernel-*-linux-*.tar.gz -C "$RUNNER_TEMP"
+          node ../../test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
+          npm pack ../../bindings/node
       - uses: actions/upload-artifact@v4
         with:
           name: agent-kernel-linux

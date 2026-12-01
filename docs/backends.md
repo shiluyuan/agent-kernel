@@ -12,7 +12,7 @@
 
 ## 适配器接口应回答什么
 
-1. **探测。** 版本、可执行文件路径、SDK/CLI 配对、原生平台和协议。`doctor --json` 的设计输出将 `missing`、`available`、`verified` 和 `incompatible` 分开，探测默认不提交模型输入。
+1. **探测。** 检查 backends、acpAgents 和 bridgeAgents 下的命令。doctor 报告 missing、not_executable、feature_disabled 或 installed_unverified。运行时握手与真实模型请求另行验证。
 2. **准备。** 接受已解析且获准的工作区、受控凭据引用、系统指令和工具清单；报告实际进程身份、会话绑定以及启动屏障是否可保证。
 3. **执行。** 上报统一事件、转发问答和权限；按 native call ID 正确匹配并发回执。引擎没有报告的量值或进度保持未知。
 4. **取消和关闭。** 明确本次取消作用于 turn、tool、session 或后台实体。清理报告覆盖 worker、bridge、SDK 孙进程和会话写锁。

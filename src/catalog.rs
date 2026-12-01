@@ -75,6 +75,39 @@ impl Config {
             .map(|s| s.to_string())
             .collect()
     }
+    /// Inspect configured executables without spawning them or exposing command arguments.
+    pub fn doctor(&self) -> Value {
+        let inspect = |backend: &str, program: &Program| {
+            let path = &program.command;
+            let state = if !path.is_absolute() || !path.is_file() {
+                "missing"
+            } else if !executable(path) {
+                "not_executable"
+            } else if backend == "acp-v2" && !cfg!(feature = "acp-v2") {
+                "feature_disabled"
+            } else {
+                "installed_unverified"
+            };
+            serde_json::json!({"state": state, "command": path})
+        };
+        let backends: serde_json::Map<_, _> = self
+            .backends
+            .iter()
+            .map(|(name, p)| (name.clone(), inspect(name, p)))
+            .collect();
+        let acp: serde_json::Map<_, _> = self
+            .acp_agents
+            .iter()
+            .map(|(name, p)| (name.clone(), inspect("acp-v1", p)))
+            .collect();
+        let bridges: serde_json::Map<_, _> = self
+            .bridge_agents
+            .iter()
+            .map(|(name, b)| (name.clone(), inspect("bridge-v1", &b.program)))
+            .collect();
+        serde_json::json!({"kernelVersion":env!("CARGO_PKG_VERSION"),"protocol":1,
+            "backends":backends,"acpAgents":acp,"bridgeAgents":bridges})
+    }
     pub fn catalog(&self, policy_ref: &str, workspace_ref: &str) -> Result<Value> {
         let policy = self.policies.get(policy_ref).context("unknown policyRef")?;
         ensure!(

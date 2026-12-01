@@ -1,0 +1,74 @@
+// Validate an extracted distribution from a different working directory.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+const root = resolve(process.argv[2]),
+  binary = join(root, "bin", "agent-kernel");
+const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
+try {
+  const journal = join(scratch, "events.sqlite");
+  const env = { ...process.env, KERNEL_JOURNAL: journal };
+  delete env.KERNEL_BIN;
+  for (let i = 0; i < 2; i++) {
+    const out = execFileSync(
+      process.execPath,
+      [join(root, "examples", "quickstart.mjs")],
+      { cwd: scratch, env, encoding: "utf8" },
+    );
+    assert.match(out, /Hello from Agent Kernel/);
+  }
+  const db = new DatabaseSync(journal, { readOnly: true });
+  try {
+    const closed = db
+      .prepare(
+        "SELECT event FROM events WHERE json_extract(event,'$.type')='run.closed'",
+      )
+      .all()
+      .map((row) => JSON.parse(row.event));
+    assert.equal(closed.length, 2);
+    assert.equal(new Set(closed.map((e) => e.executionId)).size, 2);
+    assert.ok(
+      closed.every(
+        (e) => e.data.outcome === "succeeded" && e.data.cleanup === "confirmed",
+      ),
+    );
+  } finally {
+    db.close();
+  }
+  const nonexec = join(scratch, "plain"),
+    config = join(scratch, "config.json");
+  await writeFile(nonexec, "plain", { mode: 0o600 });
+  await writeFile(
+    config,
+    JSON.stringify({
+      workspaces: {},
+      policies: {},
+      backends: { codex: { command: nonexec } },
+      acpAgents: { sample: { command: join(scratch, "absent") } },
+      bridgeAgents: {
+        echo: {
+          program: { command: process.execPath, args: ["not-printed"] },
+          capabilities: [],
+        },
+      },
+    }),
+  );
+  const result = execFileSync(
+    binary,
+    ["doctor", "--json", "--config", config],
+    { encoding: "utf8" },
+  );
+  const report = JSON.parse(result);
+  assert.equal(report.backends.codex.state, "not_executable");
+  assert.equal(report.acpAgents.sample.state, "missing");
+  assert.equal(report.bridgeAgents.echo.state, "installed_unverified");
+  assert.ok(!result.includes("not-printed"));
+  console.log(
+    "PASS unpacked worker, two SQLite executions and doctor diagnostics",
+  );
+} finally {
+  await rm(scratch, { recursive: true, force: true });
+}

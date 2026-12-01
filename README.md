@@ -13,51 +13,25 @@
 
 可按策略发现引擎并按每次运行协商能力。图片、Skills、轮内追加、代码差异、命令输出和模式选择的逐引擎支持见[外接应用矩阵](docs/external-apps.md)。
 
-## 构建和验证
+## 第一次运行
 
-在 Linux 安装 Rust 工具链。Node.js 24 用于 SDK bridge、宿主示例和进程集成测试。
-
-```sh
-cargo build --locked --release
-cargo test --locked --all-features
-npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
-```
-
-Rust 包包含可嵌入的库、命令行和协议 schema。Codex 与通用 ACP 后端直接连接所配置的程序。DSH 与 Claude 使用仓库的 `bridges/sdk-node/bridge.mjs`，安装固定版本的依赖后将绝对路径填入配置。Node 宿主客户端在 `bindings/node`，可以用 `npm pack ./bindings/node` 安装到其他应用。
-
-## 五分钟接入 Codex
-
-准备已登录的 Codex CLI、一个已有工作目录，把下列路径换成系统里的实际值，保存为 `kernel.json`。凭据由部署环境提供。
-
-```json
-{
-  "workspaces": {"project": "/srv/my-app/workspace"},
-  "policies": {"default": {
-    "backends": ["codex", "acp-v1"],
-    "workspaces": ["project"],
-    "capabilities": ["stream", "native-resume", "approval", "interaction", "callback-tools"],
-    "acpAgents": ["writing-agent", "review-agent"]
-  }},
-  "backends": {"codex": {
-    "command": "/usr/local/bin/codex", "args": ["app-server", "--listen", "stdio://"],
-    "inheritEnv": ["HOME", "PATH", "CODEX_HOME"]
-  }},
-  "acpAgents": {
-    "writing-agent": {"command": "/opt/agents/writer-acp", "args": ["--stdio"]},
-    "review-agent": {"command": "/opt/agents/reviewer-acp", "args": ["--stdio"]}
-  },
-  "timeoutSeconds": 300
-}
-```
+已有 Linux 发行包时，在解压目录运行以下命令。需要 Node.js 24。第一个示例启动真实 worker，用本地回显 Agent 检查进程通信、持久化和正常退出，通常数秒完成。
 
 ```sh
-target/release/agent-kernel doctor --json --config kernel.json
-node examples/run.mjs kernel.json codex "请总结这个工作区的说明"
-node examples/run.mjs kernel.json acp-v1 "请整理这个问题" writing-agent
+./bin/agent-kernel --version
+KERNEL_JOURNAL="$PWD/first-run.sqlite" node examples/quickstart.mjs
 ```
 
-`examples/run.mjs` 把事件写入 SQLite 后确认，输出正文与最终清理状态。可通过 `KERNEL_MODEL` 明确选择已获权的模型，`KERNEL_RESUME` 指定之前记录的原生会话 ID，`KERNEL_JOURNAL` 选择事件库。增加一个 ACP Agent 只需配置命令、参数、策略允许的名字，并在 `run.start` 传 `backend="acp-v1"` 和 `agentRef`。CLI 命令与远端模型路由分别由管理员配置。
+从源码运行时，先用 Rust 1.88 或以上版本执行 `cargo build --release --locked`，再运行同一条 Node 命令。[下载、校验与首次运行](docs/first-run.md)给出了从空目录开始的步骤和预期输出。
+
+## 接入你的 Agent
+
+1. 在服务端配置工作区、允许使用的后端和能力。Codex 使用 app-server，DSH 和 Claude 使用自带的 Node bridge，具名 ACP v1 Agent 使用 acpAgents 注册。SDK bridge 需要 `npm ci --prefix bridges/sdk-node`。
+2. 运行 `bin/agent-kernel doctor --json --config kernel.json` 查看配置的程序。使用源码构建时，二进制路径为 `target/release/agent-kernel`。
+3. 运行 `node examples/run.mjs kernel.json codex "请总结这个工作区的说明"`。具名 ACP 使用 `node examples/run.mjs kernel.json acp-v1 "请整理这个问题" writing-agent`。
+4. 在宿主服务安装 Node 客户端，或按宿主协议自行实现 stdio 客户端。把已授权的公开事件发布给前端，任务交付由业务系统确认。
+
+[Codex 完整配置](docs/first-run.md) · [ACP、DSH、Claude 和自定义后端](docs/external-apps.md) · [文档索引](docs/README.md)
 
 ## 嵌入宿主
 
@@ -85,3 +59,17 @@ try {
 [宿主协议](docs/host-protocol.md) · [运行时事件](docs/runtime-events.md) · [引擎配置与能力](docs/backends.md) · [发生中断后的恢复](docs/operations.md)
 
 [Loom 与 Ark 接入指南](docs/host-scenarios.md)
+
+## 验证改动
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo build --release --locked
+npm ci --prefix bridges/sdk-node
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+./scripts/package-linux.sh
+```
+
+[引擎与真实模型的验收记录](docs/release.md) · [贡献与测试约定](docs/contributing.md) · [配套 Agent UI Kit](https://github.com/shiluyuan/agent-ui-kit)

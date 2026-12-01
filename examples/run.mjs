@@ -1,5 +1,7 @@
 // node examples/run.mjs CONFIG BACKEND "your prompt" [ACP_AGENT_REF]
 // KERNEL_BIN points to the built worker. Host state lives in KERNEL_JOURNAL.
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +12,17 @@ if (!config || !backend || !input)
   throw Error(
     "Usage: node examples/run.mjs CONFIG BACKEND TEXT [ACP_AGENT_REF]",
   );
+const bundledBinary = fileURLToPath(
+  new URL("../bin/agent-kernel", import.meta.url),
+);
+const sourceBinary = fileURLToPath(
+  new URL("../target/release/agent-kernel", import.meta.url),
+);
+const binary = process.env.KERNEL_BIN
+  ? resolve(process.env.KERNEL_BIN)
+  : existsSync(bundledBinary)
+    ? bundledBinary
+    : sourceBinary;
 const db = new DatabaseSync(
   process.env.KERNEL_JOURNAL ?? "kernel-events.sqlite",
 );
@@ -23,7 +36,7 @@ const insert = db.prepare("INSERT OR IGNORE INTO events VALUES (?,?,?,?)"),
 let client;
 try {
   client = await createKernelClient({
-    binary: resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel"),
+    binary,
     config: resolve(config),
     commitEvent(e) {
       const key = [e.executionId, e.epoch, e.runtimeSequence];
@@ -60,11 +73,12 @@ try {
     workspaceRef: "project",
     policyRef: "default",
     requiredCapabilities: [],
-    model: process.env.KERNEL_MODEL,
-    nativeSessionId: process.env.KERNEL_RESUME,
+    model: process.env.KERNEL_MODEL || undefined,
+    nativeSessionId: process.env.KERNEL_RESUME || undefined,
   });
   const end = await client.completion;
-  if (end.data.outcome !== "succeeded") process.exitCode = 1;
+  if (end.data.outcome !== "succeeded" || end.data.cleanup !== "confirmed")
+    process.exitCode = 1;
 } finally {
   if (client) await client.close();
   db.close();

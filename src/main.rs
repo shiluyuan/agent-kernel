@@ -1,6 +1,5 @@
 use agent_kernel::{config::Config, host, process};
 use anyhow::{Context, Result, bail};
-use serde_json::json;
 use std::path::Path;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
@@ -41,30 +40,7 @@ async fn main() -> Result<()> {
             .await
         }
         "doctor" => {
-            let inspect = |name: &str, p: &agent_kernel::config::Program| {
-                let state = if !p.command.is_absolute() || !p.command.is_file() {
-                    "missing"
-                } else if name == "acp-v2" && !cfg!(feature = "acp-v2") {
-                    "feature_disabled"
-                } else {
-                    "installed_unverified"
-                };
-                json!({"state":state,"command":p.command})
-            };
-            let backends = cfg
-                .backends
-                .iter()
-                .map(|(name, p)| (name.clone(), inspect(name, p)))
-                .collect::<serde_json::Map<_, _>>();
-            let agents = cfg
-                .acp_agents
-                .iter()
-                .map(|(name, p)| (name.clone(), inspect("acp-v1", p)))
-                .collect::<serde_json::Map<_, _>>();
-            println!(
-                "{}",
-                json!({"kernelVersion":env!("CARGO_PKG_VERSION"),"protocol":1,"backends":backends,"acpAgents":agents})
-            );
+            println!("{}", cfg.doctor());
             Ok(())
         }
         _ => bail!("unknown command"),

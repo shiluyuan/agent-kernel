@@ -64,7 +64,7 @@ KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Comp
 - MCP 描述使用 stdio 的 `command,args,env` 或 HTTP/SSE 的 `url,headers`。服务器按名写入策略的 `mcpServers`，工具定义声明 `mcpServer`。Kernel 将描述转换为引擎所需字段。ACP 交付完整服务器，必须为该服务器配置经管理员核实的 `exportedTools`；本次允许的工具集合须完全一致。需要细粒度授权时由宿主管理的 MCP 服务验证每次调用。
 - 生产宿主在同一事务内写入事实、投影、回执和游标，再 ACK。进程内保留最近 2048 个事件和约 8 MiB 重放窗口。若历史已被清除，宿主从持久库恢复。遇到无法核实的外部副作用记录为 unknown 并核对。
 - Linux worker 管理原生子进程组，收到 EOF、SIGTERM、取消或超时后执行终止与回收。对可能脱离进程组的第三方程序，部署者应使用独立容器或 cgroup 作为资源边界。机器掉电或 worker 被 SIGKILL 后，宿主按已确认的进程身份和原生会话核对，恢复结果保留 interrupted。
-- 运行 `doctor` 检查注册的命令和编译特性。文件存在会显示 installed_unverified。模型可用性以实际调用结果为准。
+- 运行 `doctor` 检查注册的命令和编译特性。可执行文件显示 installed_unverified；普通文件缺少可执行位显示 not_executable。模型可用性以实际调用结果为准。
 
 ## 部署与回退
 
@@ -122,3 +122,7 @@ KERNEL_WORKTREE_PROOF 可指向一个尚不存在的文件。脚本在磁盘内�
 Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/worker.test.mjs`。
 
 本轮 Linux 回归通过 3 项 Rust 测试与 44 项 worker/SDK 测试，并完成 Clippy 与发行包构建。真实 gpt-5.6-luna 在 Vue 群聊审批路径返回 HTTP 200，获准分支继续执行，刷新后恢复结果。
+
+## 0.3.2 交付包验收
+
+Linux 归档含 worker、SDK bridge、Node 客户端、文档与首次执行示例。CI 核对压缩包校验和，从新目录使用随包二进制独立运行两次，并从 SQLite 核对两个独立执行均成功且清理已确认。doctor 对具名 ACP 和 bridge 也给出命令状态。就绪范围与目标主机上的模型和工作区验收分别记录。首次接入使用[解压包指南](first-run.md)。

@@ -1,0 +1,28 @@
+# Agent Kernel host client
+
+Node.js 22+ client for a Linux Agent Kernel worker. The example with built-in SQLite uses Node.js 24. Install the client archive in your backend and keep the worker binary and trusted configuration on the backend host.
+
+```sh
+npm install ./shiluyuan-agent-kernel-client-0.3.2.tgz
+```
+
+```js
+import { createKernelClient } from "@shiluyuan/agent-kernel-client";
+
+const worker = await createKernelClient({
+  binary: workerPath,
+  config: configPath,
+  commitEvent: persistAuthorizedEvent
+});
+try {
+  await worker.start(execution);
+  const { data } = await worker.completion;
+  await recordResult(data.outcome, data.cleanup);
+} finally {
+  await worker.close();
+}
+```
+
+The application supplies the paths, execution envelope and storage callbacks. Return from commitEvent after the database commits. Preserve executionId, epoch and runtimeSequence for idempotent replay. One worker owns one execution. Use independent workers for concurrent jobs. The package includes TypeScript declarations for control methods, runtime events and shutdown errors.
+
+[Runnable installation guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) · [Host protocol](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-protocol.md) · [Operating the worker](https://github.com/shiluyuan/agent-kernel/blob/main/docs/operations.md)
