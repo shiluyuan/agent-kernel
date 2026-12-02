@@ -3,8 +3,26 @@
   "$id": "urn:shiluyuan:agent-kernel:host-rpc:1",
   "title": "Agent Kernel Host RPC v1",
   "$defs": {
+    "parameterName": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"},
     "extension.definition": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "prompt"},
+            "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "parts": {
+              "type": "array", "minItems": 1, "maxItems": 128,
+              "items": {"oneOf": [
+                {"type": "string", "maxLength": 65536},
+                {"type": "object", "properties": {"parameter": {"$ref": "#/$defs/parameterName"}}, "required": ["parameter"], "additionalProperties": false}
+              ]}
+            }
+          },
+          "required": ["kind", "id", "description", "parts"],
+          "additionalProperties": false
+        },
         {
           "type": "object",
           "properties": {
@@ -112,6 +130,7 @@
       "properties": {
         "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "includePrompts": {"type": "boolean"},
         "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
         "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
       },
@@ -128,11 +147,12 @@
             "type": "object",
             "properties": {
               "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
-              "kind": {"enum": ["tool", "mcp", "skill"]},
+              "kind": {"enum": ["tool", "mcp", "skill", "prompt"]},
               "description": {"type": "string", "minLength": 1, "maxLength": 4096},
               "enabled": {"type": "boolean"},
+              "parameters": {"type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/parameterName"}},
               "available": {"type": "boolean"},
-              "route": {"enum": ["callback", "host-mcp", "mcp", "native-skill", "instructions"]},
+              "route": {"enum": ["callback", "host-mcp", "mcp", "native-skill", "instructions", "user-prompt"]},
               "reason": {"type": "string"},
               "tools": {
                 "type": "array",
@@ -237,6 +257,10 @@
         },
         "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "systemPrompt": {"type": "string", "minLength": 1},
+        "promptValues": {
+          "type": "object", "maxProperties": 64, "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
+          "additionalProperties": {"type": "object", "maxProperties": 32, "propertyNames": {"$ref": "#/$defs/parameterName"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 65536}}
+        },
         "extensions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "maxItems": 64, "uniqueItems": true},
         "extensionRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "credentialRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},

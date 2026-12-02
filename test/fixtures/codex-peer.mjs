@@ -5,7 +5,7 @@ const send = (v) => process.stdout.write(JSON.stringify(v) + "\n"),
   turn = "turn-A";
 let ready = false,
   roots = [],
-  sandbox;
+  sandbox, developerInstructions;
 const notice = (method, extra) =>
   send({ method, params: { threadId: thread, turnId: turn, ...extra } });
 for await (const line of createInterface({ input: process.stdin })) {
@@ -16,6 +16,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(f.id, {});
   } else if (f.method === "thread/start" || f.method === "thread/resume") {
     sandbox = f.params.sandbox;
+    developerInstructions = f.params.developerInstructions;
     reply(f.id, { thread: { id: thread } });
   } else if (f.method === "turn/steer") {
     if (f.params.expectedTurnId !== turn || f.params.threadId !== thread)
@@ -33,6 +34,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (f.method === "turn/start") {
     reply(f.id, { turn: { id: turn } });
     const text = f.params.input[0].text;
+    if (text.startsWith("Template proof:")) {
+      notice("item/completed", { item: { type: "agentMessage", id: "proof", text: JSON.stringify({text, developerInstructions}) } });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
     if (text === "workspace") {
       notice("item/started", {
         item: {

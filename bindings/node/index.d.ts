@@ -18,6 +18,7 @@ export interface Execution {
   requiredCapabilities: string[];
   credentialRef?: string;
   systemPrompt?: string;
+  promptValues?: Record<string, Record<string, string>>;
   model?: string;
   modeId?: string;
   skills?: string[];
@@ -65,6 +66,7 @@ export interface ExtensionScope {
   workspaceRef: string;
 }
 export type ExtensionDefinition = { id: string; description: string } & (
+  | { kind: "prompt"; parts: (string | {parameter: string})[] }
   | { kind: "tool"; inputSchema: Record<string, unknown> }
   | {
       kind: "mcp";
@@ -99,11 +101,12 @@ export type ExtensionChange =
   | { op: "remove"; id: string };
 export interface ExtensionItem {
   id: string;
-  kind: "tool" | "mcp" | "skill";
+  kind: "tool" | "mcp" | "skill" | "prompt";
+  parameters?: string[];
   description: string;
   enabled: boolean;
   available: boolean;
-  route?: "callback" | "host-mcp" | "mcp" | "native-skill" | "instructions";
+  route?: "callback" | "host-mcp" | "mcp" | "native-skill" | "instructions" | "user-prompt";
   reason?: string;
   tools: string[];
   requiredTools: string[];
@@ -118,7 +121,7 @@ export interface KernelClient {
     definition: ExtensionDefinition;
   }>;
   listExtensions(
-    query: ExtensionScope & { backend: Backend; agentRef?: string },
+    query: ExtensionScope & { backend: Backend; agentRef?: string; includePrompts?: boolean },
   ): Promise<{ revision: number; items: ExtensionItem[] }>;
   applyExtension(
     scope: ExtensionScope,

@@ -3,9 +3,9 @@
 准备 Linux 和 Node.js 24。在 GitHub Actions 的 Test Kernel 成功记录下载 agent-kernel-linux，解开外层 zip。以下命令适用于 x86_64 产物。在其他 Linux 架构上可从源码构建。
 
 ```sh
-sha256sum -c agent-kernel-0.4.0-linux-x86_64.tar.gz.sha256
-tar xzf agent-kernel-0.4.0-linux-x86_64.tar.gz
-cd agent-kernel-0.4.0-linux-x86_64
+sha256sum -c agent-kernel-0.5.0-linux-x86_64.tar.gz.sha256
+tar xzf agent-kernel-0.5.0-linux-x86_64.tar.gz
+cd agent-kernel-0.5.0-linux-x86_64
 ./bin/agent-kernel --version
 KERNEL_JOURNAL="$PWD/first-run.sqlite" node examples/quickstart.mjs
 ```
@@ -35,4 +35,4 @@ node examples/run.mjs kernel.json codex "请用一句话介绍这个工作区"
 
 ## 接到业务服务
 
-从解压目录执行 `npm pack ./bindings/node`，在宿主工程执行 `npm install /absolute/path/shiluyuan-agent-kernel-client-0.4.0.tgz`。业务服务导入 createKernelClient，为每次执行分配身份，把 commitEvent 绑定到数据库事务。前端只订阅宿主已经发布的事件。参见[宿主接口与持久化](integration.md)和[前端首次接入](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/first-run.md)。
+从解压目录执行 `npm pack ./bindings/node`，在宿主工程执行 `npm install /absolute/path/shiluyuan-agent-kernel-client-0.5.0.tgz`。业务服务导入 createKernelClient，为每次执行分配身份，把 commitEvent 绑定到数据库事务。前端只订阅宿主已经发布的事件。参见[宿主接口与持久化](integration.md)和[前端首次接入](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/first-run.md)。

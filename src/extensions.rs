@@ -26,6 +26,11 @@ pub struct Export {
     deny_unknown_fields
 )]
 pub enum Definition {
+    Prompt {
+        id: String,
+        description: String,
+        parts: Vec<crate::prompt::Part>,
+    },
     Tool {
         id: String,
         description: String,
@@ -74,19 +79,23 @@ fn valid_name(name: &str) -> bool {
 impl Definition {
     pub fn id(&self) -> &str {
         match self {
-            Self::Tool { id, .. } | Self::Mcp { id, .. } | Self::Skill { id, .. } => id,
+            Self::Prompt { id, .. }
+            | Self::Tool { id, .. }
+            | Self::Mcp { id, .. }
+            | Self::Skill { id, .. } => id,
         }
     }
     pub(crate) fn names(&self) -> Vec<&str> {
         match self {
             Self::Tool { id, .. } => vec![id],
             Self::Mcp { tools, .. } => tools.iter().map(|t| t.name.as_str()).collect(),
-            Self::Skill { .. } => vec![],
+            Self::Skill { .. } | Self::Prompt { .. } => vec![],
         }
     }
     pub(crate) fn description(&self) -> &str {
         match self {
-            Self::Tool { description, .. }
+            Self::Prompt { description, .. }
+            | Self::Tool { description, .. }
             | Self::Mcp { description, .. }
             | Self::Skill { description, .. } => description,
         }
@@ -133,6 +142,7 @@ impl Definition {
             Ok(())
         };
         match self {
+            Self::Prompt { parts, .. } => crate::prompt::validate(parts)?,
             Self::Tool { input_schema, .. } => schema(input_schema)?,
             Self::Mcp { server, tools, .. } => {
                 ensure!(
@@ -167,6 +177,7 @@ impl Definition {
     ) -> Result<&'static str> {
         let has = |s: &str| cap.iter().any(|x| x == s);
         match self {
+            Self::Prompt { .. } => Ok("user-prompt"),
             Self::Tool { .. } if has("callback-tools") => Ok("callback"),
             Self::Tool { .. }
                 if matches!(backend, "claude" | "acp-v1")
@@ -237,13 +248,25 @@ pub fn resolve(
     let mut relay = Vec::new();
     let mut needed = Vec::new();
     let mut texts = Vec::new();
+    let mut prompts = Vec::new();
+    let mut prompt_bytes = 0;
     for id in &spec.extensions {
         let entry = scope.entries.get(id).context("unknown extension")?;
         ensure!(entry.enabled, "extension_disabled");
         let def = &entry.definition;
         def.validate(policy)?;
         let route = def.route(&spec.backend, features, policy)?;
+        ensure!(
+            !spec.prompt_values.contains_key(id) || matches!(def, Definition::Prompt { .. }),
+            "unexpected_prompt_values"
+        );
         match def {
+            Definition::Prompt { parts, .. } => {
+                let text = crate::prompt::render(parts, spec.prompt_values.get(id))?;
+                prompt_bytes += text.len();
+                ensure!(prompt_bytes <= 256 * 1024, "combined_prompt_limit");
+                prompts.push(text);
+            }
             Definition::Tool {
                 id,
                 description,
@@ -308,6 +331,10 @@ pub fn resolve(
             spec.tools.iter().any(|t| t.name == n),
             "required_tool_not_selected"
         );
+    }
+    if !prompts.is_empty() {
+        prompts.push(std::mem::take(&mut spec.input));
+        spec.input = prompts.join("\n\n");
     }
     if !texts.is_empty() {
         let data = serde_json::to_string(&texts)?;

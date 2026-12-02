@@ -104,6 +104,8 @@ pub struct Input {
     pub skills: Vec<String>,
     #[serde(default)]
     pub extensions: Vec<String>,
+    #[serde(default)]
+    pub prompt_values: BTreeMap<String, BTreeMap<String, String>>,
     pub extension_revision: Option<u64>,
     #[serde(default)]
     pub history: Vec<HistoryMessage>,
@@ -259,6 +261,12 @@ impl Config {
         }
         let mut relay = None;
         let mut registry_revision = None;
+        ensure!(
+            spec.prompt_values
+                .keys()
+                .all(|id| spec.extensions.contains(id)),
+            "prompt_not_selected"
+        );
         if !spec.extensions.is_empty() || spec.extension_revision.is_some() {
             let registry = self
                 .extension_policy(&spec.policy_ref, &spec.workspace_ref)?

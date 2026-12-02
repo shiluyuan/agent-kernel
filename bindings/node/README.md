@@ -3,7 +3,7 @@
 Node.js 22+ client for a Linux Agent Kernel worker. The example with built-in SQLite uses Node.js 24. Install the client archive in your backend and keep the worker binary and trusted configuration on the backend host.
 
 ```sh
-npm install ./shiluyuan-agent-kernel-client-0.4.0.tgz
+npm install ./shiluyuan-agent-kernel-client-0.5.0.tgz
 ```
 
 ```js

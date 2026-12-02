@@ -59,16 +59,41 @@ impl Config {
             .filter(|(id, e)| e.enabled && routes[*id].is_ok())
             .flat_map(|(_, e)| e.definition.names())
             .collect();
-        let items=scope.entries.iter().map(|(id,e)|{
-            let (kind,requires)=match &e.definition{Definition::Tool{..}=>("tool",&[][..]),Definition::Mcp{..}=>("mcp",&[][..]),Definition::Skill{required_tools,..}=>("skill",required_tools.as_slice())};
-            let mut item=json!({"id":id,"kind":kind,"description":e.definition.description(),"enabled":e.enabled,"available":false,"requiredTools":requires,"tools":e.definition.names()});
-            match &routes[id]{Err(err)=>item["reason"]=json!(err.to_string()),Ok(route)=>{
-                item["route"]=json!(route);
-                if !e.enabled{item["reason"]=json!("disabled");}
-                else if requires.iter().any(|n|!ready.contains(n.as_str())&&!fixed_tool_available(policy,&cap,backend,n)){item["reason"]=json!("required_tool_unavailable");}
-                else{item["available"]=json!(true);}
-            }} item
-        }).collect::<Vec<_>>();
+        let mut items = Vec::new();
+        for (id, e) in &scope.entries {
+            let (kind, requires): (&str, &[String]) = match &e.definition {
+                Definition::Prompt { .. } if p["includePrompts"] != true => continue,
+                Definition::Prompt { .. } => ("prompt", &[]),
+                Definition::Tool { .. } => ("tool", &[]),
+                Definition::Mcp { .. } => ("mcp", &[]),
+                Definition::Skill { required_tools, .. } => ("skill", required_tools),
+            };
+            let mut item = json!({
+                "id": id, "kind": kind, "description": e.definition.description(),
+                "enabled": e.enabled, "available": false,
+                "requiredTools": requires, "tools": e.definition.names()
+            });
+            if let Definition::Prompt { parts, .. } = &e.definition {
+                item["parameters"] = json!(crate::prompt::parameters(parts));
+            }
+            match &routes[id] {
+                Err(err) => item["reason"] = json!(err.to_string()),
+                Ok(route) => {
+                    item["route"] = json!(route);
+                    if !e.enabled {
+                        item["reason"] = json!("disabled");
+                    } else if requires.iter().any(|n| {
+                        !ready.contains(n.as_str())
+                            && !fixed_tool_available(policy, &cap, backend, n)
+                    }) {
+                        item["reason"] = json!("required_tool_unavailable");
+                    } else {
+                        item["available"] = json!(true);
+                    }
+                }
+            }
+            items.push(item);
+        }
         Ok(json!({"revision":scope.revision,"items":items}))
     }
 }

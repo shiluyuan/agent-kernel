@@ -184,11 +184,12 @@ impl Host {
                 "version_mismatch"
             );
             ensure!(
-                p["requiredFeatures"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|x| x == "durable-ack" || x == "extension-registry"),
+                p["requiredFeatures"].as_array().unwrap().iter().all(|x| {
+                    matches!(
+                        x.as_str(),
+                        Some("durable-ack" | "extension-registry" | "prompt-templates")
+                    )
+                }),
                 "unsupported required feature"
             );
             self.initialized = true;
@@ -209,7 +210,7 @@ impl Host {
                 }
             }
             return Ok(
-                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":["durable-ack","extension-registry"],"backends":configured}),
+                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":["durable-ack","extension-registry","prompt-templates"],"backends":configured}),
             );
         }
         ensure!(self.initialized, "handshake required");

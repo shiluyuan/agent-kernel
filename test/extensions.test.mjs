@@ -66,6 +66,7 @@ async function setup(t, verdict = "allow") {
           capabilities: [
             "skills",
             "callback-tools",
+            "system-prompt",
             "mcp",
             "stream",
             "approval",
@@ -337,4 +338,34 @@ test("disable can drain or cancel only active runs using the extension, includin
   );
   await other.cancel();
   await other.completion;
+});
+
+test("registered templates are isolated, revisioned and rendered once in user input", async (t) => {
+  const x = await setup(t);
+  const template = {id: "style", kind: "prompt", description: "Output style",
+    parts: ["Template proof:", {parameter:"lang"}, " / ", {parameter:"lang"}]};
+  await x.add(template);
+  await x.add({id:"tail",kind:"prompt",description:"Footer",parts:["End of instructions"]}, 2);
+  const query = {...scope, backend:"codex", includePrompts:true};
+  assert.deepEqual((await x.list()).items, []);
+  const catalog = await x.client.listExtensions(query);
+  const style = catalog.items.find(i => i.id === "style");
+  assert.deepEqual(style.parameters, ["lang"]);
+  assert.equal(style.route, "user-prompt");
+  assert.ok(!JSON.stringify(catalog).includes("Template proof:"));
+  assert.equal((await x.client.listExtensions({...query, workspaceRef:"two"})).items.length, 0);
+  const spec = {...x.spec("codex", ["style", "tail"]), input:"原问题", systemPrompt:"Host policy",
+    extensionRevision:catalog.revision, promptValues:{style:{lang:"中文 {{literal}}"}}};
+  await assert.rejects(x.client.start({...spec, promptValues:{}}), /prompt_parameters_mismatch/);
+  await assert.rejects(x.client.start({...spec, promptValues:{style:{lang:"ok",unused:"typo"}}}), /prompt_parameters_mismatch/);
+  await assert.rejects(x.client.start({...spec, extensions:["tail"]}), /prompt_not_selected/);
+  await x.client.start(spec);
+  assert.equal((await x.client.completion).data.outcome, "succeeded");
+  const answer = x.events.find(e => e.type === "message.completed");
+  assert.deepEqual(JSON.parse(answer.data.text), {developerInstructions:"Host policy",
+    text:"Template proof:中文 {{literal}} / 中文 {{literal}}\n\nEnd of instructions\n\n原问题"});
+  const fresh = await x.open();
+  const edited = await fresh.applyExtension(scope, catalog.revision, {op:"put",definition:{...template,parts:["updated"]}});
+  await assert.rejects(fresh.start(spec), {kind:"revision_conflict"});
+  await assert.rejects(fresh.start({...spec, extensionRevision:edited.revision}), {kind:"extension_disabled"});
 });

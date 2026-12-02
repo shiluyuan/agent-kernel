@@ -14,6 +14,7 @@ pub mod host;
 mod mcp;
 mod native;
 pub mod process;
+mod prompt;
 mod session;
 mod steering;
 mod wire;

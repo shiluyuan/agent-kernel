@@ -89,3 +89,22 @@ KERNEL_LIVE_CONFIG=/srv/agent/test-config.json KERNEL_MODEL=gpt-5.6-luna node te
 ```
 
 operationId 标识这次回调。外部调用方断开后重新发起一项业务请求时可能生成新的调用 ID。创建任务、付款等业务需要跨次去重时，工具输入还应携带业务幂等键。活跃 worker 若无法读取注册表以确认停用状态，会以 interrupted 和 extension_registry_unavailable 收尾。
+
+## 可选提示词模板
+
+模板存放在工作区的扩展目录中。使用同一套 put、setEnabled、remove、expectedRevision 和 stopActive 操作。支持模板的宿主查询 `extensions.list` 时传 `includePrompts: true`。旧调用仍返回工具、MCP 和技能。浏览器收到参数名、描述、启用状态和版本，模板正文留在受信任的宿主。
+
+```js
+const definition = { kind: "prompt", id: "review_format", description: "设置评审输出语言",
+  parts: ["请用", { parameter: "language" }, "输出评审结果。保留原文中的代码。"] };
+const { revision } = await client.listExtensions({ ...query, includePrompts: true });
+const saved = await client.applyExtension(scope, revision, { op: "put", definition });
+const enabled = await client.applyExtension(scope, saved.revision, {
+  op: "setEnabled", id: definition.id, enabled: true,
+});
+await client.start({ ...runIdentity, ...query, input: "评审选中的变更", requiredCapabilities: [],
+  extensions: ["review_format"], extensionRevision: enabled.revision,
+  promptValues: { review_format: { language: "中文" } } });
+```
+
+普通字符串逐字保留，参数段只替换一次。参数按模板 ID 隔离，所有声明的参数都需填写，未知参数会在启动前返回错误。多个模板按本次选择顺序添加到用户输入，原始问题随后发送。系统级说明沿用宿主的 systemPrompt，受后端 system-prompt 能力控制。应用可以用同一方式将界面选择的模板与工具、MCP 和技能一起交给 Kernel。
