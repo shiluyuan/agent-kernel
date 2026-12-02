@@ -48,6 +48,7 @@ export async function endpoint(mode) {
       usesRouteCredential:
         req.headers.authorization === "Bearer loopback-responses",
       tools: (input.tools ?? []).map((t) => t.name),
+      formatSeen: JSON.stringify(input.messages ?? []).includes("Output format = brief-table"),
       skillSeen: JSON.stringify(input.messages ?? []).includes(
         "portable-skill-proof",
       ),

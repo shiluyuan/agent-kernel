@@ -369,3 +369,31 @@ test("registered templates are isolated, revisioned and rendered once in user in
   await assert.rejects(fresh.start(spec), {kind:"revision_conflict"});
   await assert.rejects(fresh.start({...spec, extensionRevision:edited.revision}), {kind:"extension_disabled"});
 });
+
+test("DSH receives a selected prompt and skill alongside callback and stdio MCP tools", async t => {
+  const x = await setup(t);
+  const directory = join(x.dir, "instructions");
+  const path = join(directory, "SKILL.md");
+  await mkdir(directory);
+  await writeFile(path, "portable-skill-proof");
+  const trace = join(x.dir, "combined-mcp-call");
+  const definitions = [
+    { kind: "prompt", id: "format", description: "Response format", parts: ["Output format = ", { parameter: "format" }] },
+    { ...tool, id: "annotate", description: "Annotate a receipt" },
+    { kind: "mcp", id: "notes", description: "Notes service",
+      server: { type: "stdio", command: process.execPath, args: [join(root, "test/fixtures/registered-mcp.mjs"), trace] },
+      tools: [{name:"lookup", description:tool.description, inputSchema:schema}] },
+    { kind: "skill", id: "review", description: "Review notes", path, instructionsOnly:true, requiredTools:["lookup","annotate"] },
+  ];
+  for (const [i, def] of definitions.entries()) await x.add(def, i*2);
+  const catalog = await x.client.listExtensions({ ...scope, backend:"dsh", includePrompts:true });
+  assert.ok(catalog.items.length === 4 && catalog.items.every(i => i.available));
+  await x.client.start({
+    ...x.spec("dsh", definitions.map(d => d.id)), extensionRevision:catalog.revision,
+    promptValues: {format:{format:"brief-table"}}, systemPrompt:"integration-persona",
+  });
+  assert.equal((await x.client.completion).data.outcome, "succeeded");
+  assert.deepEqual(JSON.parse((await readFile(trace,"utf8")).trim()), {word:"hello"});
+  assert.ok(x.api.requests.some(r => r.skillSeen && r.hostInstruction && r.formatSeen && r.receivedOutput &&
+    r.tools.some(n => n.endsWith("lookup")) && r.tools.some(n => n.endsWith("annotate"))));
+});
