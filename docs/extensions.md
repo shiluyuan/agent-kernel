@@ -108,3 +108,20 @@ await client.start({ ...runIdentity, ...query, input: "评审选中的变更", r
 ```
 
 普通字符串逐字保留，参数段只替换一次。参数按模板 ID 隔离，所有声明的参数都需填写，未知参数会在启动前返回错误。多个模板按本次选择顺序添加到用户输入，原始问题随后发送。系统级说明沿用宿主的 systemPrompt，受后端 system-prompt 能力控制。应用可以用同一方式将界面选择的模板与工具、MCP 和技能一起交给 Kernel。
+
+## 为每个 Bot 保存默认扩展（0.6.0）
+
+宿主从已授权的 Bot 记录解析 `botRef`、策略和工作区。每个 Bot 可以引用同一目录中不同的有序 ID 组合。下面的设置跨 worker 和重启保存，空列表会移除该 Bot 的默认配置。注册表保留其余 Bot 的配置。
+
+```js
+const bot = { ...query, botRef: "reviewer" };
+const catalog = await client.listExtensions({ ...bot, includePrompts: true });
+await client.applyExtension(scope, catalog.revision, {
+  op: "setBotDefaults", botRef: bot.botRef, extensions: ["notes", "review"]
+});
+const fresh = await client.listExtensions({ ...bot, includePrompts: true });
+await client.start({ ...runIdentity, ...bot, input: "评审这次变更",
+  requiredCapabilities: [], extensionRevision: fresh.revision });
+```
+
+带 botRef 查询返回 botDefaults。运行时省略 extensions 会从当前注册表快照继承默认值，显式数组整组替换，空数组仅清空本轮可选扩展。默认值只引用已注册且启用的 ID，具体引擎、工具依赖和模板参数在每次启动时校验。Bot 默认列表不保存模板参数、凭据或执行授权。已删除或停用的引用仍可在设置页发现并移除。重新注册并启用同名 ID 会再次使该引用生效，请为不同能力分配不同 ID。改变默认值仅影响后续运行。宿主在删除 Bot 时用空列表清理绑定，并在投递群聊或后台任务时解析对应 Bot 的身份。

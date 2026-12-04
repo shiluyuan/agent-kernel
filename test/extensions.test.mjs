@@ -397,3 +397,40 @@ test("DSH receives a selected prompt and skill alongside callback and stdio MCP 
   assert.ok(x.api.requests.some(r => r.skillSeen && r.hostInstruction && r.formatSeen && r.receivedOutput &&
     r.tools.some(n => n.endsWith("lookup")) && r.tools.some(n => n.endsWith("annotate"))));
 });
+
+test("bot defaults survive workers and resolve only in the selected bot and workspace", async t => {
+  const x = await setup(t);
+  const botRef = "reviewer";
+  const query = { ...scope, backend: "codex", botRef, includePrompts: true };
+  const set = (rev, bot, extensions) =>
+    x.apply(rev, { op: "setBotDefaults", botRef: bot, extensions });
+  await x.add(tool);
+  await x.add({ kind: "prompt", id: "format", description: "Output style", parts: ["Template proof: brief"] }, 2);
+  await set(4, botRef, ["format", "lookup"]);
+  await assert.rejects(set(4, "writer", ["lookup"]), { kind: "revision_conflict" });
+  await set(5, "writer", ["lookup"]);
+  const peer = await x.open();
+  assert.deepEqual((await peer.listExtensions(query)).botDefaults, ["format", "lookup"]);
+  assert.deepEqual((await peer.listExtensions({ ...query, workspaceRef: "two" })).botDefaults, []);
+  const spec = { ...x.spec("codex"), botRef, input: "Template proof: inspect", systemPrompt: "role" };
+  async function textFor(client, overrides) {
+    await client.start({ ...spec, ...overrides });
+    assert.equal((await client.completion).data.outcome, "succeeded");
+    return JSON.parse(x.events.filter(e => e.type === "message.completed").at(-1).data.text).text;
+  }
+  assert.equal(await textFor(peer, {}), "Template proof: brief\n\nTemplate proof: inspect");
+  assert.equal(await textFor(await x.open(), { extensions: [] }), "Template proof: inspect");
+  assert.equal(await textFor(await x.open(), { extensions: ["lookup"] }), "Template proof: inspect");
+  await x.apply(6, { op: "setEnabled", id: "lookup", enabled: false });
+  for (const bot of [botRef, "writer"])
+    await assert.rejects(x.client.start({ ...spec, botRef: bot }), { kind: "extension_disabled" });
+  assert.equal(await textFor(await x.open(), { extensions: [] }), "Template proof: inspect");
+  await x.apply(7, { op: "remove", id: "format" });
+  assert.deepEqual((await x.client.listExtensions(query)).botDefaults, ["format", "lookup"]);
+  await set(8, botRef, ["lookup"]);
+  await set(9, botRef, []);
+  assert.deepEqual((await x.client.listExtensions({ ...query, botRef: "writer" })).botDefaults, ["lookup"]);
+  await assert.rejects(set(10, botRef, ["lookup"]), { kind: "extension_disabled" });
+  await assert.rejects(set(10, botRef, ["missing"]));
+  assert.equal(await textFor(x.client, {}), "Template proof: inspect");
+});

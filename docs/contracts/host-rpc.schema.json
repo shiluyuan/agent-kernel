@@ -105,6 +105,8 @@
         }
       ]
     },
+    "extensionIds": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "maxItems": 64, "uniqueItems": true},
+    "botRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
     "params.extensions.get": {
       "type": "object",
       "properties": {
@@ -130,6 +132,7 @@
       "properties": {
         "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "botRef": {"$ref": "#/$defs/botRef"},
         "includePrompts": {"type": "boolean"},
         "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
         "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"}
@@ -140,6 +143,7 @@
     "result.extensions.list": {
       "type": "object",
       "properties": {
+        "botDefaults": {"$ref": "#/$defs/extensionIds"},
         "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "items": {
           "type": "array",
@@ -204,6 +208,12 @@
             },
             {
               "type": "object",
+              "properties": {"op": {"const": "setBotDefaults"}, "botRef": {"$ref": "#/$defs/botRef"}, "extensions": {"$ref": "#/$defs/extensionIds"}},
+              "required": ["op", "botRef", "extensions"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
               "properties": {"op": {"const": "remove"}, "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
               "required": ["op", "id"],
               "additionalProperties": false
@@ -261,7 +271,8 @@
           "type": "object", "maxProperties": 64, "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
           "additionalProperties": {"type": "object", "maxProperties": 32, "propertyNames": {"$ref": "#/$defs/parameterName"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 65536}}
         },
-        "extensions": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "maxItems": 64, "uniqueItems": true},
+        "botRef": {"$ref": "#/$defs/botRef"},
+        "extensions": {"$ref": "#/$defs/extensionIds"},
         "extensionRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "credentialRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "nativeSessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},

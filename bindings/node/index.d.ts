@@ -22,6 +22,7 @@ export interface Execution {
   model?: string;
   modeId?: string;
   skills?: string[];
+  botRef?: string;
   extensions?: string[];
   extensionRevision?: number;
   attachments?: (
@@ -98,6 +99,7 @@ export type ExtensionDefinition = { id: string; description: string } & (
 export type ExtensionChange =
   | { op: "put"; definition: ExtensionDefinition }
   | { op: "setEnabled"; id: string; enabled: boolean; stopActive?: boolean }
+  | { op: "setBotDefaults"; botRef: string; extensions: string[] }
   | { op: "remove"; id: string };
 export interface ExtensionItem {
   id: string;
@@ -121,8 +123,8 @@ export interface KernelClient {
     definition: ExtensionDefinition;
   }>;
   listExtensions(
-    query: ExtensionScope & { backend: Backend; agentRef?: string; includePrompts?: boolean },
-  ): Promise<{ revision: number; items: ExtensionItem[] }>;
+    query: ExtensionScope & { backend: Backend; agentRef?: string; botRef?: string; includePrompts?: boolean },
+  ): Promise<{ revision: number; items: ExtensionItem[]; botDefaults?: string[] }>;
   applyExtension(
     scope: ExtensionScope,
     expectedRevision: number,

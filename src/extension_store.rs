@@ -17,7 +17,17 @@ pub struct Scope {
     pub revision: u64,
     #[serde(default)]
     stops: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bot_defaults: BTreeMap<String, Vec<String>>,
     pub entries: BTreeMap<String, Entry>,
+}
+impl Scope {
+    pub fn defaults(&self, bot: &str) -> &[String] {
+        self.bot_defaults
+            .get(bot)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
 }
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Entry {
@@ -148,6 +158,26 @@ pub fn apply(
                 scope.stops.insert(id, expected + 1);
             }
         }
+        Mutation::SetBotDefaults {
+            bot_ref,
+            extensions,
+        } => {
+            if scope.defaults(&bot_ref) == extensions {
+                return Ok(expected);
+            }
+            if extensions.is_empty() {
+                scope.bot_defaults.remove(&bot_ref);
+            } else {
+                for id in &extensions {
+                    if scope.defaults(&bot_ref).contains(id) {
+                        continue;
+                    }
+                    let entry = scope.entries.get(id).context("unknown extension")?;
+                    ensure!(entry.enabled, "extension_disabled");
+                }
+                scope.bot_defaults.insert(bot_ref, extensions);
+            }
+        }
         Mutation::Remove { id } => {
             scope.entries.remove(&id).context("unknown extension")?;
         }
@@ -198,6 +228,8 @@ pub async fn wait_for_stop(launch: &crate::config::Launch) -> Result<()> {
             if launch
                 .spec
                 .extensions
+                .as_deref()
+                .unwrap_or_default()
                 .iter()
                 .any(|id| scope.stops.get(id).is_some_and(|r| *r > started))
             {

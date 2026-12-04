@@ -94,7 +94,11 @@ impl Config {
             }
             items.push(item);
         }
-        Ok(json!({"revision":scope.revision,"items":items}))
+        let mut result = json!({"revision":scope.revision,"items":items});
+        if let Some(bot) = p["botRef"].as_str() {
+            result["botDefaults"] = json!(scope.defaults(bot));
+        }
+        Ok(result)
     }
 }
 fn fixed_tool_available(p: &Policy, caps: &[String], backend: &str, n: &str) -> bool {

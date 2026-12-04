@@ -64,6 +64,11 @@ pub enum Mutation {
         #[serde(default, rename = "stopActive")]
         stop_active: bool,
     },
+    SetBotDefaults {
+        #[serde(rename = "botRef")]
+        bot_ref: String,
+        extensions: Vec<String>,
+    },
     Remove {
         id: String,
     },
@@ -250,7 +255,7 @@ pub fn resolve(
     let mut texts = Vec::new();
     let mut prompts = Vec::new();
     let mut prompt_bytes = 0;
-    for id in &spec.extensions {
+    for id in spec.extensions.as_deref().unwrap_or_default() {
         let entry = scope.entries.get(id).context("unknown extension")?;
         ensure!(entry.enabled, "extension_disabled");
         let def = &entry.definition;

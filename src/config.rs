@@ -103,7 +103,8 @@ pub struct Input {
     #[serde(default)]
     pub skills: Vec<String>,
     #[serde(default)]
-    pub extensions: Vec<String>,
+    pub extensions: Option<Vec<String>>,
+    pub bot_ref: Option<String>,
     #[serde(default)]
     pub prompt_values: BTreeMap<String, BTreeMap<String, String>>,
     pub extension_revision: Option<u64>,
@@ -261,13 +262,11 @@ impl Config {
         }
         let mut relay = None;
         let mut registry_revision = None;
-        ensure!(
-            spec.prompt_values
-                .keys()
-                .all(|id| spec.extensions.contains(id)),
-            "prompt_not_selected"
-        );
-        if !spec.extensions.is_empty() || spec.extension_revision.is_some() {
+        if spec.bot_ref.is_some()
+            || spec.extensions.as_ref().is_some_and(|ids| !ids.is_empty())
+            || spec.extension_revision.is_some()
+            || !spec.prompt_values.is_empty()
+        {
             let registry = self
                 .extension_policy(&spec.policy_ref, &spec.workspace_ref)?
                 .extension_registry
@@ -275,7 +274,17 @@ impl Config {
                 .unwrap();
             let scope =
                 crate::extension_store::read(registry, &spec.policy_ref, &spec.workspace_ref)?;
-            if !spec.extensions.is_empty() {
+            let selected = spec.extensions.get_or_insert_with(|| {
+                spec.bot_ref
+                    .as_ref()
+                    .map(|bot| scope.defaults(bot).to_vec())
+                    .unwrap_or_default()
+            });
+            ensure!(
+                spec.prompt_values.keys().all(|id| selected.contains(id)),
+                "prompt_not_selected"
+            );
+            if !selected.is_empty() {
                 registry_revision = Some(scope.revision);
             }
             let proxied = crate::extensions::resolve(scope, &mut spec, &mut policy, &features)?;
