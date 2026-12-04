@@ -134,3 +134,7 @@ Linux 归档含 worker、SDK bridge、Node 客户端、文档与首次执行示�
 ## 0.5.0 工作区提示词模板
 
 模板复用扩展注册表的权限作用域、版本冲突、编辑后停用与运行撤销语义。`includePrompts` 查询选项用于启用目录中的模板摘要，`promptValues` 携带本次运行的参数。系统提示词与用户模板保持各自的消息角色。共享注册表的 worker 应一起升级到支持 prompt-templates 的版本后再写入首个模板；旧二进制无法读取新类型。
+
+## 0.6.1 · Tower 的 Codex 事件
+
+Tower 的 Codex app-server 样本包含只发完成帧的搜索，以及未携带 summaryIndex 的公开摘要增量。webSearch 完成帧会生成工具结果，返回结果清单时报告数量；缺少明确结果和状态时使用 unknown。首段公开摘要增量与最终摘要共享索引 0。回归使用 Node 客户端启动 Rust worker，覆盖单帧完成、显式失败和摘要收敛。

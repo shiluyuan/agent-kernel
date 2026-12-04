@@ -39,6 +39,15 @@ for await (const line of createInterface({ input: process.stdin })) {
       notice("turn/completed", { turn: { id: turn, status: "completed" } });
       continue;
     }
+    if (text === "search and summary") {
+      notice("item/reasoning/summaryTextDelta", { itemId: "reason", delta: "Checking" });
+      notice("item/completed", { item: { id: "reason", type: "reasoning", summary: ["Checked"] } });
+      notice("item/completed", { item: { id: "web", type: "webSearch", results: [{title: "Private snippet"}] } });
+      notice("item/started", { item: { id: "retry", type: "webSearch", query: "example" } });
+      notice("item/completed", { item: { id: "retry", type: "webSearch", status: "failed", results: [] } });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
     if (text === "workspace") {
       notice("item/started", {
         item: {

@@ -166,7 +166,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
             "item/reasoning/summaryTextDelta" => {
                 if let (Some(item), Some(index), Some(text)) = (
                     data["itemId"].as_str(),
-                    data["summaryIndex"].as_u64(),
+                    data.get("summaryIndex").map_or(Some(0), Value::as_u64),
                     data["delta"].as_str(),
                 ) {
                     s.emit("reasoning.delta",json!({"messageId":format!("{item}:{index}"),"text":text,"visibility":"public-summary"})).await?;
@@ -285,6 +285,7 @@ async fn item(s: &Session, v: &Value, ended: bool) -> Result<()> {
         "mcpToolCall",
         "dynamicToolCall",
         "fileChange",
+        "webSearch",
     ]
     .contains(&typ)
     {
@@ -294,20 +295,34 @@ async fn item(s: &Session, v: &Value, ended: bool) -> Result<()> {
                 Some("completed") => "succeeded",
                 Some("failed") => "failed",
                 Some("declined") => "denied",
+                None if typ == "webSearch" && v["results"].is_array() => "succeeded",
                 _ => "unknown",
             };
-            let output = v
-                .get("result")
-                .or(v.get("aggregatedOutput"))
-                .or(v.get("contentItems"))
-                .or(v.get("changes"));
+            let search_summary;
+            let output = if typ == "webSearch" {
+                search_summary = v["results"]
+                    .as_array()
+                    .map(|results| json!({"resultCount": results.len()}));
+                search_summary.as_ref()
+            } else {
+                v.get("result")
+                    .or(v.get("aggregatedOutput"))
+                    .or(v.get("contentItems"))
+                    .or(v.get("changes"))
+            };
             s.emit(
                 "tool.completed",
                 json!({"callId":id,"name":name,"status":status,"output":output}),
             )
             .await?;
         } else {
-            s.emit("tool.started",json!({"callId":id,"name":name,"input":v.get("arguments").or(v.get("command")).or(v.get("changes"))})).await?;
+            let input = if typ == "webSearch" {
+                v.get("query")
+            } else {
+                v.get("arguments").or(v.get("command")).or(v.get("changes"))
+            };
+            let data = json!({"callId":id,"name":name,"input":input});
+            s.emit("tool.started", data).await?;
         }
     }
     Ok(())

@@ -777,3 +777,18 @@ test("a delayed but durable native binding delivers the prompt", async (t) => {
   assert.equal((await worker.completion).data.outcome, "succeeded");
   assert.equal(existsSync(join(dir, "received-prompt")), true);
 });
+
+test("Codex projects Tower-compatible web searches and public summaries without an index", async t => {
+  const { worker, events, run } = await setup(t);
+  await run("search and summary", { backend: "codex" });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.deepEqual(events.filter(e => e.type.startsWith("reasoning."))
+    .map(e => [e.type, e.data.messageId, e.data.text]), [
+      ["reasoning.delta", "reason:0", "Checking"], ["reasoning.completed", "reason:0", "Checked"],
+    ]);
+  assert.deepEqual(events.filter(e => e.type === "tool.completed").map(e => e.data), [
+    { callId: "web", name: "webSearch", status: "succeeded", output: { resultCount: 1 } },
+    { callId: "retry", name: "webSearch", status: "failed", output: { resultCount: 0 } },
+  ]);
+  assert.equal(events.find(e => e.type === "tool.started").data.input, "example");
+});

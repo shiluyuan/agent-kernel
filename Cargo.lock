@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "agent-kernel"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
