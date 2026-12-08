@@ -20,7 +20,7 @@ jobs:
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
       - run: npm ci --prefix bridges/sdk-node
-      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs test/extensions.test.mjs test/mcp-transports.test.mjs
+      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
       - name: Verify a native Codex edit in an isolated Git worktree
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
@@ -48,7 +48,7 @@ jobs:
           export CARGO_TARGET_DIR="$PWD/target"
           previous-source/scripts/package-linux.sh "$RUNNER_TEMP/previous"
           tar -xzf "$RUNNER_TEMP"/previous/*.tar.gz -C "$RUNNER_TEMP/previous"
-          node test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-0.6.2-linux-*/
+          node test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-*-linux-*/
       - uses: actions/upload-artifact@v4
         with:
           name: agent-kernel-linux

@@ -35,7 +35,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --locked --release
 npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 cargo package --locked
 ```
 
@@ -119,7 +119,7 @@ KERNEL_WORKTREE_PROOF 可指向一个尚不存在的文件。脚本在磁盘内�
 
 ## 0.3.1 关闭期限与输入前持久化
 
-Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/worker.test.mjs`。
+Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/backpressure.test.mjs`。
 
 本轮 Linux 回归通过 3 项 Rust 测试与 44 项 worker/SDK 测试，并完成 Clippy 与发行包构建。真实 gpt-5.6-luna 在 Vue 群聊审批路径返回 HTTP 200，获准分支继续执行，刷新后恢复结果。
 

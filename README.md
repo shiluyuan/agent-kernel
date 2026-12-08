@@ -72,7 +72,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --release --locked
 npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs test/sdk.test.mjs test/extensions.test.mjs test/mcp-transports.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 ./scripts/package-linux.sh
 ```
 
