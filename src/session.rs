@@ -3,7 +3,6 @@ mod requests;
 
 use crate::config::Launch;
 use anyhow::{Context, Result};
-pub(crate) use journal::ACK_TIMEOUT_REASON;
 use journal::Journal;
 use requests::Pending;
 use serde_json::Value;

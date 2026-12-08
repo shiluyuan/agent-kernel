@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::atomic::Ordering};
 use tokio::time::{Duration, Instant, sleep_until, timeout};
 
-pub(crate) const ACK_TIMEOUT_REASON: &str = "host acknowledgement window timed out";
+const ACK_TIMEOUT_REASON: &str = "host acknowledgement window timed out";
 const ACK_WINDOW_WAIT: Duration = Duration::from_secs(15);
 const MAX_EVENTS: usize = 2048;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
