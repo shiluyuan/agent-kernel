@@ -1,0 +1,42 @@
+name: Publish release archive to npm
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Download and verify the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./bindings/node/package.json").version')
+          gh release download "v$version" --dir assets
+          (cd assets && sha256sum -c SHA256SUMS)
+      - name: Publish the exact verified package
+        working-directory: assets
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$NODE_AUTH_TOKEN" || { echo "Configure the repository NPM_TOKEN first"; exit 1; }
+          files=(shiluyuan-agent-kernel-client-*.tgz)
+          test "${#files[@]}" -eq 1
+          archive="${files[0]}"
+          tar -xzOf "$archive" package/package.json > "$RUNNER_TEMP/package.json"
+          version=$(node -p 'require(process.env.RUNNER_TEMP+"/package.json").version')
+          name=$(node -p 'require(process.env.RUNNER_TEMP+"/package.json").name')
+          test "$name" = "@shiluyuan/agent-kernel-client"
+          expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          if ! npm publish "./$archive" --access public --ignore-scripts; then
+            echo "Checking whether the same archive was previously published"
+          fi
+          test "$(npm view "$name@$version" dist.integrity)" = "$expected"

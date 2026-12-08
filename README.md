@@ -1,5 +1,7 @@
 # Agent Kernel
 
+[下载 v0.6.2](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.2) · [安装与验收](docs/first-run.md) · [版本说明与回退](docs/releases/v0.6.2.md) · [MIT 许可证](LICENSE)
+
 通用 Rust Agent 执行内核。宿主提供一份已授权的执行请求，Kernel 启动指定引擎、绑定原生会话，回传可确认和重放的事件。Loom、Ark 和其他应用可以共用这一层，保留自己的会话权限、任务调度和界面。
 
 [用户扩展的注册、启停、Bot 默认值与按次选择](docs/extensions.md)

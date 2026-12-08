@@ -38,7 +38,51 @@ jobs:
           node ../../test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
           node ../../test/deployment-probe.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
           npm pack ../../bindings/node
+      - uses: actions/checkout@v4
+        with:
+          ref: f4612212865bdf9f545aef76e03b5b22bb7185b9
+          path: previous-source
+          persist-credentials: false
+      - name: Drain previous workers across upgrade and rollback
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          previous-source/scripts/package-linux.sh "$RUNNER_TEMP/previous"
+          tar -xzf "$RUNNER_TEMP"/previous/*.tar.gz -C "$RUNNER_TEMP/previous"
+          node test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-0.6.2-linux-*/
       - uses: actions/upload-artifact@v4
         with:
           name: agent-kernel-linux
           path: target/packages/*
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
+    needs: [linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-kernel-linux
+          path: release-assets
+      - name: Publish verified archives at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(node -p 'require("./bindings/node/package.json").version')"
+          notes="$GITHUB_WORKSPACE/docs/releases/$tag.md"
+          test -s "$notes"
+          cd release-assets
+          sha256sum -c *.sha256
+          sha256sum *.tar.gz *.tgz > SHA256SUMS
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/existing"
+            (cd "$RUNNER_TEMP/existing" && sha256sum -c "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
+          else
+            gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
+          fi
