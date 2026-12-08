@@ -138,3 +138,5 @@ Linux 归档含 worker、SDK bridge、Node 客户端、文档与首次执行示�
 ## 0.6.1 · Tower 的 Codex 事件
 
 Tower 的 Codex app-server 样本包含只发完成帧的搜索，以及未携带 summaryIndex 的公开摘要增量。webSearch 完成帧会生成工具结果，返回结果清单时报告数量；缺少明确结果和状态时使用 unknown。首段公开摘要增量与最终摘要共享索引 0。回归使用 Node 客户端启动 Rust worker，覆盖单帧完成、显式失败和摘要收敛。
+
+部署节点可使用[逐项能力验证](deployment-probe.md)生成 Codex 实测报告。

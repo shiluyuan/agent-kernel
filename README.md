@@ -77,3 +77,5 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/worker.test.mjs t
 [引擎与真实模型的验收记录](docs/release.md) · [贡献与测试约定](docs/contributing.md) · [配套 Agent UI Kit](https://github.com/shiluyuan/agent-ui-kit)
 
 [提示词模板与扩展管理](docs/extensions.md#可选提示词模板)支持在同一运行中选择模板、业务工具、MCP 和技能。参数按模板隔离，管理启停和每次运行的选择分别控制。
+
+[部署机 Codex 能力实测](docs/deployment-probe.md)可分别验证聊天、宿主工具回调和原生文件修改。

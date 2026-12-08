@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-kernel-client",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Node.js host client for the Agent Kernel stdio worker",
   "repository": {
     "type": "git",

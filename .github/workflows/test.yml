@@ -36,6 +36,7 @@ jobs:
           sha256sum -c *.sha256
           tar -xzf agent-kernel-*-linux-*.tar.gz -C "$RUNNER_TEMP"
           node ../../test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
+          node ../../test/deployment-probe.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
           npm pack ../../bindings/node
       - uses: actions/upload-artifact@v4
         with:
