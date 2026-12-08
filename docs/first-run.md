@@ -1,6 +1,13 @@
 # 安装后运行第一个 Agent
 
-准备 Linux 和 Node.js 24。在 GitHub Actions 的 Test Kernel 成功记录下载 agent-kernel-linux，解开外层 zip。以下命令适用于 x86_64 产物。在其他 Linux 架构上可从源码构建。
+固定版本安装以 [GitHub Release v0.6.2](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.2) 的归档为准。以下命令在空目录下载全部附件并校验 SHA-256。
+
+```sh
+gh release download v0.6.2 --repo shiluyuan/agent-kernel
+sha256sum -c SHA256SUMS
+```
+
+准备 Linux 和 Node.js 24，在已校验的下载目录继续操作。以下命令适用于 x86_64 产物。在其他 Linux 架构上可从源码构建。
 
 ```sh
 sha256sum -c agent-kernel-0.6.2-linux-x86_64.tar.gz.sha256

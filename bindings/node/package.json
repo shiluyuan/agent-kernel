@@ -20,5 +20,10 @@
   "files": [
     "index.mjs",
     "index.d.ts"
-  ]
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
