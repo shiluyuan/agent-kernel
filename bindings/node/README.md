@@ -26,3 +26,11 @@ try {
 The application supplies the paths, execution envelope and storage callbacks. Return from commitEvent after the database commits. Preserve executionId, epoch and runtimeSequence for idempotent replay. One worker owns one execution. Use independent workers for concurrent jobs. The package includes TypeScript declarations for control methods, runtime events and shutdown errors.
 
 [Runnable installation guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) · [Host protocol](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-protocol.md) · [Operating the worker](https://github.com/shiluyuan/agent-kernel/blob/main/docs/operations.md)
+
+## Host orchestration
+
+Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
+
+Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection. Use one `createKernelTelemetry` instance per execution, passing `...trace.wrap({commitEvent, invokeTool})` to the client. A null estimate means pricing or usage evidence was insufficient.
+
+[Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/main/examples/workflow.mjs)

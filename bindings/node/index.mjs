@@ -352,3 +352,7 @@ export async function createKernelClient({
     },
   };
 }
+
+export * from "./workflow.mjs";
+export * from "./context.mjs";
+export * from "./telemetry.mjs";

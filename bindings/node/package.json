@@ -19,7 +19,13 @@
   },
   "files": [
     "index.mjs",
-    "index.d.ts"
+    "index.d.ts",
+    "workflow.mjs",
+    "workflow.d.ts",
+    "context.mjs",
+    "context.d.ts",
+    "telemetry.mjs",
+    "telemetry.d.ts"
   ],
   "license": "MIT",
   "publishConfig": {

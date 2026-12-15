@@ -19,7 +19,7 @@ cp README.md LICENSE "$base/"
 cp docs/*.md "$base/docs/"
 cp -R docs/contracts docs/examples "$base/docs/"
 cp bridges/sdk-node/*.mjs bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
-cp bindings/node/index.mjs bindings/node/index.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
+cp bindings/node/*.mjs bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
 cp examples/*.mjs "$base/examples/"
 epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$stage/$name.tar.gz" "$name"

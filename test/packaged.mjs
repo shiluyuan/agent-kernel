@@ -38,6 +38,13 @@ try {
   } finally {
     db.close();
   }
+  const workflow = JSON.parse(execFileSync(process.execPath, [
+    join(root, "examples", "workflow.mjs"),
+  ], { cwd: scratch, env, encoding: "utf8", timeout: 60000 }));
+  assert.equal(workflow.status, "succeeded");
+  assert.deepEqual(workflow.traces.map((s) => s.inputs), [0, 0, 2]);
+  assert.ok(workflow.traces.every((s) => s.cleanup === "confirmed" &&
+    s.events > 0 && !s.incomplete && s.durationMs >= 0 && s.summarized === 1));
   const nonexec = join(scratch, "plain"),
     config = join(scratch, "config.json");
   await writeFile(nonexec, "plain", { mode: 0o600 });

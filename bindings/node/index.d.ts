@@ -185,3 +185,7 @@ export function createKernelClient(options: {
   requestTimeoutMs?: number;
   closeTimeoutMs?: number;
 }): Promise<KernelClient>;
+
+export * from "./workflow.js";
+export * from "./context.js";
+export * from "./telemetry.js";
