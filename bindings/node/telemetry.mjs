@@ -121,6 +121,12 @@ function metrics() {
   };
 }
 
+const statusOf = (status) => statuses.includes(status) ? status : "unknown";
+function complete(stats, status) {
+  stats.completed++;
+  stats[statusOf(status)]++;
+}
+
 function begin(stats, start) {
   stats.started++;
   stats.active++;
@@ -129,8 +135,7 @@ function begin(stats, start) {
     if (finished) return;
     finished = true;
     stats.active--;
-    stats.completed++;
-    stats[statuses.includes(status) ? status : "unknown"]++;
+    complete(stats, status);
     const duration = elapsed(start, at);
     if (duration != null) {
       stats.timed++;
@@ -166,17 +171,33 @@ async function measure(stats, fn, signal, tool = false) {
 
 /** One in-memory projection per execution lease. Storage remains authoritative. */
 export function createKernelTelemetry(options = {}) {
+  const createdAt = performance.now();
+  const { startedAtMs } = options;
+  if (startedAtMs !== undefined && (!Number.isFinite(startedAtMs) || startedAtMs < 0))
+    throw new TypeError("Invalid host start time");
   const usage = meter(options);
   const state = {
     traceId: randomUUID(), backend: null, outcome: null, cleanup: null,
     through: "0", events: 0, incomplete: false, commitFailures: 0,
+    timings: {
+      preparedMs: null, processBoundMs: null, sessionBoundMs: null, inputAcceptedMs: null,
+      firstDeltaMs: null, firstTextMs: null, nativeEndedMs: null, closedMs: null,
+    },
     firstDeltaMs: null, durationMs: null, cleanupMs: null,
     tools: metrics(), callbacks: metrics(), models: metrics(),
     diagnostics: { info: 0, warning: 0, error: 0, other: 0 },
   };
-  const open = new Map();
-  let lease, start, accepted, nativeEnd, deltaSeen = false;
-  function observe(event, atMs = null) {
+  const open = new Map(), settled = new Map();
+  const marks = new Map();
+  let lease, origin, start, lastAt;
+  function mark(key, at) {
+    // A missing time still consumes this milestone. Later events are not its timestamp.
+    if (marks.has(key)) return false;
+    marks.set(key, at);
+    state.timings[key] = elapsed(origin, at);
+    return true;
+  }
+  function observe(event, atMs, hostStart) {
     const { executionId, epoch, sessionId, runtimeSequence, type, data } = event;
     if (event.eventVersion !== 1 || ![executionId, epoch, sessionId].every(validId)
         || !validCount(runtimeSequence) || runtimeSequence === "0" || !data
@@ -187,34 +208,64 @@ export function createKernelTelemetry(options = {}) {
     const next = BigInt(runtimeSequence), through = BigInt(state.through);
     if (next <= through) return false;
     if (next !== through + 1n) throw new RangeError("Missing runtime event");
+    if (marks.has("closedMs")) throw new RangeError("Event after run.closed");
     if (!lease) {
       lease = { executionId, epoch, sessionId };
+      origin = hostStart;
       start = atMs;
+    }
+    if (atMs != null) {
+      if (lastAt != null && atMs < lastAt) atMs = null;
+      else lastAt = atMs;
     }
     switch (type) {
       case "execution.prepared":
-        state.backend = backends.includes(data.backend) ? data.backend : null;
+        if (mark("preparedMs", atMs))
+          state.backend = backends.includes(data.backend) ? data.backend : null;
+        break;
+      case "runtime.process_bound":
+        mark("processBoundMs", atMs);
+        break;
+      case "runtime.session_bound":
+        mark("sessionBoundMs", atMs);
         break;
       case "run.input_accepted":
-        accepted = atMs;
+        mark("inputAcceptedMs", atMs);
         break;
       case "message.delta":
-        if (!deltaSeen && data.role === "assistant" && data.text) {
-          state.firstDeltaMs = elapsed(accepted, atMs);
-          deltaSeen = true;
-        }
+      case "message.completed":
+        if (event.scope !== "run" || data.role !== "assistant"
+            || typeof data.text !== "string" || !data.text) break;
+        if (type === "message.delta" && mark("firstDeltaMs", atMs))
+          state.firstDeltaMs = elapsed(marks.get("inputAcceptedMs"), atMs);
+        if (!marks.has("firstTextMs") && (data.phase == null || data.phase === "final_answer")
+            && /\S/.test(data.text)) mark("firstTextMs", atMs);
         break;
       case "tool.started":
-        if (open.size >= limit || !validId(data.callId) || open.has(data.callId)) state.incomplete = true;
+        if (open.size >= limit || !validId(data.callId) || open.has(data.callId)
+            || settled.has(data.callId)) state.incomplete = true;
         else open.set(data.callId, begin(state.tools, atMs));
         break;
-      case "tool.completed":
-        if (!open.has(data.callId)) state.incomplete = true;
-        else {
-          open.get(data.callId)(data.status, atMs);
-          open.delete(data.callId);
+      case "tool.completed": {
+        const { callId, status } = data;
+        if (!validId(callId)) {
+          state.incomplete = true;
+          break;
         }
+        if (settled.has(callId)) {
+          if (settled.get(callId) !== statusOf(status)) state.incomplete = true;
+          break;
+        }
+        // Some backends only report completion. Never invent a start or a duration.
+        if (open.has(callId)) {
+          open.get(callId)(status, atMs);
+          open.delete(callId);
+        } else complete(state.tools, status);
+        // Source-sequence replay protection is permanent. Bound additional ID deduplication.
+        if (settled.size >= limit) settled.delete(settled.keys().next().value);
+        settled.set(callId, statusOf(status));
         break;
+      }
       case "diagnostic":
         state.diagnostics[["info", "warning", "error"].includes(data.severity) ? data.severity : "other"]++;
         break;
@@ -222,15 +273,17 @@ export function createKernelTelemetry(options = {}) {
         usage.record(data);
         break;
       case "run.native_ended":
-        nativeEnd = atMs;
+        mark("nativeEndedMs", atMs);
         break;
       case "run.closed":
+        mark("closedMs", atMs);
         state.outcome = outcomes.includes(data.outcome) ? data.outcome : null;
         state.cleanup = ["confirmed", "unconfirmed"].includes(data.cleanup) ? data.cleanup : null;
         state.durationMs = elapsed(start, atMs);
-        state.cleanupMs = elapsed(nativeEnd, atMs);
+        state.cleanupMs = elapsed(marks.get("nativeEndedMs"), atMs);
         for (const end of open.values()) end("unknown", null);
         open.clear();
+        settled.clear();
         break;
     }
     state.through = runtimeSequence;
@@ -252,7 +305,7 @@ export function createKernelTelemetry(options = {}) {
           throw error;
         }
         // Never fail a durable commit due to telemetry projection errors.
-        try { observe(event, at); } catch { state.incomplete = true; }
+        try { observe(event, at, startedAtMs ?? createdAt); } catch { state.incomplete = true; }
         return result;
       },
     };
@@ -261,7 +314,8 @@ export function createKernelTelemetry(options = {}) {
     return hooks;
   }
   return {
-    observe, wrap,
+    observe: (event, atMs = null) => observe(event, atMs, startedAtMs),
+    wrap,
     measureModel: (fn) => measure(state.models, fn),
     snapshot: () => ({ ...structuredClone(state), ...usage.report(state.incomplete) }),
   };

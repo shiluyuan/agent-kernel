@@ -2,6 +2,8 @@ import type { Backend, RuntimeEvent, ToolRequest } from "./index.js";
 
 export type TokenField = "input" | "output" | "cacheRead" | "cacheWrite" | "reasoning";
 export interface KernelTelemetryOptions {
+  /** Monotonic host start in ms. Defaults to trace creation for wrap(), unknown for offline observe(). */
+  startedAtMs?: number;
   model?: string;
   sessionBaseline?: Partial<Record<TokenField, string | null>>;
   price?: {
@@ -10,6 +12,19 @@ export interface KernelTelemetryOptions {
     currency: string;
     perMillion: Record<"input" | "output", string> & Partial<Record<TokenField, string>>;
   };
+}
+/** Offsets from the host start. Missing events or unavailable timestamps remain null. */
+export interface KernelExecutionTimings {
+  preparedMs: number | null;
+  processBoundMs: number | null;
+  sessionBoundMs: number | null;
+  inputAcceptedMs: number | null;
+  /** First nonempty assistant delta, including commentary. */
+  firstDeltaMs: number | null;
+  /** First nonblank assistant body, including completion-only streams. Excludes commentary. */
+  firstTextMs: number | null;
+  nativeEndedMs: number | null;
+  closedMs: number | null;
 }
 export interface KernelCallMetrics {
   started: number;
@@ -34,6 +49,8 @@ export interface KernelTelemetrySnapshot {
   events: number;
   incomplete: boolean;
   commitFailures: number;
+  timings: KernelExecutionTimings;
+  /** From input acceptance to the first nonempty assistant delta. */
   firstDeltaMs: number | null;
   durationMs: number | null;
   cleanupMs: number | null;

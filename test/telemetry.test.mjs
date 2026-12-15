@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createKernelTelemetry } from "../bindings/node/telemetry.mjs";
+import { createKernelTelemetry } from "../bindings/node/index.mjs";
 import { setup, until } from "./support/worker.mjs";
 
 const price = {
@@ -41,9 +41,153 @@ test("codex worker commits replays without repeating metrics or callback effects
   assert.equal(report.usage.counts.input, "40");
   assert.equal(report.usage.counts.cacheRead, null);
   assert.ok(Number.isFinite(report.firstDeltaMs));
+  const { timings } = report;
+  const offsets = [timings.preparedMs, timings.processBoundMs, timings.sessionBoundMs,
+    timings.inputAcceptedMs, timings.firstDeltaMs, timings.nativeEndedMs, timings.closedMs];
+  assert.ok(offsets.every((n, i) => Number.isFinite(n) && n >= (offsets[i - 1] ?? 0)));
+  assert.equal(timings.firstTextMs, timings.firstDeltaMs);
   await worker.replay("0");
   await until(() => saved.length === report.events * 2);
   assert.deepEqual(trace.snapshot(), report);
+});
+
+test("ACP cancellation before acceptance records binding and close without inventing end or text", async (t) => {
+  const trace = createKernelTelemetry({ startedAtMs: performance.now() });
+  const hooks = trace.wrap({ commitEvent() {} });
+  const { worker, run } = await setup(t, {
+    onEvent: (e, w, signal) => hooks.commitEvent(e, signal),
+  });
+  await run("wait");
+  await until(() => trace.snapshot().timings.sessionBoundMs != null);
+  await worker.cancel();
+  await worker.completion;
+  const { outcome, timings, firstDeltaMs, cleanupMs } = trace.snapshot();
+  assert.equal(outcome, "cancelled");
+  assert.ok(Number.isFinite(timings.closedMs) && timings.closedMs >= timings.sessionBoundMs);
+  for (const value of [timings.inputAcceptedMs, timings.firstDeltaMs, timings.firstTextMs,
+    timings.nativeEndedMs, firstDeltaMs, cleanupMs]) assert.equal(value, null);
+});
+
+test("host offsets use the first committed milestone and preserve legacy intervals", () => {
+  const trace = createKernelTelemetry({ startedAtMs: 100 });
+  const stream = [
+    [102, "execution.prepared", { backend: "dsh" }],
+    [104, "runtime.process_bound"],
+    [105, "runtime.process_bound"],
+    [106, "runtime.session_bound"],
+    [108, "run.input_accepted"],
+    [109, "run.input_accepted"],
+    [110, "tool.input.delta", { text: "private" }],
+    [111, "reasoning.delta", { text: "private" }],
+    [112, "message.delta", { role: "assistant", text: "private", phase: "commentary" }],
+    [113, "message.delta", { role: "assistant", text: " \n" }],
+    [114, "message.delta", { role: "assistant", text: "private", phase: "final_answer" }],
+    [115, "message.completed", { role: "assistant", text: "private" }],
+    [116, "run.native_ended"],
+    [117, "run.native_ended"],
+    [118, "run.closed", { outcome: "succeeded", cleanup: "confirmed" }],
+  ];
+  stream.forEach(([at, type, data], i) => {
+    const e = event(i + 1, type, data);
+    assert.equal(trace.observe(e, at), true);
+    assert.equal(trace.observe(e, at + 500), false);
+  });
+  const report = trace.snapshot();
+  assert.deepEqual(report.timings, {
+    preparedMs: 2, processBoundMs: 4, sessionBoundMs: 6, inputAcceptedMs: 8,
+    firstDeltaMs: 12, firstTextMs: 14, nativeEndedMs: 16, closedMs: 18,
+  });
+  assert.equal(report.firstDeltaMs, 4);
+  assert.equal(report.durationMs, 16);
+  assert.equal(report.cleanupMs, 2);
+  report.timings.closedMs = 42;
+  assert.equal(trace.snapshot().timings.closedMs, 18);
+  assert.throws(() => trace.observe(event(16, "run.closed")), /after run.closed/);
+});
+
+test("completion-only answers are distinct from tools, session messages and incremental output", () => {
+  const trace = createKernelTelemetry({ startedAtMs: 0 });
+  const assistant = { role: "assistant", text: "private" };
+  trace.observe(event(1, "run.input_accepted"), 0);
+  trace.observe({ ...event(2, "message.delta", assistant), scope: "session", runId: null }, 1);
+  trace.observe(event(3, "message.delta", { ...assistant, role: "tool" }), 2);
+  trace.observe(event(4, "message.delta", { ...assistant, text: { output: "private" } }), 3);
+  trace.observe(event(5, "tool.completed", { callId: "private", status: "failed", ...assistant }), 4);
+  trace.observe(event(6, "message.completed", { ...assistant, phase: "commentary" }), 5);
+  trace.observe(event(7, "message.completed", assistant), 6);
+  const { timings, firstDeltaMs } = trace.snapshot();
+  assert.equal(timings.inputAcceptedMs, 0);
+  assert.equal(timings.firstTextMs, 6);
+  assert.equal(timings.firstDeltaMs, null);
+  assert.equal(firstDeltaMs, null);
+});
+
+test("offline replay never borrows a clock or replaces missing and regressing timestamps", () => {
+  for (const startedAtMs of [-1, NaN, Infinity, "0", null])
+    assert.throws(() => createKernelTelemetry({ startedAtMs }), TypeError);
+  const replay = createKernelTelemetry();
+  const delta = { role: "assistant", text: "reply" };
+  replay.observe(event(1, "run.input_accepted"), 500);
+  replay.observe(event(2, "message.delta", delta), 503);
+  assert.equal(replay.snapshot().firstDeltaMs, 3);
+  assert.ok(Object.values(replay.snapshot().timings).every((v) => v === null));
+  const missing = createKernelTelemetry({ startedAtMs: 20 });
+  missing.observe(event(1, "runtime.process_bound"), 25);
+  missing.observe(event(2, "runtime.session_bound"), 24);
+  missing.observe(event(3, "run.input_accepted"));
+  missing.observe(event(4, "run.input_accepted"), 29);
+  missing.observe(event(5, "message.delta", delta));
+  missing.observe(event(6, "message.delta", delta), 30);
+  missing.observe(event(7, "run.closed", { outcome: "interrupted" }), 31);
+  const { timings, firstDeltaMs } = missing.snapshot();
+  assert.deepEqual(timings, {
+    preparedMs: null, processBoundMs: 5, sessionBoundMs: null, inputAcceptedMs: null,
+    firstDeltaMs: null, firstTextMs: null, nativeEndedMs: null, closedMs: 11,
+  });
+  assert.equal(firstDeltaMs, null);
+});
+
+test("completion-only tools count once by call ID without timing or invalidating usage", async () => {
+  const trace = createKernelTelemetry(config);
+  const reply = { status: "succeeded", output: { ok: false, status: "rejected", error: "private" } };
+  const hooks = trace.wrap({ commitEvent() {}, invokeTool: () => reply });
+  assert.equal(await hooks.invokeTool({}), reply);
+  trace.observe(event(1, "tool.started", { callId: "a" }), 10);
+  trace.observe(event(2, "tool.completed", { callId: "b", ...reply }), 11);
+  trace.observe(event(3, "tool.completed", { callId: "b", ...reply }), 12);
+  assert.equal(trace.snapshot().tools.active, 1);
+  trace.observe(event(4, "tool.completed", { callId: "a", status: "denied" }), 13);
+  trace.observe(event(5, "tool.completed", { callId: "a", status: "denied" }), 14);
+  trace.observe(event(6, "tool.completed", { callId: "c", status: "failed" }), 15);
+  trace.observe(usage(7, { input: "1", output: "1" }), 16);
+  const report = trace.snapshot();
+  assert.equal(report.incomplete, false);
+  assert.equal(report.cost, "0.0000065");
+  assert.equal(report.callbacks.succeeded, 1);
+  assert.deepEqual(report.tools, {
+    started: 1, active: 0, completed: 3, succeeded: 1, denied: 1, failed: 1,
+    cancelled: 0, unknown: 0, timed: 1, totalMs: 3, maxMs: 3,
+  });
+  assert.doesNotMatch(JSON.stringify(report), /private|rejected/);
+  trace.observe(event(8, "tool.completed", { callId: "a", status: "failed" }));
+  assert.equal(trace.snapshot().incomplete, true);
+  trace.observe(event(9, "tool.completed", { status: "succeeded" }));
+  assert.deepEqual(trace.snapshot().tools, report.tools);
+});
+
+test("source replay stays idempotent beyond the bounded tool ID window", () => {
+  const trace = createKernelTelemetry();
+  const result = (seq, callId) => event(seq, "tool.completed", { callId, status: "failed" });
+  for (let i = 1; i <= 1025; i++) trace.observe(result(i, String(i)));
+  assert.equal(trace.observe(result(1, "1")), false);
+  assert.equal(trace.observe(result(1026, "2")), true);
+  const { tools, incomplete } = trace.snapshot();
+  assert.equal(incomplete, false);
+  assert.equal(tools.failed, 1025);
+  assert.equal(tools.completed, 1025);
+  assert.equal(tools.started, 0);
+  assert.equal(tools.timed, 0);
+  assert.equal(tools.totalMs, null);
 });
 
 test("event projection retains no raw diagnostics and isolates mutable snapshots", () => {

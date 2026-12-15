@@ -31,6 +31,8 @@ The application supplies the paths, execution envelope and storage callbacks. Re
 
 Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
 
-Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection. Use one `createKernelTelemetry` instance per execution, passing `...trace.wrap({commitEvent, invokeTool})` to the client. A null estimate means pricing or usage evidence was insufficient.
+Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection.
+
+Create one `trace = createKernelTelemetry({ startedAtMs: performance.now() })` at the start of each execution and pass `...trace.wrap({ commitEvent, invokeTool })` to the client. After completion, `trace.snapshot().timings` reports millisecond offsets from that host start, including process and session binding, input acceptance, first delta, first assistant body text and closure. Missing observations remain `null`. The top-level `firstDeltaMs` measures the interval from input acceptance. See [execution telemetry](https://github.com/shiluyuan/agent-kernel/blob/main/docs/telemetry.md) for replay and cost estimation.
 
 [Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/main/examples/workflow.mjs)
