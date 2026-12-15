@@ -8,6 +8,10 @@
 
 | 开发问题 | 入口 |
 | --- | --- |
+| 如何控制任务并发、恢复未确认操作？ | [工作流与回执](workflows.md) |
+| 如何控制历史大小、分支和记忆？ | [会话上下文](context.md) |
+| 如何追踪耗时和估算费用？ | [执行追踪](telemetry.md) |
+| 如何检查长时间运行和跨进程续接？ | [部署验收](verify-deployment.md) |
 | 在一个新应用里需要写多少代码？ | [接入流程和最小宿主](integration.md) |
 | Rust library、worker、SDK bridge、业务后端怎么分工？ | [架构与生命周期](architecture.md) |
 | 如何实现一个宿主客户端？ | [双向控制协议](host-protocol.md) · [运行时事件](runtime-events.md) |

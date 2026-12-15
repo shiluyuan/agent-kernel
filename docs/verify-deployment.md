@@ -49,3 +49,14 @@ node examples/verify-deployment.mjs --live --backend dsh \
 ```sh
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/verify-deployment.test.mjs
 ```
+
+### 复现本地多会话验证
+
+在源码目录构建 release worker 并安装 SDK bridge 依赖后运行以下命令。设置 `KERNEL_FIXTURE_PAIRS` 可以验证 1 到 100 组会话，每组包括一次新建和一次跨 worker 续接。默认 1 组，多组时并发度为 2。另有错答、并发新建和超时用例。
+
+```sh
+KERNEL_BIN="$PWD/target/release/agent-kernel" KERNEL_FIXTURE_PAIRS=60 \
+  node --test test/verify-deployment.test.mjs
+```
+
+测试会自行创建回环服务和临时配置，检查每组随机码只出现在对应的会话中，且恢复提示不带原码。这里使用真实 worker 和 DSH SDK，模型回答由本机 HTTP 服务生成。远程网关延迟、计费与真实模型表现需另行验收。

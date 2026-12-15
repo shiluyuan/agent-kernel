@@ -29,7 +29,7 @@ async function run(env, args) {
     code = 0,
   } = await promisify(execFile)(process.execPath, [cli, ...args], {
     env,
-    timeout: 100000,
+    timeout: budget + 15000,
   }).catch((error) => error);
   assert.doesNotMatch(
     stdout + stderr,
@@ -77,9 +77,13 @@ test("missing config, ambiguous mode and invalid budgets never start a worker", 
   assert.equal((await run(liveOnly, [...args, "--fixture"])).code, 2);
 });
 
+// Only loopback traffic. Increase this explicitly for a pre-deployment stress run.
+const pairs = Number(process.env.KERNEL_FIXTURE_PAIRS ?? "1");
+assert.ok(Number.isInteger(pairs) && pairs >= 1 && pairs <= 100);
+const budget = Math.max(90000, pairs * 15000);
 test(
   "real worker and DSH recover a code only from history on loopback",
-  { timeout: 155000 },
+  { timeout: budget + 180000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "private-deployment-"));
     t.after(() => rm(dir, { force: true, recursive: true }));
@@ -94,12 +98,17 @@ test(
       let bytes = "";
       for await (const chunk of req) bytes += chunk;
       const { model, input } = JSON.parse(bytes);
-      const token = JSON.stringify(input).match(/CHECK-[a-f0-9-]+/)?.[0];
+      const codes = new Set(JSON.stringify(input).match(/CHECK-[a-f0-9-]+/g) ?? []);
+      const [token] = codes;
+      const lastAssistant = input.findLastIndex((item) => item.role === "assistant");
       requests.push({
         token,
         model,
         repeat: JSON.stringify(input).includes("from my previous turn"),
-        latestHasCode: JSON.stringify(input.at(-1)).includes("CHECK-"),
+        uniqueCodes: codes.size,
+        lastAssistant,
+        // A provider can append environment notes after the user's actual prompt.
+        currentHasCode: JSON.stringify(input.slice(lastAssistant + 1)).includes("CHECK-"),
       });
       if (hang) return;
       sendTextResponse(
@@ -161,9 +170,11 @@ test(
       "--backend",
       "dsh",
       "--rounds",
-      "2",
+      String(2 * pairs),
+      "--concurrency",
+      String(Math.min(2, pairs)),
       "--duration-ms",
-      "90000",
+      String(budget),
       "--report",
       report,
     ];
@@ -173,24 +184,35 @@ test(
     assert.equal((await stat(report)).mode & 0o777, 0o600);
     const result = JSON.parse(ok.stdout);
     assert.equal(result.mode, "fixture");
-    assert.equal(result.passed, 2);
-    assert.equal(result.cleanupConfirmed, 2);
-    assert.equal(result.resumed, 1);
-    assert.equal(requests.length, 2);
-    assert.ok(requests[0].token && requests[0].token === requests[1].token);
-    assert.equal(requests[1].repeat, true);
-    assert.equal(requests[1].latestHasCode, false);
-    assert.ok(requests.every((r) => r.model === env.KERNEL_MODEL));
+    const count = 2 * pairs;
+    assert.equal(result.passed, count);
+    assert.equal(result.cleanupConfirmed, count);
+    assert.equal(result.resumed, pairs);
+    assert.equal(requests.length, count);
+    const tokens = new Set(requests.map((r) => r.token));
+    assert.equal(tokens.size, pairs);
+    for (const token of tokens) {
+      assert.ok(token);
+      const group = requests.filter((r) => r.token === token);
+      assert.deepEqual(group.map((r) => r.repeat), [false, true]);
+      assert.equal(group[0].lastAssistant, -1);
+      assert.ok(group[1].lastAssistant >= 0);
+      assert.deepEqual(group.map((r) => r.currentHasCode), [true, false]);
+      assert.ok(group.every((r) => r.uniqueCodes === 1 && r.model === env.KERNEL_MODEL));
+    }
     assert.equal((await run(env, args)).code, 2);
     assert.equal(await readFile(report, "utf8"), ok.stdout);
     wrong = true;
-    const fail = await run(env, [...args.slice(0, -1), report + ".failed"]);
+    const fail = await run(env, [
+      "--fixture", "--backend", "dsh", "--rounds", "2",
+      "--duration-ms", "90000", "--report", report + ".failed",
+    ]);
     assert.equal(fail.code, 1, fail.stdout + fail.stderr);
     const failure = JSON.parse(fail.stdout);
     assert.equal(failure.failure, "answer");
     assert.equal(failure.attempted, 1);
     assert.equal(failure.passed, 0);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, count + 1);
     wrong = false;
     const parallel = await run(env, [
       "--fixture",
@@ -207,8 +229,8 @@ test(
     ]);
     assert.equal(parallel.code, 0, parallel.stdout + parallel.stderr);
     assert.equal(JSON.parse(parallel.stdout).passed, 2);
-    assert.equal(requests.length, 5);
-    assert.notEqual(requests[3].token, requests[4].token);
+    assert.equal(requests.length, count + 3);
+    assert.notEqual(requests.at(-2).token, requests.at(-1).token);
     hang = true;
     const timeout = await run(env, [
       "--fixture",
@@ -226,6 +248,6 @@ test(
     assert.equal(stopped.failure, "deadline");
     assert.ok(stopped.attempted <= 1);
     assert.equal(stopped.passed, 0);
-    assert.ok(requests.length <= 6);
+    assert.ok(requests.length <= count + 4);
   },
 );
