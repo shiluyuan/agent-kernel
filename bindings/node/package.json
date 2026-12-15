@@ -19,6 +19,7 @@
   },
   "files": [
     "index.mjs",
+    "event-scope.mjs",
     "index.d.ts",
     "workflow.mjs",
     "workflow-plan.mjs",

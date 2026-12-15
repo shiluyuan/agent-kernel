@@ -36,3 +36,7 @@ Use `createSessionContext` and `createContextStore` for scoped, byte-limited his
 Create one `trace = createKernelTelemetry({ startedAtMs: performance.now() })` at the start of each execution and pass `...trace.wrap({ commitEvent, invokeTool })` to the client. After completion, `trace.snapshot().timings` reports millisecond offsets from that host start, including process and session binding, input acceptance, first delta, first assistant body text and closure. Missing observations remain `null`. The top-level `firstDeltaMs` measures the interval from input acceptance. See [execution telemetry](https://github.com/shiluyuan/agent-kernel/blob/main/docs/telemetry.md) for replay and cost estimation.
 
 [Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/main/examples/workflow.mjs)
+
+### Event ownership
+
+Use a fresh client per execution. Retrying a start must preserve the execution ID, epoch, session ID and run ID. Before calling `commitEvent`, the client checks the v1 envelope's lease, session, run or permitted session-wide scope, and positive decimal u64 sequence. Scope violations end the worker without acknowledging that frame. Use a trusted worker and validate application payloads and permissions separately. Redeliveries still go to the store for conflict detection. Return only after the source fact and its public projections are durable.

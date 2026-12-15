@@ -1,3 +1,4 @@
+import { bindSource, validateSource } from "./event-scope.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -27,6 +28,9 @@ export async function createKernelClient({
 }) {
   if (typeof commitEvent !== "function")
     throw Error("A durable commitEvent callback is required");
+  if (!Number.isSafeInteger(requestTimeoutMs) ||
+      requestTimeoutMs < 1 || requestTimeoutMs > 2147483647)
+    throw RangeError("requestTimeoutMs must be a positive timer duration");
   if (
     !Number.isSafeInteger(closeTimeoutMs) ||
     closeTimeoutMs < 1 ||
@@ -85,6 +89,7 @@ export async function createKernelClient({
     closePromise,
     chain = Promise.resolve(),
     lease,
+    binding,
     closing = false,
     starting,
     started = false,
@@ -182,11 +187,11 @@ export async function createKernelClient({
     if (frame.method === "runtime.event") {
       const event = frame.params;
       if (!owns(event)) throw Error("Unexpected worker lease");
+      const seq = validateSource(event, binding);
       if (event.type === "run.closed") tools.abort();
       chain = chain
         .then(async () => {
           if (failure) return;
-          const seq = BigInt(event.runtimeSequence);
           if (seq > consumed + 1n) throw Error("Gap in runtime event stream");
           // Call the store even on replay. It must compare content for an existing source key.
           await commitEvent(event, lifetime.signal);
@@ -264,12 +269,8 @@ export async function createKernelClient({
       request("extensions.apply", { ...scope, expectedRevision, change }),
     async start(spec) {
       if (closing) throw Error("Kernel client is closing");
-      if (
-        lease &&
-        (lease.executionId !== spec.executionId || lease.epoch !== spec.epoch)
-      )
-        throw Error("Worker is already bound");
-      lease = { executionId: spec.executionId, epoch: spec.epoch };
+      binding = bindSource(binding, spec);
+      lease = { executionId: binding.executionId, epoch: binding.epoch };
       starting = request("run.start", spec);
       const ack = await starting;
       started = true;
