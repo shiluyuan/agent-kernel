@@ -388,6 +388,8 @@
       "properties": {
         "nativeChildId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "phase": {"enum": ["started", "updated", "ended"]},
+        "attempt": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
         "agentId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "summary": {"type": "string"},
         "background": {"type": "boolean"},

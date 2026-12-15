@@ -1,118 +1,66 @@
-import { createHash } from "node:crypto";
-
-const outcomes = new Set(["succeeded", "failed", "cancelled", "unconfirmed"]);
-const invalid = () => { throw new TypeError("Invalid workflow plan or snapshot"); };
-function identifier(s) {
-  if (typeof s !== "string" || !s.trim() || s.length > 512) invalid();
-  return s;
-}
-function receipt(value) {
-  if (!outcomes.has(value?.status)) invalid();
-  if (value.resultRef === undefined) return { status: value.status };
-  if (value.status !== "succeeded") invalid();
-  return { status: value.status, resultRef: identifier(value.resultRef) };
-}
-function plan(id, version, steps) {
-  identifier(id);
-  identifier(version);
-  if (!Array.isArray(steps) || steps.length === 0 || steps.length > 512) invalid();
-  const byId = new Map(), order = [];
-  let edges = 0;
-  for (const { id: key, dependsOn = [] } of steps) {
-    identifier(key);
-    if (byId.has(key) || !Array.isArray(dependsOn) ||
-        (edges += dependsOn.length) > 8192 || new Set(dependsOn).size !== dependsOn.length)
-      invalid();
-    const operationId = createHash("sha256")
-      .update(JSON.stringify([id, version, key])).digest("hex");
-    byId.set(key, { id: key, dependsOn: [...dependsOn], operationId, status: "pending" });
-  }
-  const visiting = new Set(), done = new Set();
-  function visit(key) {
-    if (done.has(key)) return;
-    if (visiting.has(key) || !byId.has(key)) invalid();
-    visiting.add(key);
-    const step = byId.get(key);
-    for (const dependency of step.dependsOn) visit(dependency);
-    visiting.delete(key);
-    done.add(key);
-    order.push(step);
-  }
-  for (const key of byId.keys()) visit(key);
-  return { byId, order };
-}
-
-function statusOf(rows, cancelled) {
-  if (rows.some(s => s.status === "running" || s.status === "pending"))
-    return cancelled ? "cancelling" : "running";
-  if (rows.some(s => s.status === "unconfirmed")) return "unconfirmed";
-  if (rows.some(s => s.status === "failed")) return "failed";
-  if (rows.some(s => s.status === "cancelled")) return "cancelled";
-  return "succeeded";
-}
-
-function restore(snapshot, id, version, byId, order) {
-  if (snapshot?.schemaVersion !== 1 || snapshot.id !== id || snapshot.version !== version ||
-      !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 ||
-      typeof snapshot.cancelled !== "boolean" ||
-      !Array.isArray(snapshot.steps) || snapshot.steps.length !== order.length) invalid();
-  for (const [i, step] of order.entries()) {
-    const saved = snapshot.steps[i];
-    if (saved?.id !== step.id || saved.operationId !== step.operationId ||
-        !Array.isArray(saved.dependsOn) || saved.dependsOn.length !== step.dependsOn.length ||
-        step.dependsOn.some((key, j) => saved.dependsOn[j] !== key)) invalid();
-    if (outcomes.has(saved.status)) Object.assign(step, receipt(saved));
-    else {
-      if (!["running", "pending", "blocked"].includes(saved.status) || saved.resultRef !== undefined)
-        invalid();
-      step.status = saved.status;
-    }
-    const parents = step.dependsOn.map(k => byId.get(k).status);
-    if (step.status === "pending") {
-      if (snapshot.cancelled || parents.some(blocking)) invalid();
-    } else if (step.status === "blocked") {
-      if (!parents.some(blocking)) invalid();
-    } else if (!(step.status === "cancelled" && snapshot.cancelled) &&
-               parents.some(status => status !== "succeeded")) invalid();
-  }
-  if (statusOf(order, snapshot.cancelled) !== snapshot.status) invalid();
-}
-const blocking = status => !["succeeded", "running", "pending"].includes(status);
+import { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, decisionFor } from "./workflow-plan.mjs";
 
 /** Host scheduler. Only the single writer in pump() changes and commits the DAG. */
-export function createWorkflow({
-  id, version, steps, run, save, resume, reconcile, concurrency = 4, cancelTimeoutMs = 30_000,
-}) {
+export function createWorkflow(options) {
+  fields(options, ["id", "version", "steps", "run", "save", "resume", "reconcile", "concurrency",
+    "cancelTimeoutMs", "planVersion", "approvalDecision", "maxSteps", "maxCost", "deadlineMs"], "options");
+  const { id, version, run, save, resume, reconcile, concurrency = 4, cancelTimeoutMs = 30_000,
+    approvalDecision, maxSteps = 512, maxCost = Number.MAX_SAFE_INTEGER, deadlineMs } = options;
   if (typeof run !== "function" || typeof save !== "function" ||
       (reconcile !== undefined && typeof reconcile !== "function")) invalid();
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64 ||
       !Number.isSafeInteger(cancelTimeoutMs) || cancelTimeoutMs < 1 || cancelTimeoutMs > 2_147_483_647)
     throw new RangeError("Invalid workflow concurrency or cancelTimeoutMs");
-  const { byId, order } = plan(id, version, steps);
-  if (resume !== undefined) restore(resume, id, version, byId, order);
+  const graph = plan(options);
+  const { byId, order, gates, planHash } = graph;
+  if (resume !== undefined) restore(resume, options, graph);
+  const decision = decisionFor(approvalDecision, resume, graph);
   let cancelled = resume?.cancelled ?? false, stopping = false;
+  let stopReason = resume?.stopReason;
+  // Charge admissions, including unresolved receipts. A cancelled plan can
+  // only reconcile existing work, never use freed capacity for another run.
+  let admitted = 0, reserved = 0;
+  for (const step of order) {
+    if (["running", "succeeded", "failed", "unconfirmed"].includes(step.status) ||
+        (step.status === "cancelled" && !cancelled && step.approval !== "denied")) {
+      admitted++;
+      reserved += step.cost ?? 0;
+    }
+  }
+  if (admitted > maxSteps || reserved > maxCost) invalid();
   function snapshot(revision) {
     if (!Number.isSafeInteger(revision)) throw new RangeError("Workflow revision exhausted");
     return Object.freeze({
       schemaVersion: 1, id, version, revision, cancelled, status: statusOf(order, cancelled),
-      steps: Object.freeze(order.map(step => Object.freeze({
-        ...step, dependsOn: Object.freeze([...step.dependsOn]),
-      }))),
+      ...(planHash && { planVersion: 2, planHash }),
+      ...(stopReason && { stopReason }),
+      steps: Object.freeze(order.map(step => Object.freeze({ ...step }))),
     });
   }
   let committed = snapshot(resume?.revision ?? 0);
   const active = new Map(), results = [];
   const check = new Set(reconcile ? order.filter(s =>
     s.status === "running" || s.status === "unconfirmed") : []);
-  let wake, finished = false;
-  function cancel() {
+  let wake, deadlineTimer, finished = false;
+  function stop(reason) {
     if (stopping || finished) return;
     // A final result is immutable even while its last save is still in flight.
     if (!active.size && !check.size &&
         !order.some(s => s.status === "pending" || s.status === "running")) return;
     stopping = true;
+    stopReason ??= reason;
     for (const ctrl of active.values()) ctrl.abort();
     wake?.();
+  }
+  function cancel() { stop(); }
+  function checkDeadline() {
+    if (!cancelled && deadlineMs !== undefined && Date.now() >= deadlineMs) stop("deadline");
+  }
+  function armDeadline() {
+    if (deadlineMs === undefined || cancelled || finished || stopping) return;
+    const remaining = deadlineMs - Date.now();
+    if (remaining <= 0) stop("deadline");
+    else deadlineTimer = setTimeout(armDeadline, Math.min(remaining, 2_147_483_647));
   }
   async function launch(step, callback) {
     const ctrl = new AbortController();
@@ -128,9 +76,10 @@ export function createWorkflow({
     try {
       const job = callback({
         id: step.id, operationId: step.operationId, signal,
+        ...(planHash && { sourceId: step.sourceId, iteration: step.iteration }),
         dependencies: step.dependsOn.map(key => {
-          const { id, operationId, resultRef } = byId.get(key);
-          return { id, operationId, resultRef };
+          const { id, operationId, resultRef, status } = byId.get(key);
+          return { id, operationId, resultRef, ...(planHash && { status }) };
         }),
       });
       outcome = receipt(await Promise.race([job, timeout]));
@@ -145,6 +94,7 @@ export function createWorkflow({
     wake?.();
   }
   async function pump() {
+    armDeadline();
     let dirty = false;
     for (const step of order) {
       if (step.status === "running") {
@@ -154,6 +104,7 @@ export function createWorkflow({
     }
     try {
       while (true) {
+        checkDeadline();
         if (stopping && !cancelled) cancelled = dirty = true;
         while (results.length) {
           const { step, outcome } = results.shift();
@@ -164,34 +115,67 @@ export function createWorkflow({
           }
         }
         const batch = [];
+        let exhausted;
         for (const step of order) {
           if (step.status !== "pending" && step.status !== "blocked") continue;
-          const parents = step.dependsOn.map(k => byId.get(k).status);
-          const next = cancelled ? "cancelled" : parents.some(blocking) ? "blocked" : "pending";
+          const eligibility = route(step, byId);
+          const next = cancelled ? "cancelled" : eligibility === "ready" ? "pending" : eligibility;
           if (step.status !== next) {
             step.status = next;
+            delete step.approval;
             dirty = true;
           }
-          if (step.status === "pending" && active.size + batch.length < concurrency &&
-              parents.every(status => status === "succeeded")) {
-            step.status = "running";
+          if (cancelled || eligibility !== "ready") continue;
+          if (gates.has(step.id) && !step.approval) {
+            step.approval = "pending";
             dirty = true;
-            batch.push(step);
           }
+          if (active.size + batch.length >= concurrency || exhausted) continue;
+          if (step === decision?.step && decision.decision === "deny") {
+            step.approval = "denied";
+            step.decisionRevision = committed.revision;
+            step.status = "cancelled";
+            dirty = true;
+            continue;
+          }
+          if (admitted >= maxSteps) exhausted = "step-limit";
+          else if (reserved + (step.cost ?? 0) > maxCost) exhausted = "cost-limit";
+          if (exhausted) continue;
+          if (step.approval === "pending") {
+            if (step !== decision?.step) continue;
+            step.approval = "approved";
+            step.decisionRevision = committed.revision;
+          }
+          step.status = "running";
+          admitted++;
+          reserved += step.cost ?? 0;
+          dirty = true;
+          batch.push(step);
+        }
+        // Never skip an expensive eligible step to dispatch a later cheaper
+        // one. Let already admitted work settle before closing the plan.
+        if (exhausted && !active.size && !batch.length) {
+          stop(exhausted);
+          continue;
         }
         // Persist admission before starting any effect. A failed CAS stops all new work.
         if (dirty) {
           const next = snapshot(committed.revision + 1);
-          if (await save(next, committed.revision) === false)
+          const saved = await save(next, committed.revision);
+          if (saved === false || (planHash && saved !== true && saved !== undefined))
             throw new Error("Workflow snapshot conflict");
           committed = next;
           dirty = false;
         }
+        checkDeadline();
         for (const step of batch) {
           if (stopping) {
             step.status = "cancelled";
             dirty = true;
-          } else void launch(step, run);
+          } else {
+            void launch(step, run);
+            checkDeadline();
+          }
         }
         for (const step of check) {
           if (active.size >= concurrency || stopping) break;
@@ -205,6 +189,7 @@ export function createWorkflow({
       }
     } finally {
       finished = true;
+      clearTimeout(deadlineTimer);
       for (const ctrl of active.values()) ctrl.abort();
     }
   }

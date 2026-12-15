@@ -21,6 +21,7 @@
     "index.mjs",
     "index.d.ts",
     "workflow.mjs",
+    "workflow-plan.mjs",
     "workflow.d.ts",
     "context.mjs",
     "context.d.ts",

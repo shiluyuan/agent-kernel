@@ -140,6 +140,24 @@ mod tests {
     }
 
     #[test]
+    fn child_attempts_and_revisions_require_safe_positive_numbers() {
+        let mut event = json!({
+            "eventVersion":1,"executionId":"e","epoch":"one","sessionId":"s","runId":"r",
+            "scope":"run","runtimeSequence":"1","type":"delegation.observed",
+            "data":{"nativeChildId":"c","phase":"updated","status":"running"}
+        });
+        assert!(runtime(&event));
+        for key in ["attempt", "revision"] {
+            for invalid in [json!(0), json!(-1), json!(1.5), json!(9007199254740992_u64)] {
+                event["data"][key] = invalid;
+                assert!(!runtime(&event));
+            }
+            event["data"][key] = json!(2);
+            assert!(runtime(&event));
+        }
+    }
+
+    #[test]
     fn example_trace_obeys_runtime_and_control_validators() {
         let spec = json!({"versions":[1],"requiredFeatures":["durable-ack"]});
         assert!(params("kernel.initialize", &spec));
