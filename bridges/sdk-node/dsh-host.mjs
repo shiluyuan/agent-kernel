@@ -1,11 +1,14 @@
-import { connectMcp } from "./dsh-mcp.mjs";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 
 // Join process-local live attempts with durable session events by their committed sequence.
 export async function openHost(config, out) {
   const token = randomBytes(32).toString("hex");
-  const mcp = config.tools.length ? await connectMcp(config) : undefined;
+  let mcp;
+  if (config.tools.length) {
+    const { connectMcp } = await import("./dsh-mcp.mjs");
+    mcp = await connectMcp(config);
+  }
   const tools = [...(config.callbackTools ?? []), ...config.tools];
   const stream = config.capabilities.includes("stream");
   const messages = new Map(),
