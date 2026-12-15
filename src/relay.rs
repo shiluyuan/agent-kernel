@@ -130,6 +130,62 @@ pub async fn proxy() -> Result<()> {
     tokio::select! {r=&mut upstream=>{r?;downstream.await?},r=&mut downstream=>r?}
     Ok(())
 }
+fn negotiate_version(offered: &str) -> &'static str {
+    match offered {
+        "2024-11-05" => "2024-11-05",
+        "2025-03-26" => "2025-03-26",
+        "2025-06-18" => "2025-06-18",
+        // For an unsupported offer MCP requires a supported counteroffer.
+        _ => "2025-11-25",
+    }
+}
+
+fn tool_result(result: Result<Value>, version: &str) -> Value {
+    let response = match result {
+        Ok(v) if v["status"] == "succeeded" => {
+            let output = &v["output"];
+            let text = output
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| output.to_string());
+            let mut answer = json!({"content":[{"type":"text","text":text}],"isError":false});
+            if output.is_object() && matches!(version, "2025-06-18" | "2025-11-25") {
+                answer["structuredContent"] = output.clone();
+            }
+            return answer;
+        }
+        // Host error details can include internal URLs and credentials.
+        Ok(v) => match v["status"].as_str() {
+            Some("denied") => "Denied",
+            Some("cancelled") => "Tool request cancelled",
+            Some("failed") => "Tool execution failed",
+            _ => "Tool outcome unknown. Check status before retrying.",
+        },
+        Err(_) => "Tool request rejected",
+    };
+    json!({"content":[{"type":"text","text":response}],"isError":true})
+}
+
+fn encode_reply(mut reply: Value) -> Result<Vec<u8>> {
+    let mut bytes = serde_json::to_vec(&reply)?;
+    if bytes.len() > wire::FRAME_LIMIT
+        && let Some(result) = reply.get_mut("result").and_then(Value::as_object_mut)
+        && result.remove("structuredContent").is_some()
+    {
+        // Preserve the established text contract if duplicating the object is too large.
+        bytes = serde_json::to_vec(&reply)?;
+    }
+    if bytes.len() > wire::FRAME_LIMIT {
+        bytes = serde_json::to_vec(&json!({
+            "jsonrpc":"2.0", "id":reply["id"],
+            "error":{"code":-32603,"message":"MCP result exceeds frame limit"}
+        }))?;
+        ensure!(bytes.len() <= wire::FRAME_LIMIT, "MCP request ID too large");
+    }
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
 async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
     let (mut input, mut output) = streams(sock)?;
     let auth = tokio::time::timeout(
@@ -143,7 +199,8 @@ async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
     );
     let conn = Uuid::new_v4();
     let mut seen = HashSet::new();
-    let mut initialized = false;
+    let mut protocol = None;
+    let relay = s.launch().relay.as_ref().context("missing MCP relay")?;
     while let Some(req) = wire::read_frame(&mut input).await? {
         let Some(id) = req.get("id") else { continue };
         ensure!(
@@ -151,38 +208,28 @@ async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
             "invalid MCP request"
         );
         let method = req["method"].as_str().unwrap_or("");
-        let result = match method {
-            "initialize" if !initialized => {
-                initialized = true;
-                let offered = req["params"]["protocolVersion"].as_str().unwrap_or("");
-                let version = match offered {
-                    "2024-11-05" | "2025-03-26" | "2025-06-18" => offered,
-                    _ => "2025-11-25",
-                };
-                Ok(
-                    json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")}}),
-                )
-            }
-            "ping" => Ok(json!({})),
-            "tools/list" if initialized => {
-                let tools=s.launch().relay.as_ref().unwrap().tools.iter().map(|name|{
+        let result = match (method, protocol) {
+            ("initialize", None) => match req["params"]["protocolVersion"].as_str() {
+                Some(offered) if !offered.trim().is_empty() => {
+                    let version = negotiate_version(offered);
+                    protocol = Some(version);
+                    Ok(
+                        json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")}}),
+                    )
+                }
+                _ => Err((-32602, "Missing MCP protocol version")),
+            },
+            ("ping", _) => Ok(json!({})),
+            ("tools/list", Some(_)) => {
+                let tools=relay.tools.iter().map(|name|{
                     let t=&s.launch().policy.tools[name];json!({"name":name,"description":t.description,"inputSchema":t.input_schema})
                 }).collect::<Vec<_>>();
                 Ok(json!({"tools":tools}))
             }
-            "tools/call" if initialized => {
+            ("tools/call", Some(version)) => {
                 let p = &req["params"];
                 let name = p["name"].as_str().unwrap_or("");
-                if !s
-                    .launch()
-                    .relay
-                    .as_ref()
-                    .unwrap()
-                    .tools
-                    .iter()
-                    .any(|n| n == name)
-                    || !seen.insert(id.to_string())
-                {
+                if !relay.tools.iter().any(|n| n == name) || !seen.insert(id.to_string()) {
                     Err((-32602, "Unknown tool or duplicate request ID"))
                 } else {
                     ensure!(seen.len() <= 8192, "tool call limit");
@@ -194,16 +241,7 @@ async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
                             p.get("arguments").cloned().unwrap_or(json!({})),
                         )
                         .await;
-                    let (ok, content) = match result {
-                        Ok(v) if v["status"] == "succeeded" => (true, v["output"].clone()),
-                        Ok(v) => (false, v["error"].clone()),
-                        Err(_) => (false, json!("Tool request rejected")),
-                    };
-                    let text = content
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| content.to_string());
-                    Ok(json!({"content":[{"type":"text","text":text}],"isError":!ok}))
+                    Ok(tool_result(result, version))
                 }
             }
             _ => Err((-32601, "Unsupported MCP method")),
@@ -214,10 +252,77 @@ async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
                 json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":msg}})
             }
         };
-        let mut bytes = serde_json::to_vec(&reply)?;
-        ensure!(bytes.len() <= wire::FRAME_LIMIT, "MCP frame too large");
-        bytes.push(b'\n');
+        let bytes = encode_reply(reply)?;
         output.write_all(&bytes).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn success(output: Value, version: &str) -> Value {
+        tool_result(
+            Ok(json!({"status":"succeeded","output":output})),
+            negotiate_version(version),
+        )
+    }
+
+    #[test]
+    fn object_output_follows_the_negotiated_protocol() {
+        let data = json!({"summary":"进度", "rows":[{"count":3}]});
+        for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
+            assert_eq!(negotiate_version(version), version);
+            let result = success(data.clone(), version);
+            assert_eq!(result["isError"], false);
+            assert_eq!(result["content"][0]["text"], data.to_string());
+            if version >= "2025-06-18" {
+                assert_eq!(result["structuredContent"], data);
+            } else {
+                assert!(result.get("structuredContent").is_none());
+            }
+        }
+        assert_eq!(negotiate_version("future"), "2025-11-25");
+        for scalar in [json!("text"), json!([42]), json!(null), json!(false)] {
+            let result = success(scalar, "2025-11-25");
+            assert!(result.get("structuredContent").is_none());
+        }
+    }
+
+    #[test]
+    fn relay_omits_host_error_details_and_partial_output() {
+        for status in ["denied", "failed", "cancelled", "unknown"] {
+            let result = tool_result(
+                Ok(json!({
+                    "status":status,"error":"private-error","output":{"id":"private-id"}
+                })),
+                "2025-11-25",
+            );
+            assert_eq!(result["isError"], true);
+            assert!(!result.to_string().contains("private"));
+            assert!(result.get("structuredContent").is_none());
+        }
+    }
+
+    #[test]
+    fn oversized_results_preserve_text_when_possible_and_never_cut_frames() {
+        let frame = |value| {
+            let result = success(value, "2025-11-25");
+            let reply = encode_reply(json!({"jsonrpc":"2.0","id":9,"result":result})).unwrap();
+            assert_eq!(reply.last(), Some(&b'\n'));
+            assert!(reply.len() <= wire::FRAME_LIMIT + 1);
+            let v: Value = serde_json::from_slice(&reply).unwrap();
+            assert_eq!(v["id"], 9);
+            v
+        };
+        let output = json!({"field": "x".repeat(wire::FRAME_LIMIT/2)});
+        let v = frame(output.clone());
+        assert_eq!(v["result"]["content"][0]["text"], output.to_string());
+        assert!(v["result"].get("structuredContent").is_none());
+        let v = frame(json!({"private":"x".repeat(wire::FRAME_LIMIT)}));
+        assert_eq!(v["error"]["code"], -32603);
+        assert!(v.get("result").is_none());
+        assert!(!v.to_string().contains("private"));
+    }
 }

@@ -55,6 +55,10 @@ pub struct Policy {
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
+    pub tool_timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub steer_timeout_ms: Option<u64>,
+    #[serde(default)]
     pub codex_sandbox: CodexSandbox,
     #[serde(default)]
     pub session_modes: Vec<String>,
@@ -158,6 +162,12 @@ impl Config {
                 && policy.workspaces.contains(&spec.workspace_ref),
             "policy denies backend/workspace"
         );
+        for ms in [policy.tool_timeout_ms, policy.steer_timeout_ms]
+            .into_iter()
+            .flatten()
+        {
+            ensure!((1..=86400000).contains(&ms), "invalid request timeout");
+        }
         let dir = self
             .workspaces
             .get(&spec.workspace_ref)

@@ -103,6 +103,47 @@ fn list_pairs(entries: BTreeMap<String, String>) -> Value {
     )
 }
 
+// Managed extensions are serialized to disk and returned by extensions.get.
+// Credentials belong in the host's fixed, independently authorized server policy.
+fn validate_registered_headers(headers: Option<&Value>) -> Result<()> {
+    let mut names = BTreeSet::new();
+    for (name, value) in pairs(headers)? {
+        let name = name.to_ascii_lowercase();
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+                && value.bytes().all(|b| b == b'\t' || !b.is_ascii_control()),
+            "invalid MCP header"
+        );
+        let normalized: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        let scheme = value.split_ascii_whitespace().next().unwrap_or_default();
+        ensure!(
+            ![
+                "authorization",
+                "cookie",
+                "apikey",
+                "subscriptionkey",
+                "token",
+                "secret",
+                "password",
+                "credential",
+                "signature",
+                "auth"
+            ]
+            .iter()
+            .any(|suffix| normalized.ends_with(suffix))
+                && !["Bearer", "Basic", "Digest", "Negotiate"]
+                    .iter()
+                    .any(|s| scheme.eq_ignore_ascii_case(s)),
+            "MCP credentials require a fixed server policy"
+        );
+        ensure!(names.insert(name), "duplicate MCP header");
+    }
+    Ok(())
+}
+
 /// Validate a user-registered descriptor before it is persisted. Secrets stay in the trusted store.
 pub fn validate_descriptor(s: &Value) -> Result<()> {
     let obj = s.as_object().context("invalid MCP descriptor")?;
@@ -142,7 +183,7 @@ pub fn validate_descriptor(s: &Value) -> Result<()> {
                     && url.fragment().is_none(),
                 "invalid MCP URL"
             );
-            pairs(s.get("headers"))?;
+            validate_registered_headers(s.get("headers"))?;
         }
         _ => bail!("invalid MCP transport"),
     }
@@ -153,6 +194,27 @@ pub fn validate_descriptor(s: &Value) -> Result<()> {
 mod tests {
     use super::*;
     use crate::config::{Config, Input};
+    #[test]
+    fn registered_headers_are_case_insensitive_and_reject_credentials() {
+        for headers in [
+            json!({"AuThOrIzAtIoN":"marker"}),
+            json!({"X-API_Key":"marker"}),
+            json!({"Cookie":"marker"}),
+            json!({"X-Session-Token":"marker"}),
+            json!({"X-Custom":" bearer marker"}),
+            json!({"X-Service":"ok\r\nAuthorization: marker"}),
+            json!({"X-Service":"one","x-service":"two"}),
+            json!({"invalid name":"marker"}),
+        ] {
+            let err = validate_registered_headers(Some(&headers)).unwrap_err();
+            assert!(!err.to_string().contains("marker"));
+        }
+        validate_registered_headers(Some(
+            &json!({"X-Service":"receipt","Accept-Language":"zh-CN"}),
+        ))
+        .unwrap();
+    }
+
     fn run(backend: &str, exposed: Value) -> Result<BTreeMap<String, Value>> {
         let executable = std::env::current_exe()?;
         let cfg: Config = serde_json::from_value(json!({

@@ -22,6 +22,7 @@ export async function createKernelClient({
   invokeTool,
   env = process.env,
   requestTimeoutMs = 20000,
+  toolTimeoutMs,
   closeTimeoutMs = 20000,
 }) {
   if (typeof commitEvent !== "function")
@@ -32,7 +33,13 @@ export async function createKernelClient({
     closeTimeoutMs > 2147483647
   )
     throw RangeError("closeTimeoutMs must be a positive timer duration");
+  if (
+    toolTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(toolTimeoutMs) || toolTimeoutMs < 1 || toolTimeoutMs > 86400000)
+  )
+    throw RangeError("toolTimeoutMs must be between 1 and 86400000");
   const lifetime = new AbortController();
+  const tools = new AbortController();
   const child = spawn(binary, ["serve", "--stdio", "--config", config], {
     stdio: ["pipe", "pipe", "ignore"],
     env,
@@ -90,9 +97,10 @@ export async function createKernelClient({
   });
   completion.catch(() => {});
   const exited = once(child, "close").catch(() => {});
-  const write = (frame) =>
+  const write = (frame) => writeLine(JSON.stringify(frame));
+  const writeLine = (line) =>
     new Promise((resolve, reject) =>
-      child.stdin.write(JSON.stringify(frame) + "\n", (e) =>
+      child.stdin.write(line + "\n", (e) =>
         e ? reject(e) : resolve(),
       ),
     );
@@ -104,6 +112,7 @@ export async function createKernelClient({
       r.reject(failure);
     }
     pending.clear();
+    tools.abort(failure);
     lifetime.abort(failure);
     settleWaiters();
     fail(failure);
@@ -128,11 +137,52 @@ export async function createKernelClient({
       lease && lease.executionId === v.executionId && lease.epoch === v.epoch
     );
   }
+  // A tool may already have committed externally. Never retry a timeout.
+  async function handleTool({ id, params }) {
+    if (tools.signal.aborted) return;
+    if (!owns(params) || !invokeTool)
+      return write({ jsonrpc: "2.0", id, result: { status: "denied", error: "Tool unavailable" } });
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([ctrl.signal, tools.signal]);
+    let timer, result, onAbort;
+    try {
+      if (toolTimeoutMs !== undefined)
+        timer = setTimeout(() => ctrl.abort(), toolTimeoutMs);
+      // A host can ignore its signal. Retire this waiter anyway and ignore
+      // any subsequent fulfillment or rejection of its underlying promise.
+      const aborted = new Promise((resolve) => {
+        onAbort = () => resolve(undefined);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      result = await Promise.race([invokeTool(params, signal), aborted]);
+    } catch {
+      result = { status: "unknown", error: "Host tool failed" };
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+    if (tools.signal.aborted) return;
+    if (ctrl.signal.aborted)
+      result = { status: "unknown", error: "Host tool deadline exceeded" };
+    // Encode once. Cycles, unsupported values and oversized tool output must
+    // not tear down the worker or cause a second invocation.
+    try {
+      const line = JSON.stringify({ jsonrpc: "2.0", id, result });
+      if (Buffer.byteLength(line) <= 2 * 1024 * 1024) return writeLine(line);
+    } catch {
+      // The public error must not contain data from the private callback.
+    }
+    return write({
+      jsonrpc: "2.0", id,
+      result: { status: "unknown", error: "Tool result could not be encoded" },
+    });
+  }
   function receive(frame) {
     if (frame.jsonrpc !== "2.0") throw Error("Invalid worker frame");
     if (frame.method === "runtime.event") {
       const event = frame.params;
       if (!owns(event)) throw Error("Unexpected worker lease");
+      if (event.type === "run.closed") tools.abort();
       chain = chain
         .then(async () => {
           if (failure) return;
@@ -162,24 +212,7 @@ export async function createKernelClient({
       return;
     }
     if (frame.method === "host.tool.invoke") {
-      const p = frame.params;
-      Promise.resolve()
-        .then(() => {
-          if (!owns(p) || !invokeTool)
-            return { status: "denied", error: "Tool unavailable" };
-          if (failure) throw failure;
-          return invokeTool(p);
-        })
-        .then(
-          (result) => write({ jsonrpc: "2.0", id: frame.id, result }),
-          () =>
-            write({
-              jsonrpc: "2.0",
-              id: frame.id,
-              result: { status: "unknown", error: "Host tool failed" },
-            }),
-        )
-        .catch(fatal);
+      void handleTool(frame).catch(fatal);
       return;
     }
     const r = pending.get(frame.id);
@@ -252,7 +285,10 @@ export async function createKernelClient({
         clientRequestId,
       }),
     cancel: (scope = "turn", clientRequestId = randomUUID()) =>
-      request("run.cancel", { ...lease, scope, clientRequestId }),
+      request("run.cancel", { ...lease, scope, clientRequestId }).then((reply) => {
+        tools.abort();
+        return reply;
+      }),
     answer: (requestId, answers, clientRequestId = randomUUID()) =>
       request("interaction.answer", {
         ...lease,
@@ -270,6 +306,7 @@ export async function createKernelClient({
     close() {
       if (closePromise) return closePromise;
       closing = true;
+      tools.abort();
       let timer;
       const deadline = new Promise((_, reject) => {
         timer = setTimeout(() => {

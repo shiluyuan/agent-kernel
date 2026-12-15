@@ -1,3 +1,7 @@
+mod replay;
+#[cfg(test)]
+mod tests;
+
 use crate::{
     config::{Config, Input},
     process,
@@ -51,6 +55,7 @@ where
         started: None,
         initialized: false,
         job: None,
+        replay: None,
     };
     let mut write_ended = false;
     let result = loop {
@@ -78,6 +83,9 @@ where
     if let Some(s) = &host.session {
         s.cancel();
     }
+    if let Some(job) = host.replay.take() {
+        job.abort();
+    }
     if let Some(job) = host.job.take() {
         job.await?;
     }
@@ -95,10 +103,11 @@ struct Host {
     started: Option<Value>,
     initialized: bool,
     job: Option<JoinHandle<()>>,
+    replay: Option<JoinHandle<()>>,
 }
 async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
     let id = &f["id"];
-    if f["jsonrpc"] != "2.0" || !f.is_object() || id.as_str().is_none() {
+    let Some(request_id) = id.as_str().filter(|_| f["jsonrpc"] == "2.0") else {
         h.writer
             .send(wire::error(
                 &Value::Null,
@@ -108,7 +117,7 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
             ))
             .await?;
         return Ok(false);
-    }
+    };
     if f.get("method").is_none() {
         if let Some(s) = &h.session {
             let value = if f.get("error").is_some() {
@@ -116,9 +125,7 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
             } else {
                 f["result"].clone()
             };
-            if !id.as_str().unwrap().starts_with("k:")
-                || s.tool_response(id.as_str().unwrap(), value).await.is_err()
-            {
+            if !request_id.starts_with("k:") || s.tool_response(request_id, value).await.is_err() {
                 h.writer
                     .send(wire::error(
                         id,
@@ -149,22 +156,30 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
     ];
     let result = if !known.contains(&method) {
         wire::error(id, -32601, "method_not_found", "unknown host method")
-    } else if !id.as_str().unwrap().starts_with("h:")
+    } else if !request_id.starts_with("h:")
         || !wire::params(method, &f["params"])
+        || (method == "extensions.apply" && !f["params"]["expectedRevision"].is_u64())
         || f.as_object().is_none_or(|o| o.len() != 4)
     {
         wire::error(id, -32602, "invalid_params", "invalid command parameters")
     } else {
-        match h.command(method, &f["params"]).await {
+        let response = if method == "events.replay" {
+            match h.start_replay(id, &f["params"]).await {
+                Ok(()) => return Ok(false),
+                Err(e) => Err(e),
+            }
+        } else {
+            h.command(method, &f["params"]).await
+        };
+        match response {
             Ok(v) => wire::ok(id, v),
             Err(e) => {
                 let message = e.to_string();
                 let kind = match message.as_str() {
-                    "revision_conflict" | "registry_busy" | "extension_disabled"
-                    | "version_mismatch" | "identity_conflict" | "stale_execution"
-                    | "stale_turn" | "turn_closed" | "request_expired" | "replay_unavailable" => {
-                        message.as_str()
-                    }
+                    "revision_conflict" | "registry_busy" | "backpressure"
+                    | "extension_disabled" | "version_mismatch" | "identity_conflict"
+                    | "stale_execution" | "stale_turn" | "turn_closed" | "request_expired"
+                    | "replay_unavailable" => message.as_str(),
                     _ if message.contains("unsupported") => "unsupported_capability",
                     _ => "invalid_operation",
                 };
@@ -178,18 +193,25 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
 }
 impl Host {
     async fn command(&mut self, m: &str, p: &Value) -> Result<Value> {
+        let field = |key: &str| p[key].as_str().context("missing string parameter");
         if m == "kernel.initialize" {
             ensure!(
-                p["versions"].as_array().unwrap().contains(&json!(1)),
+                p["versions"]
+                    .as_array()
+                    .is_some_and(|versions| versions.contains(&json!(1))),
                 "version_mismatch"
             );
             ensure!(
-                p["requiredFeatures"].as_array().unwrap().iter().all(|x| {
-                    matches!(
-                        x.as_str(),
-                        Some("durable-ack" | "extension-registry" | "prompt-templates")
-                    )
-                }),
+                p["requiredFeatures"]
+                    .as_array()
+                    .context("invalid feature list")?
+                    .iter()
+                    .all(|x| {
+                        matches!(
+                            x.as_str(),
+                            Some("durable-ack" | "extension-registry" | "prompt-templates")
+                        )
+                    }),
                 "unsupported required feature"
             );
             self.initialized = true;
@@ -215,46 +237,48 @@ impl Host {
         }
         ensure!(self.initialized, "handshake required");
         if m == "kernel.catalog" {
-            return self.config.catalog(
-                p["policyRef"].as_str().unwrap(),
-                p["workspaceRef"].as_str().unwrap(),
-            );
+            return self
+                .config
+                .catalog(field("policyRef")?, field("workspaceRef")?);
         }
         if m == "extensions.list" {
             return self.config.extension_list(p);
         }
         if m == "extensions.get" {
-            let (pr, w) = (
-                p["policyRef"].as_str().unwrap(),
-                p["workspaceRef"].as_str().unwrap(),
-            );
+            let (pr, w) = (field("policyRef")?, field("workspaceRef")?);
             let policy = self.config.extension_policy(pr, w)?;
-            let scope =
-                crate::extension_store::read(policy.extension_registry.as_ref().unwrap(), pr, w)?;
+            let scope = crate::extension_store::read(
+                policy
+                    .extension_registry
+                    .as_ref()
+                    .context("missing extension registry")?,
+                pr,
+                w,
+            )?;
             let e = scope
                 .entries
-                .get(p["id"].as_str().unwrap())
+                .get(field("id")?)
                 .context("unknown extension")?;
             return Ok(
                 json!({"revision":scope.revision,"enabled":e.enabled,"definition":e.definition}),
             );
         }
         if m == "extensions.apply" {
-            let (pr, w) = (
-                p["policyRef"].as_str().unwrap(),
-                p["workspaceRef"].as_str().unwrap(),
-            );
+            let (pr, w) = (field("policyRef")?, field("workspaceRef")?);
             let policy = self.config.extension_policy(pr, w)?;
             let rev = crate::extension_store::apply(
                 policy,
                 pr,
                 w,
-                p["expectedRevision"].as_u64().unwrap(),
+                p["expectedRevision"]
+                    .as_u64()
+                    .context("invalid extension revision")?,
                 serde_json::from_value(p["change"].clone())?,
             )?;
             return Ok(json!({"revision":rev}));
         }
         if m == "kernel.shutdown" {
+            self.drain_replay().await;
             return Ok(json!({"accepted":true}));
         }
         if m == "run.start" {
@@ -272,12 +296,9 @@ impl Host {
         let s = self.session.as_ref().context("no active execution")?;
         ensure!(s.matches(p), "stale_execution");
         match m {
-            "events.ack" => Ok(
-                json!({"through":s.ack(p["through"].as_str().unwrap().parse()?).await?.to_string()}),
-            ),
-            "events.replay" => Ok(
-                json!({"through":s.replay(p["after"].as_str().unwrap().parse()?).await?.to_string()}),
-            ),
+            "events.ack" => {
+                Ok(json!({"through":s.ack(field("through")?.parse()?).await?.to_string()}))
+            }
             "approval.resolve" | "interaction.answer" => {
                 s.resolve(m, p).await?;
                 Ok(json!({"accepted":true}))
@@ -285,9 +306,9 @@ impl Host {
             "run.steer" => {
                 ensure!(s.enabled("steer"), "unsupported steer capability");
                 s.steering().lock().await.submit(
-                    p["expectedTurnId"].as_str().unwrap(),
-                    p["clientRequestId"].as_str().unwrap(),
-                    p["input"].as_str().unwrap(),
+                    field("expectedTurnId")?,
+                    field("clientRequestId")?,
+                    field("input")?,
                     s.cancelling(),
                 )
             }

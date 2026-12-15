@@ -2,23 +2,47 @@ use super::Session;
 use crate::wire;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{collections::VecDeque, sync::atomic::Ordering};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, atomic::Ordering},
+};
 use tokio::time::{Duration, Instant, sleep_until, timeout};
 
 const ACK_TIMEOUT_REASON: &str = "host acknowledgement window timed out";
 const ACK_WINDOW_WAIT: Duration = Duration::from_secs(15);
 const MAX_EVENTS: usize = 2048;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+// Maintain the existing ordinary window. A host resolve must never wait for an ACK
+// on its own input loop. Keep further room for expiry, steering and final cleanup.
+const REPLY_EVENTS: usize = MAX_EVENTS + 64;
+const REPLY_BYTES: usize = MAX_BYTES + wire::FRAME_LIMIT;
+const DRAIN_EVENTS: usize = REPLY_EVENTS + 64 + 256 + 1;
+// Six IDs of up to 512 characters (at most six JSON bytes per character).
+const METADATA_BYTES: usize = 20 * 1024;
+const DRAIN_BYTES: usize = REPLY_BYTES + (DRAIN_EVENTS - REPLY_EVENTS) * METADATA_BYTES;
+
+fn limits(typ: &str) -> (usize, usize) {
+    match typ {
+        "approval.resolved" | "interaction.answered" => (REPLY_EVENTS, REPLY_BYTES),
+        "approval.expired" | "interaction.expired" | "input.receipt" | "run.native_ended" => {
+            (DRAIN_EVENTS, DRAIN_BYTES)
+        }
+        "run.closed" => (DRAIN_EVENTS + 1, DRAIN_BYTES + METADATA_BYTES),
+        _ => (MAX_EVENTS, MAX_BYTES),
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Journal {
     last: u64,
     ack: u64,
     bytes: usize,
-    frames: VecDeque<(u64, Value, usize)>,
+    frames: VecDeque<(u64, Arc<Value>, usize)>,
 }
 impl Journal {
-    fn make_room(&mut self, size: usize) -> bool {
-        while self.frames.len() >= MAX_EVENTS || self.bytes + size > MAX_BYTES {
+    fn make_room(&mut self, size: usize, (count, bytes): (usize, usize)) -> bool {
+        while self.frames.len() >= count || self.bytes + size > bytes {
             if self.frames.front().is_none_or(|frame| frame.0 > self.ack) {
                 return false;
             }
@@ -51,21 +75,13 @@ impl Session {
             .expect("timeout reason is present")
     }
     pub async fn emit(&self, typ: &str, data: Value) -> Result<u64> {
-        // Host control handlers share their input loop with events.ack. A reply
-        // to one of the bounded pending requests must not wait on its own loop.
-        let control = matches!(
-            typ,
-            "input.receipt"
-                | "run.native_ended"
-                | "run.closed"
-                | "approval.expired"
-                | "interaction.expired"
-                | "approval.resolved"
-                | "interaction.answered"
-        );
+        let budget = limits(typ);
         let deadline = Instant::now() + ACK_WINDOW_WAIT;
         let mut ack = self.0.ack.subscribe();
         loop {
+            // Reserve before locking. Channel admission, sequence assignment and
+            // replay visibility then commit in one synchronous critical section.
+            let permit = self.reserve_output().await?;
             let mut j = self.0.journal.lock().await;
             ensure!(!self.closed(), "event after closure");
             let s = &self.launch().spec;
@@ -75,8 +91,10 @@ impl Session {
             let frame = json!({"jsonrpc":"2.0","method":"runtime.event","params":event});
             let size = serde_json::to_vec(&frame)?.len();
             ensure!(size <= wire::FRAME_LIMIT, "oversized event");
-            if !j.make_room(size) && !control {
+            if !j.make_room(size, budget) {
                 drop(j);
+                drop(permit);
+                ensure!(budget.0 == MAX_EVENTS, "backpressure");
                 tokio::select! {
                     biased;
                     _ = self.cancelled() => bail!("cancelled"),
@@ -88,8 +106,8 @@ impl Session {
                 }
                 continue;
             }
-            self.send(frame.clone()).await?;
-            j.frames.push_back((seq, frame, size));
+            permit.send(frame.clone());
+            j.frames.push_back((seq, Arc::new(frame), size));
             j.bytes += size;
             j.last = seq;
             if typ == "run.closed" {
@@ -107,7 +125,7 @@ impl Session {
         }
         Ok(j.ack)
     }
-    pub async fn replay(&self, after: u64) -> Result<u64> {
+    pub(crate) async fn replay_snapshot(&self, after: u64) -> Result<(u64, Vec<Arc<Value>>)> {
         let j = self.0.journal.lock().await;
         ensure!(
             after <= j.last
@@ -116,10 +134,13 @@ impl Session {
                     .is_none_or(|x| x.0 <= after.saturating_add(1)),
             "replay_unavailable"
         );
-        for (_, v, _) in j.frames.iter().filter(|x| x.0 > after) {
-            self.send(v.clone()).await?;
-        }
-        Ok(j.last)
+        let frames = j
+            .frames
+            .iter()
+            .filter(|x| x.0 > after)
+            .map(|x| Arc::clone(&x.1))
+            .collect();
+        Ok((j.last, frames))
     }
     pub async fn barrier(&self, typ: &str, data: Value) -> Result<()> {
         let n = self.emit(typ, data).await?;
@@ -138,3 +159,6 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

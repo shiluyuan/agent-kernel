@@ -178,7 +178,9 @@ export function createKernelClient(options: {
   binary: string;
   config: string;
   commitEvent: (event: RuntimeEvent, signal: AbortSignal) => unknown;
-  invokeTool?: (req: ToolRequest) => unknown;
+  invokeTool?: (req: ToolRequest, signal: AbortSignal) => unknown;
+  /** Optional per-tool host deadline. Cancellation cannot guarantee rollback. */
+  toolTimeoutMs?: number;
   env?: Record<string, string | undefined>;
   requestTimeoutMs?: number;
   closeTimeoutMs?: number;

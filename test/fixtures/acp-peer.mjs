@@ -26,6 +26,29 @@ function configOptions() {
 const decisions = new Map();
 const update = (data, sessionId = sid) =>
   send({ method: "session/update", params: { sessionId, update: data } });
+const scenario = process.argv[2];
+function announce(name, id = sid) {
+  update({
+    sessionUpdate: "available_commands_update",
+    availableCommands: [{ name, description: "Fixture command" }],
+  }, id);
+}
+function early() {
+  announce("older");
+  update({ sessionUpdate: "config_option_update", configOptions: configOptions() });
+  update({ sessionUpdate: "current_mode_update", currentModeId: "normal" });
+  announce("foreign-command", "foreign");
+  update({ sessionUpdate: "tool_call", toolCallId: "old", title: "historical", status: "in_progress" });
+  send({
+    id: "old",
+    method: "session/request_permission",
+    params: {
+      sessionId: sid,
+      toolCall: { toolCallId: "old", title: "historical" },
+      options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+    },
+  });
+}
 for await (const line of createInterface({ input: process.stdin })) {
   const f = JSON.parse(line),
     p = f.params;
@@ -62,6 +85,24 @@ for await (const line of createInterface({ input: process.stdin })) {
       });
       break;
     case "session/new":
+      if (scenario === "early") early();
+      if (scenario === "large-catalog") {
+        modes.unshift(...Array.from({ length: 256 }, (_, i) => ({
+          id: "m" + i, name: "Mode " + i,
+        })));
+        response(f.id, { sessionId: sid, configOptions: configOptions() });
+        break;
+      }
+      if (scenario === "foreign-options") announce("foreign-command", "foreign");
+      if (scenario === "overflow")
+        for (let i = 0; i < 129; i++) announce("overflow");
+      if (["denied-mode", "misreported-mode", "empty-options"].includes(scenario)) {
+        const options = configOptions();
+        if (scenario === "denied-mode") options[0].options.pop();
+        if (scenario === "empty-options") options[0].options = [];
+        response(f.id, { sessionId: sid, configOptions: options });
+        break;
+      }
       response(f.id, {
         sessionId: sid,
         ...(process.argv[2] === "catalog"
@@ -76,10 +117,15 @@ for await (const line of createInterface({ input: process.stdin })) {
       response(f.id, {});
       break;
     case "session/set_config_option":
-      selected = p.value;
+      if (scenario !== "misreported-mode") selected = p.value;
       response(f.id, { configOptions: configOptions() });
+      if (scenario === "early") {
+        announce("latest");
+        announce("foreign-command", "foreign");
+      }
       break;
     case "session/load":
+      if (scenario === "early") early();
       update(
         {
           sessionUpdate: "agent_message_chunk",
@@ -90,8 +136,22 @@ for await (const line of createInterface({ input: process.stdin })) {
       response(f.id, {});
       break;
     case "session/prompt": {
-      if (process.argv[2] === "trace-prompt")
+      if (["trace-prompt", "empty-options", "foreign-options", "denied-mode",
+        "misreported-mode", "overflow"].includes(scenario))
         writeFileSync("received-prompt", "yes");
+      if (scenario === "metadata-error") {
+        announce("latest");
+        send({ id: f.id, error: { code: -32602, message: "Invalid input" } });
+        break;
+      }
+      if (scenario === "segments") {
+        for (let i = 0; i < 12; i++) {
+          update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: String(i) } });
+          update({ sessionUpdate: "tool_call", toolCallId: "call-" + i, title: "read", status: "completed" });
+        }
+        response(f.id, { stopReason: "end_turn" });
+        break;
+      }
       promptId = f.id;
       const text = p.prompt[0].text;
       if (text === "workspace") {

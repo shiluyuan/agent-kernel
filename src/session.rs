@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub(crate) mod fixtures;
 mod journal;
 mod requests;
 
@@ -73,10 +75,14 @@ impl Session {
     pub fn enabled(&self, f: &str) -> bool {
         self.launch().features.iter().any(|v| v == f)
     }
-    pub async fn send(&self, frame: Value) -> Result<()> {
-        timeout(Duration::from_secs(5), self.0.out.send(frame))
+    async fn reserve_output(&self) -> Result<mpsc::Permit<'_, Value>> {
+        timeout(Duration::from_secs(5), self.0.out.reserve())
             .await
             .context("host output stalled")?
-            .map_err(|_| anyhow::anyhow!("host output closed"))
+            .context("host output closed")
+    }
+    pub async fn send(&self, frame: Value) -> Result<()> {
+        self.reserve_output().await?.send(frame);
+        Ok(())
     }
 }

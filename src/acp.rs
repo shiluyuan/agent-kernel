@@ -1,3 +1,5 @@
+#[path = "acp_startup.rs"]
+mod startup;
 use crate::{
     acp_events::{Projection, outcome},
     process::Pipes,
@@ -10,12 +12,9 @@ use agent_client_protocol::{
 };
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
-use tokio::sync::{RwLock, mpsc};
-type Active = Arc<RwLock<Option<String>>>;
+use startup::{Options, State, is_metadata};
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::mpsc;
 
 fn protocol_error(e: impl std::fmt::Display) -> Error {
     Error::internal_error().data(e.to_string())
@@ -23,15 +22,10 @@ fn protocol_error(e: impl std::fmt::Display) -> Error {
 
 async fn permission(
     s: Session,
-    state: Active,
     n: u64,
     req: RequestPermissionRequest,
 ) -> agent_client_protocol::Result<RequestPermissionResponse> {
     let deny = RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled);
-    if !s.enabled("approval") || state.read().await.as_deref() != Some(&req.session_id.to_string())
-    {
-        return Ok(deny);
-    }
     let request = serde_json::to_value(&req).map_err(protocol_error)?;
     // Persistent grants have a longer lifetime than the execution policy.
     let options = req
@@ -68,7 +62,7 @@ async fn permission(
     ))
 }
 pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
-    let active = Active::default();
+    let active = State::default();
     let notified = active.clone();
     let asked = active.clone();
     let host = s.clone();
@@ -79,10 +73,13 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         .v1()
         .on_receive_notification(
             async move |n: SessionNotification, _| {
-                if notified.read().await.as_deref() == Some(&n.session_id.to_string()) {
-                    tx.send(serde_json::to_value(n.update).map_err(protocol_error)?)
-                        .await
-                        .map_err(protocol_error)?;
+                let update = serde_json::to_value(n.update).map_err(protocol_error)?;
+                let live = notified
+                    .lock()
+                    .await
+                    .receive(n.session_id.to_string(), &update)?;
+                if live {
+                    tx.send(update).await.map_err(protocol_error)?;
                 }
                 Ok(())
             },
@@ -90,10 +87,18 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         )
         .on_receive_request(
             async move |req: RequestPermissionRequest, responder, conn| {
+                // Decide ownership at receipt, before a detached task can run
+                // after session/load and accidentally approve a historical call.
+                if !host.enabled("approval")
+                    || asked.lock().await.active.as_deref() != Some(&req.session_id.to_string())
+                {
+                    return responder.respond(RequestPermissionResponse::new(
+                        RequestPermissionOutcome::Cancelled,
+                    ));
+                }
                 let ctx = host.clone();
-                let owner = asked.clone();
                 let id = next.fetch_add(1, Ordering::Relaxed);
-                conn.spawn(async move { responder.respond(permission(ctx, owner, id, req).await?) })
+                conn.spawn(async move { responder.respond(permission(ctx, id, req).await?) })
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -104,7 +109,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
 async fn execute(
     conn: ConnectionTo<Agent>,
     session: Session,
-    state: Active,
+    state: State,
     mut rx: mpsc::Receiver<Value>,
 ) -> agent_client_protocol::Result<&'static str> {
     let init = conn
@@ -144,10 +149,6 @@ async fn execute(
     {
         return Err(Error::invalid_params().data("agent does not support session/load"));
     }
-    session
-        .emit("capabilities.updated", json!({"enabled":enabled}))
-        .await
-        .map_err(protocol_error)?;
     let mut servers = Vec::new();
     for (name, mut server) in c
         .mcp()
@@ -163,78 +164,38 @@ async fn execute(
         servers.push(server);
     }
     let mut args = json!({"cwd":c.dir,"mcpServers":servers});
-    let (id, opts) = if let Some(id) = &spec.native_session_id {
+    let mut options = Options::new();
+    let id = if let Some(id) = &spec.native_session_id {
         args["sessionId"] = json!(id);
-        let r = conn
-            .send_request(
-                serde_json::from_value::<LoadSessionRequest>(args).map_err(protocol_error)?,
-            )
-            .block_task()
-            .await?;
-        (
-            SessionId::new(id.as_str()),
-            serde_json::to_value(r).map_err(protocol_error)?,
-        )
+        let req = serde_json::from_value::<LoadSessionRequest>(args).map_err(protocol_error)?;
+        options.request(&conn, &state, Some(id), req).await?
     } else {
-        let r = conn
-            .send_request(
-                serde_json::from_value::<NewSessionRequest>(args).map_err(protocol_error)?,
-            )
-            .block_task()
-            .await?;
-        (
-            r.session_id.clone(),
-            serde_json::to_value(r).map_err(protocol_error)?,
-        )
+        let req = serde_json::from_value::<NewSessionRequest>(args).map_err(protocol_error)?;
+        options.request(&conn, &state, None, req).await?
     };
-    let mut settings = crate::acp_options::settings(&opts);
     for (category, selection) in [("model", &spec.model), ("mode", &spec.mode_id)] {
         let Some(value) = selection else { continue };
-        let config = opts["configOptions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|o| o["category"] == category && o["type"] == "select");
-        if let Some(config) = config {
-            let arg = serde_json::from_value::<SetSessionConfigOptionRequest>(
+        if !options.offers(category, value) {
+            return Err(Error::invalid_params().data(format!("unavailable ACP {category}")));
+        }
+        if let Some(config) = options.config(category) {
+            let req = serde_json::from_value::<SetSessionConfigOptionRequest>(
                 json!({"sessionId":id,"configId":config["id"],"type":"select","value":value}),
             )
             .map_err(protocol_error)?;
-            let response = conn.send_request(arg).block_task().await?;
-            let next = crate::acp_options::settings(
-                &serde_json::to_value(response).map_err(protocol_error)?,
-            );
-            settings
-                .as_object_mut()
-                .unwrap()
-                .extend(next.as_object().unwrap().clone());
-        } else if category == "mode"
-            && settings["modes"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|m| m["id"] == value.as_str()))
-        {
+            options.request(&conn, &state, Some(&id), req).await?;
+        } else {
             let req: SetSessionModeRequest =
                 serde_json::from_value(json!({"sessionId":id,"modeId":value}))
                     .map_err(protocol_error)?;
-            conn.send_request(req).block_task().await?;
-            settings["currentModeId"] = json!(value);
-        } else {
-            return Err(
-                Error::invalid_params().data(format!("agent does not expose {category} selection"))
-            );
+            options.set_mode(json!(value));
+            options.request(&conn, &state, Some(&id), req).await?;
         }
     }
     session
         .barrier("runtime.session_bound", json!({"nativeSessionId":id}))
         .await
         .map_err(protocol_error)?;
-    if session.enabled("session-options") && settings.as_object().is_some_and(|m| !m.is_empty()) {
-        session
-            .emit("run.options", settings)
-            .await
-            .map_err(protocol_error)?;
-    }
-    *state.write().await = Some(id.to_string());
     let mut blocks = Vec::new();
     if !spec.input.is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(spec.input.clone())));
@@ -246,15 +207,76 @@ async fn execute(
             blocks.push(ContentBlock::Text(TextContent::new(t)));
         }
     }
-    let prompt = conn
-        .send_request(PromptRequest::new(id, blocks))
-        .block_task();
+    // A host write can stall while the peer changes its options. Publish
+    // the latest metadata, then open the live gate and enqueue the prompt in
+    // one critical section. No host I/O is performed under the gate lock.
+    let mut previous = None;
+    let mut announced = false;
+    let prompt = loop {
+        let mut gate = state.lock().await;
+        gate.collect(&id, &mut options)?;
+        let settings = options.snapshot();
+        if previous.as_ref() == Some(&settings) {
+            gate.active = Some(id.clone());
+            break conn
+                .send_request(PromptRequest::new(SessionId::new(id), blocks))
+                .block_task();
+        }
+        drop(gate);
+        announced = session.enabled("session-options") && startup::available(&settings);
+        let mut effective = enabled.clone();
+        if !announced {
+            effective.retain(|v| v.as_str() != "session-options");
+        }
+        session
+            .emit("capabilities.updated", json!({"enabled":effective}))
+            .await
+            .map_err(protocol_error)?;
+        if let Some(missing) = spec
+            .required_capabilities
+            .iter()
+            .find(|f| !effective.contains(f))
+        {
+            return Err(
+                Error::invalid_params().data(format!("unsupported required capability: {missing}"))
+            );
+        }
+        for (key, selected) in [
+            ("currentModelId", &spec.model),
+            ("currentModeId", &spec.mode_id),
+        ] {
+            if selected
+                .as_ref()
+                .is_some_and(|v| settings[key] != v.as_str())
+            {
+                return Err(Error::invalid_params().data("ACP selection was not confirmed"));
+            }
+        }
+        if announced {
+            session
+                .emit("run.options", settings.clone())
+                .await
+                .map_err(protocol_error)?;
+        }
+        previous = Some(settings);
+    };
     tokio::pin!(prompt);
     let mut proj = Projection::new();
     let mut accepted = false;
     let res = loop {
         tokio::select! {biased;
-            Some(update)=rx.recv()=>{if !accepted{session.emit("run.input_accepted",json!({})).await.map_err(protocol_error)?;accepted=true;}proj.update(&session,&update).await.map_err(protocol_error)?;},
+            Some(update) = rx.recv() => {
+                if is_metadata(&update) {
+                    if session.enabled("session-options") && !announced {
+                        session.emit("capabilities.updated", json!({"enabled":enabled})).await.map_err(protocol_error)?;
+                        announced = true;
+                    }
+                } else if !accepted {
+                    session.emit("run.input_accepted",json!({})).await.map_err(protocol_error)?;
+                    accepted = true;
+                }
+                proj.update(&session,&update).await.map_err(protocol_error)?;
+            },
             r=&mut prompt=>break r?,
         }
     };

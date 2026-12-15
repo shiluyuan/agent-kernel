@@ -28,6 +28,8 @@ export async function setup(t, opts = {}) {
           backends: ["codex", "acp-v1", ...(opts.custom ? ["bridge-v1"] : [])],
           bridgeAgents: opts.custom ? ["desk"] : [],
           sessionModes: ["review"],
+          toolTimeoutMs: opts.workerToolTimeoutMs,
+          steerTimeoutMs: opts.steerTimeoutMs,
           workspaces: ["test"],
           acpAgents: ["second"],
           ...(opts.skills
@@ -92,6 +94,7 @@ export async function setup(t, opts = {}) {
     binary: resolve(binary),
     config,
     closeTimeoutMs: opts.closeTimeoutMs,
+    toolTimeoutMs: opts.toolTimeoutMs,
     commitEvent: async (event, signal) => {
       events.push(event);
       await opts.onEvent?.(event, worker, signal);

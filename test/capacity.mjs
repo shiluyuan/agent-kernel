@@ -132,7 +132,7 @@ try {
     [8, 0],
     [8, 25],
   ];
-  if (process.argv.includes("--extended")) waves.push([16, 0]);
+  if (process.argv.includes("--extended")) waves.push([16, 0], [32, 0]);
   for (const [concurrency, ackDelayMs] of waves) {
     const timings = { first: [], cleanup: [], worker: [], peer: [] };
     for (let i = 0; i < 3; i++) await wave(concurrency, ackDelayMs, timings);

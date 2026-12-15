@@ -67,7 +67,8 @@ pub fn ok(id: &Value, result: Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 pub fn error(id: &Value, code: i32, kind: &str, message: &str) -> Value {
-    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message,"data":{"kind":kind,"retryable":kind=="registry_busy"}}})
+    let retryable = matches!(kind, "registry_busy" | "backpressure");
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message,"data":{"kind":kind,"retryable":retryable}}})
 }
 
 #[cfg(test)]
@@ -83,6 +84,23 @@ mod tests {
         assert!(read_frame(&mut partial).await.is_err());
         let too_large = vec![b' '; FRAME_LIMIT + 1];
         assert!(read_frame(&mut too_large.as_slice()).await.is_err());
+    }
+    #[test]
+    fn only_transient_rpc_errors_allow_retry_with_the_same_identity() {
+        for kind in [
+            "backpressure",
+            "registry_busy",
+            "replay_unavailable",
+            "identity_conflict",
+            "request_expired",
+        ] {
+            let frame = error(&json!("h:1"), -32001, kind, kind);
+            assert_eq!(frame["id"], "h:1");
+            assert_eq!(
+                frame["error"]["data"]["retryable"],
+                matches!(kind, "backpressure" | "registry_busy")
+            );
+        }
     }
     #[test]
     fn example_trace_obeys_runtime_and_control_validators() {

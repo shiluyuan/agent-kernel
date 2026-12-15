@@ -42,8 +42,20 @@
 
 普通事件受 2,048 条和 8 MiB 的重放窗口约束。窗口满时，worker 等待已提交的连续 ACK 后再投递下一条。等待期间释放日志锁，宿主可以确认、重放或取消。等待上限为 15 秒，整轮 deadline 较短时先按整轮 deadline 收尾。等待超时以 interrupted 和固定原因 `host acknowledgement window timed out` 闭合，清理情况单独记录。已发出的审批和提问可在窗口满时接收答复，待决请求最多 64 项。回执、请求过期和执行闭合可继续发送，避免控制通道等待自身要处理的 ACK。宿主只应在事务提交后确认，不应通过提前确认来掩盖存储延迟。
 
+普通事件窗口之外，审批和问答回复额外预留 64 条、2 MiB。任一上限用尽时，新的回复请求会立即收到 `backpressure`，不会提前释放待决请求。宿主应继续读出并提交事件，推进 ACK 后再核对待决状态。到期通知、追加输入回执和原生结束另外预留 321 条，每条按 20 KiB 计入总预算。最后一条 `run.closed` 有独立的 20 KiB 余量。窗口合计最多保留 2,434 条、16,680 KiB 序列化事件。该值不包括队列、对象开销以及重放期间快照仍引用的旧帧。
+
+每个 worker 同时只发送一份重放快照。慢重放期间仍可接收 ACK、答复与取消请求。宿主持续消费输出，按来源键校验重传帧，并使用已连续提交的最高序号确认。原生侧撤回已发出的审批或提问时，对应 `*.expired` 的 `reason` 是 `dismissed`。
+
 ## 宿主关闭与绑定确认
 
 Node 客户端的 closeTimeoutMs 控制整个 close()，默认 20 秒。并发关闭共享同一次取消和结果。关闭超时会停止发送 ACK，通知正在执行的 commitEvent 的 AbortSignal，关闭控制通道让 worker 清理原生进程。调用方获得 KernelCloseTimeoutError，其中 committedThrough 表示存储回调已返回的连续前缀，acknowledgedThrough 表示 worker 已回复确认的前缀。晚到的存储提交仍须由宿主按执行租约和来源键核对。未能确认终态时，禁止仅凭超时重做外部操作。
 
 worker 在进程绑定和原生会话绑定处分别等待 15 秒的持久化 ACK，这两个阶段均在投递本轮用户输入之前。等待超时的终态为 interrupted，reason 分别是 `host acknowledgement timed out: runtime.process_bound` 和 `host acknowledgement timed out: runtime.session_bound`。运行中事件窗口拥塞保留原有原因。取消、整轮 deadline 及进程清理情况仍分别记录。
+
+## 工具与追加输入的时限
+
+部署策略可以设置 `toolTimeoutMs` 和 `steerTimeoutMs`，有效范围为 1 到 86400000 毫秒。前者约束 worker 等待宿主工具回调的时间，省略时沿用整轮时限。后者约束 Codex 已投递但未回复的追加输入，默认 15000 毫秒。到期后释放等待槽，已发送的追加输入只产生一条 `unconfirmed` 回执，相同请求 ID 的查询返回既有状态。
+
+Node 宿主也可在 `createKernelClient` 中单独指定 `toolTimeoutMs`，建议短于 worker 的工具时限。宿主的 `invokeTool(request, signal)` 可以把信号传给下游。Node 时限届满、运行取消或结束、客户端关闭时会通知仍在等待的回调。worker 自己的工具时限不会跨进程中止宿主代码。超时结果为 `unknown`，不会自动重试。外部操作可能已经提交，宿主应按 `operationId` 查询真实结果。
+
+宿主工具结果必须符合 `host.tool.invoke` 的结果协议。遇到缺失或格式错误的响应，worker 会结束该次等待并按 `unknown` 处理。Node 客户端对无法序列化或超过 2 MiB 帧限制的结果也返回 `unknown`，避免整轮进程中断。执行 `node test/capacity.mjs --extended` 可检查 16 和 32 个并发 worker 的审批、取消和进程回收。

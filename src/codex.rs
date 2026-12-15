@@ -7,6 +7,7 @@ use events::{item, message_phase};
 use requests::reverse;
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
+use tokio::time::{Duration, Instant, sleep_until};
 
 pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let mut rpc = Native::new(p);
@@ -85,7 +86,8 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         .context("missing Codex turn id")?
         .to_owned();
     let mut steering = s.steering().lock().await.open(&turn);
-    let mut requests = std::collections::HashMap::new();
+    let mut requests = std::collections::BTreeMap::<u64, (String, Instant)>::new();
+    let receipt_timeout = Duration::from_millis(c.policy.steer_timeout_ms.unwrap_or(15_000));
     let mut next_request = 5_u64;
     let mut phases = std::collections::HashMap::new();
     s.emit("run.input_accepted", json!({"nativeTurnId":turn}))
@@ -98,14 +100,25 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         let f = if let Some(v) = buffered.pop_front() {
             v
         } else {
+            // Request IDs and deadlines are monotonic. A lost reply must not
+            // permanently occupy one of the 16 in-flight steering slots.
+            let first = requests.first_key_value().map(|(_, (_, at))| *at);
             tokio::select! {
+                _ = sleep_until(first.unwrap_or_else(Instant::now)), if first.is_some() => {
+                    let (_, (client_id, _)) = requests.pop_first().context("missing steer receipt")?;
+                    let receipt = s.steering().lock().await.resolve(&client_id, "unconfirmed");
+                    if let Some(data) = receipt {
+                        s.emit("input.receipt", data).await?;
+                    }
+                    continue;
+                },
                 r=pending.join_next(),if !pending.is_empty()=>{rpc.write(r.unwrap()?).await?;continue;},
                 Some(cmd)=steering.recv(), if requests.len() < 16 => {
                     let id = next_request;
                     next_request += 1;
                     s.steering().lock().await.mark_sent(&cmd.id);
                     rpc.write(json!({"id":id,"method":"turn/steer","params":{"threadId":thread,"expectedTurnId":turn,"clientUserMessageId":cmd.id,"input":[{"type":"text","text":cmd.text,"text_elements":[]}]}})).await?;
-                    requests.insert(id,cmd.id);
+                    requests.insert(id, (cmd.id, Instant::now() + receipt_timeout));
                     continue;
                 },
                 v=rpc.recv()=>v?,
@@ -113,7 +126,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         };
         let method = f["method"].as_str().unwrap_or("");
         if method.is_empty() {
-            if let Some(id) = f["id"].as_u64().and_then(|id| requests.remove(&id)) {
+            if let Some((id, _)) = f["id"].as_u64().and_then(|id| requests.remove(&id)) {
                 let state = if f.get("error").is_some() {
                     "rejected"
                 } else if f["result"]["turnId"] == turn {

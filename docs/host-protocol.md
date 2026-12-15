@@ -13,7 +13,7 @@
 | `kernel.initialize` | Host → Kernel | `versions, requiredFeatures` → `version, kernelVersion, features, backends`。后端列表指编译或安装清单，运行可用性由探测和协商确定。 |
 | `run.start` | Host → Kernel | 执行信封 → `{accepted:true}`。记录不可变输入摘要，同身份同内容幂等，不同内容冲突。 |
 | `events.ack` | Host → Kernel | `executionId, epoch, through` → `{through}`。仅确认宿主已事务持久化的连续前缀，旧确认可安全重发，超出已发送范围返回错误。 |
-| `events.replay` | Host → Kernel | `executionId, epoch, after` → `{through}`。针对存活 worker，在有界窗口里重发原 ID、原序号、原内容，`through` 是请求时的高水位。超窗返回 `replay_unavailable`。 |
+| `events.replay` | Host → Kernel | `executionId, epoch, after` → `{through}`。针对存活 worker，在有界窗口里重发原 ID、原序号、原内容，`through` 是请求时的高水位。超窗返回 `replay_unavailable`。每次只允许一份重放快照，已有重放未发完时，下一次重放请求返回 `backpressure`。 |
 | `interaction.answer` | Host → Kernel | 执行身份、`requestId, clientRequestId, answers` → `{accepted:true}`。按原生问答约束验证必答、选项和多选。 |
 | `approval.resolve` | Host → Kernel | 执行身份、`requestId, clientRequestId, optionId` → `{accepted:true}`。选项 ID 来自对应请求并经宿主策略过滤。 |
 | `run.cancel` | Host → Kernel | 执行身份、范围和可选目标 → `{state:"requested"}` 或 `{state:"already_closed"}`。真实停止结果在后续事件中。 |

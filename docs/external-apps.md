@@ -33,6 +33,8 @@ await client.start({
 });
 ```
 
+ACP v1 在绑定时根据原生会话可用的模式、模型或命令目录协商 `session-options`。恢复期间重放的旧正文和工具记录不计入新一轮。Kernel 保留绑定会话的配置更新，收到宿主持久化确认后才发送新输入。
+
 每次最多 8 个输入块。图片支持 PNG、JPEG 和 WebP，所有图片的 base64 合计上限为 1 MiB。文件读取、资源授权和压缩由宿主完成。策略 `sessionModes` 列出可切换的 ACP 模式。Kernel 优先使用现代 `session/set_config_option`；兼容较旧的 `session/set_mode`。原生模型、模式和命令目录以 `run.options` 提供，未出现在该事件的字段保留上次值。模型和模式在本轮投递前确定。宿主收到命令选择意图后决定如何处理。
 
 | 可复用能力 | 当前引擎路径 |

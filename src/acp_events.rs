@@ -11,7 +11,8 @@ pub(crate) fn outcome(reason: &Value) -> &'static str {
     }
 }
 pub(crate) struct Projection {
-    messages: HashMap<String, String>,
+    positions: HashMap<String, usize>,
+    messages: Vec<(String, String)>,
     segment: u64,
     names: HashMap<String, String>,
     revision: u64,
@@ -19,11 +20,23 @@ pub(crate) struct Projection {
 impl Projection {
     pub fn new() -> Self {
         Self {
-            messages: HashMap::new(),
+            positions: HashMap::new(),
+            messages: Vec::new(),
             segment: 0,
             names: HashMap::new(),
             revision: 0,
         }
+    }
+    // ACP IDs are opaque. Complete messages in first-observed order, even
+    // when IDs are interleaved or generated segment numbers reach two digits.
+    fn message(&mut self, id: &str) -> &mut String {
+        if let Some(i) = self.positions.get(id) {
+            return &mut self.messages[*i].1;
+        }
+        let i = self.messages.len();
+        self.positions.insert(id.to_owned(), i);
+        self.messages.push((id.to_owned(), String::new()));
+        &mut self.messages[i].1
     }
     pub async fn update(&mut self, s: &Session, u: &Value) -> Result<()> {
         match u["sessionUpdate"].as_str() {
@@ -33,7 +46,7 @@ impl Projection {
                     .as_str()
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("acp-message-{}", self.segment));
-                let accumulated = self.messages.entry(id.clone()).or_default();
+                let accumulated = self.message(&id);
                 ensure!(
                     accumulated.len() + text.len() < crate::wire::FRAME_LIMIT / 2,
                     "ACP message exceeds limit"
@@ -54,7 +67,7 @@ impl Projection {
                     .filter(|v| v["type"] == "text")
                     .filter_map(|v| v["text"].as_str())
                     .collect::<String>();
-                self.messages.insert(id.into(), text);
+                *self.message(id) = text;
             }
             Some("tool_call" | "tool_call_update") => {
                 let id = u["toolCallId"].as_str().context("missing ACP tool id")?;
@@ -125,9 +138,7 @@ impl Projection {
         Ok(())
     }
     pub async fn finish(self, s: &Session) -> Result<()> {
-        let mut messages = self.messages.into_iter().collect::<Vec<_>>();
-        messages.sort_by(|a, b| a.0.cmp(&b.0));
-        for (id, text) in messages {
+        for (id, text) in self.messages {
             s.emit(
                 "message.completed",
                 json!({"messageId":id,"text":text,"role":"assistant"}),
