@@ -103,6 +103,43 @@ mod tests {
         }
     }
     #[test]
+    fn nested_event_contracts_and_host_answer_keys_remain_strict() {
+        let mut event = json!({
+            "eventVersion":1,"executionId":"e","epoch":"one","sessionId":"s","runId":"r",
+            "scope":"run","runtimeSequence":"1","type":"approval.requested",
+            "data":{"requestId":"q","title":"Export","options":[
+                {"id":"yes","label":"Allow","effect":"allow","scope":"once"}
+            ]}
+        });
+        assert!(runtime(&event));
+        for (field, invalid) in [
+            ("effect", "maybe"),
+            ("scope", "all"),
+            ("extra", "x"),
+            ("id", "  "),
+        ] {
+            let option = &mut event["data"]["options"][0];
+            let original = option.clone();
+            option[field] = json!(invalid);
+            assert!(!runtime(&event), "accepted {field}");
+            event["data"]["options"][0] = original;
+        }
+        let mut reply = json!({
+            "executionId":"e","epoch":"one","requestId":"q",
+            "clientRequestId":"c","answers":{"topic":["a","b"]}
+        });
+        assert!(params("interaction.answer", &reply));
+        for bad in [
+            json!({"topic":["a","a"]}),
+            json!({" ":"a"}),
+            json!({"x":null}),
+        ] {
+            reply["answers"] = bad;
+            assert!(!params("interaction.answer", &reply));
+        }
+    }
+
+    #[test]
     fn example_trace_obeys_runtime_and_control_validators() {
         let spec = json!({"versions":[1],"requiredFeatures":["durable-ack"]});
         assert!(params("kernel.initialize", &spec));

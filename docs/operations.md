@@ -59,3 +59,18 @@ worker 在进程绑定和原生会话绑定处分别等待 15 秒的持久化 AC
 Node 宿主也可在 `createKernelClient` 中单独指定 `toolTimeoutMs`，建议短于 worker 的工具时限。宿主的 `invokeTool(request, signal)` 可以把信号传给下游。Node 时限届满、运行取消或结束、客户端关闭时会通知仍在等待的回调。worker 自己的工具时限不会跨进程中止宿主代码。超时结果为 `unknown`，不会自动重试。外部操作可能已经提交，宿主应按 `operationId` 查询真实结果。
 
 宿主工具结果必须符合 `host.tool.invoke` 的结果协议。遇到缺失或格式错误的响应，worker 会结束该次等待并按 `unknown` 处理。Node 客户端对无法序列化或超过 2 MiB 帧限制的结果也返回 `unknown`，避免整轮进程中断。执行 `node test/capacity.mjs --extended` 可检查 16 和 32 个并发 worker 的审批、取消和进程回收。
+
+## 并发容量复测
+
+2026-12-15 在同一台 Linux x86_64 环境中，用 Node 24.24.0、SQLite WAL/FULL 和本地 ACP 协议进程执行上面的扩展测试。对照版本为 `f5db347`，候选版本升级了 JSON Schema 校验库和锁文件。两次测量均保留完整协议校验。每档独立执行三轮，每个 worker 收到两项待审批请求后取消，检查终态与子进程退出。
+
+| 并发 worker | 人工 ACK 延迟 | 样本 | 对照单进程 RSS P95 | 候选单进程 RSS P95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 ms | 3 | 243.6 MiB | 11.5 MiB |
+| 4 | 0 ms | 12 | 243.6 MiB | 11.5 MiB |
+| 8 | 0 ms | 24 | 243.7 MiB | 11.6 MiB |
+| 8 | 25 ms | 24 | 243.7 MiB | 11.6 MiB |
+| 16 | 0 ms | 48 | 243.7 MiB | 11.6 MiB |
+| 32 | 0 ms | 96 | 243.7 MiB | 11.6 MiB |
+
+RSS 在等待审批时读取，含共享页，不含独立 ACP 进程、Node 宿主、模型服务或其他执行阶段。该短时测试可用于检查内存回归。生产部署仍需按实际工具负载、存储速度、任务时长和硬件条件定容。
