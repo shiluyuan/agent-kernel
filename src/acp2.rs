@@ -92,7 +92,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                     _ => {}
                 }
             };
-            proj.finish(&session)
+            proj.finish(&session, result)
                 .await
                 .map_err(|e| Error::internal_error().data(e.to_string()))?;
             native.close().block_task().await?;

@@ -25,7 +25,13 @@ fn choices(v: &Value) -> Vec<Value> {
     list
 }
 pub fn settings(v: &Value) -> Value {
-    let mut result = json!({});
+    // ACP configOptions is a replacement, while run.options is a patch.
+    // Explicit arrays invalidate selections for removed categories.
+    let mut result = if v["configOptions"].is_array() {
+        json!({"modes":[],"models":[]})
+    } else {
+        json!({})
+    };
     if let Some(legacy) = v["modes"]["availableModes"].as_array() {
         result["modes"] = json!(
             legacy

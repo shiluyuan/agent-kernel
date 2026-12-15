@@ -53,6 +53,18 @@ for await (const line of createInterface({ input: process.stdin })) {
   const f = JSON.parse(line),
     p = f.params;
   if (!f.method) {
+    if (scenario === "approval-first" && f.id === "ask") {
+      update({
+        sessionUpdate: "tool_call_update", toolCallId: "a",
+        status: "in_progress", rawInput: { path: "late-private" },
+      });
+      update({
+        sessionUpdate: "tool_call_update", toolCallId: "a",
+        status: "completed", rawOutput: f.result.outcome.optionId,
+      });
+      response(promptId, { stopReason: "end_turn" });
+      continue;
+    }
     decisions.set(f.id, f.result?.outcome?.optionId ?? "cancelled");
     if (decisions.size === 2) {
       const text = [...decisions]
@@ -107,7 +119,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         sessionId: sid,
         ...(process.argv[2] === "catalog"
           ? { modes: { currentModeId: selected, availableModes: modes } }
-          : process.argv[2] === "modern"
+          : ["modern", "frames"].includes(scenario)
             ? { configOptions: configOptions() }
             : {}),
       });
@@ -142,6 +154,29 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (scenario === "metadata-error") {
         announce("latest");
         send({ id: f.id, error: { code: -32602, message: "Invalid input" } });
+        break;
+      }
+      if (scenario === "approval-first") {
+        promptId = f.id;
+        update({ sessionUpdate: "tool_call", toolCallId: "a", title: "Read note", status: "pending" });
+        send({
+          id: "ask", method: "session/request_permission",
+          params: {
+            sessionId: sid, toolCall: { toolCallId: "a", title: "Read note" },
+            options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+          },
+        });
+        break;
+      }
+      if (scenario === "usage-error") {
+        update({ sessionUpdate: "usage_update", size: 128000, used: 4000 });
+        send({ id: f.id, error: { code: -32602, message: "Invalid input" } });
+        break;
+      }
+      if (scenario === "frames") {
+        const { frames, result } = JSON.parse(p.prompt[0].text);
+        for (const frame of frames) update(frame);
+        response(f.id, { stopReason: "end_turn", ...result });
         break;
       }
       if (scenario === "segments") {

@@ -15,19 +15,36 @@ async function host(path, phase) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA synchronous=FULL");
   const checked = [];
+  const resume = checkpoint(db) ?? undefined;
+  const gated = phase.startsWith("gate-");
   const handle = createWorkflow({
     id: "batch-01", version: "v1",
-    steps: [{ id: "issue" }, { id: "notify", dependsOn: ["issue"] }],
-    resume: checkpoint(db) ?? undefined,
+    resume,
+    ...(gated ? {
+      planVersion: 2, maxSteps: 6,
+      steps: [
+        { id: "read-a" }, { id: "read-b" },
+        { id: "issue", dependsOn: ["read-a", "read-b"], approval: "manual" },
+        { id: "check", dependsOn: ["issue"], when: { stepId: "issue", outcome: "succeeded" }, repeat: 2 },
+        { id: "report", dependsOn: ["issue"], when: { stepId: "issue", outcome: "failed" } },
+        { id: "notify", dependsOn: ["check"] },
+      ],
+      approvalDecision: phase === "gate-effect" ? {
+        operationId: resume.steps[2].operationId, revision: resume.revision, decision: "approve",
+      } : undefined,
+    } : { steps: [{ id: "issue" }, { id: "notify", dependsOn: ["issue"] }] }),
     save(next, expectedRevision) {
-      return db.prepare("UPDATE snapshot SET revision=?, body=? WHERE revision=?")
+      if (phase === "gate-before-save" && next.status === "succeeded") process.exit(crashCode);
+      const saved = db.prepare("UPDATE snapshot SET revision=?, body=? WHERE revision=?")
         .run(next.revision, JSON.stringify(next), expectedRevision).changes === 1;
+      if (saved && phase === "gate-wait" && next.steps[2].approval === "pending") process.exit(crashCode);
+      return saved;
     },
     run({ id, operationId, dependencies }) {
-      const resultRef = id === "issue" ? "ticket-17" : dependencies[0].resultRef;
+      const resultRef = id === "issue" ? "ticket-17" : dependencies[0]?.resultRef ?? id;
       // Autocommit persists the effect and receipt together. No unique key masks a replay.
       db.prepare("INSERT INTO effects VALUES (?, ?, ?)").run(id, operationId, resultRef);
-      if (phase === "crash" && id === "issue") process.exit(crashCode);
+      if (["crash", "gate-effect"].includes(phase) && id === "issue") process.exit(crashCode);
       return { status: "succeeded", resultRef };
     },
     reconcile({ operationId }) {
@@ -38,14 +55,14 @@ async function host(path, phase) {
   });
   const result = await handle.completion;
   db.close();
-  assert.equal(result.status, "succeeded");
+  assert.equal(result.status, phase === "gate-reopen" ? "running" : "succeeded");
   console.log(JSON.stringify(checked));
 }
 
 if (process.argv[2] === "--workflow-child") {
   await host(process.argv[3], process.argv[4]);
 } else {
-  test("a fresh Node host reconciles a committed SQLite effect after a crash before snapshot success", t => {
+  function fixture(t) {
     const dir = mkdtempSync(join(tmpdir(), "ak-crash-"));
     const path = join(dir, "host.sqlite");
     const db = new DatabaseSync(path);
@@ -70,6 +87,38 @@ if (process.argv[2] === "--workflow-child") {
       return child.stdout;
     }
 
+    return { start, effects, db };
+  }
+
+  test("gate, approved effect and final write recover across three separate process crashes", t => {
+    const { start, effects, db } = fixture(t);
+    const calls = () => effects().map(row => row[0]);
+    start("gate-wait", crashCode);
+    const waiting = checkpoint(db);
+    assert.deepEqual(calls(), ["read-a", "read-b"]);
+    assert.deepEqual(JSON.parse(start("gate-reopen")), []);
+    assert.deepEqual(checkpoint(db), waiting);
+    start("gate-effect", crashCode);
+    const admitted = checkpoint(db).steps[2];
+    assert.equal(admitted.approval, "approved");
+    assert.equal(admitted.decisionRevision, waiting.revision);
+    assert.equal(admitted.status, "running");
+    assert.deepEqual(calls(), ["read-a", "read-b", "issue"]);
+
+    start("gate-before-save", crashCode);
+    const before = checkpoint(db);
+    assert.equal(before.steps[2].status, "succeeded");
+    assert.equal(before.steps[5].status, "skipped");
+    assert.equal(before.steps[6].status, "running");
+    assert.deepEqual(JSON.parse(start("gate-recover")), [before.steps[6].operationId]);
+    assert.deepEqual(JSON.parse(start("gate-finish")), []);
+    assert.equal(checkpoint(db).status, "succeeded");
+    assert.deepEqual(calls(), ["read-a", "read-b", "issue", "check#1", "check", "notify"]);
+    assert.equal(new Set(effects().map(row => row[1])).size, 6);
+  });
+
+  test("a fresh Node host reconciles a committed SQLite effect after a crash before snapshot success", t => {
+    const { start, effects, db } = fixture(t);
     start("crash", crashCode);
     const before = checkpoint(db);
     const [issue, notify] = before.steps;

@@ -1,3 +1,5 @@
+#[path = "acp_tools.rs"]
+mod tools;
 use crate::session::Session;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -14,7 +16,9 @@ pub(crate) struct Projection {
     positions: HashMap<String, usize>,
     messages: Vec<(String, String)>,
     segment: u64,
-    names: HashMap<String, String>,
+    tools: tools::Tools,
+    plan_complete: bool,
+    usage_revision: u64,
     revision: u64,
 }
 impl Projection {
@@ -23,7 +27,9 @@ impl Projection {
             positions: HashMap::new(),
             messages: Vec::new(),
             segment: 0,
-            names: HashMap::new(),
+            tools: tools::Tools::default(),
+            plan_complete: false,
+            usage_revision: 0,
             revision: 0,
         }
     }
@@ -37,6 +43,9 @@ impl Projection {
         self.positions.insert(id.to_owned(), i);
         self.messages.push((id.to_owned(), String::new()));
         &mut self.messages[i].1
+    }
+    pub fn seal_input(&mut self, id: String) {
+        self.tools.seal(id);
     }
     pub async fn update(&mut self, s: &Session, u: &Value) -> Result<()> {
         match u["sessionUpdate"].as_str() {
@@ -70,47 +79,34 @@ impl Projection {
                 *self.message(id) = text;
             }
             Some("tool_call" | "tool_call_update") => {
-                let id = u["toolCallId"].as_str().context("missing ACP tool id")?;
-                if s.enabled("file-diffs") {
-                    for (index, part) in u["content"].as_array().into_iter().flatten().enumerate() {
-                        if part["type"] == "diff"
-                            && let Some(after) = part["newText"].as_str()
-                        {
-                            crate::workspace::replacement(
-                                s,
-                                id,
-                                index,
-                                part["path"].as_str(),
-                                part["oldText"].as_str(),
-                                after,
-                            )
-                            .await?;
-                        }
-                    }
+                if self.tools.update(s, u).await? {
+                    self.segment += 1;
                 }
-                if let Some(title) = u["title"].as_str() {
-                    self.names.insert(id.to_owned(), title.to_owned());
+            }
+            Some("usage_update") => {
+                if let (Some(used), Some(limit)) = (u["used"].as_u64(), u["size"].as_u64()) {
+                    self.usage_revision += 1;
+                    s.emit("usage.observed", json!({
+                        "observationId":"acp-context", "revision":self.usage_revision,
+                        "scope":"session", "mode":"snapshot",
+                        "counts":{"contextUsed":used.to_string(),"contextLimit":limit.to_string()}
+                    })).await?;
                 }
-                let name = self.names.get(id).map(String::as_str).unwrap_or("tool");
-                if u.get("rawInput").is_some() {
+                // V1 has no monetary field. Preserve the native cumulative
+                // amount for the host, separate from token observations.
+                if let (Some(amount), Some(unit)) =
+                    (u["cost"]["amount"].as_f64(), u["cost"]["currency"].as_str())
+                    && (1..=16).contains(&unit.len())
+                    && unit.bytes().all(|b| b.is_ascii_alphabetic())
+                {
                     s.emit(
-                        "tool.input.ready",
-                        json!({"callId":id,"name":name,"input":u["rawInput"]}),
+                        "diagnostic",
+                        json!({
+                            "code":"acp_session_cost", "severity":"info",
+                            "message":format!("ACP cumulative session cost: {amount} {unit}")
+                        }),
                     )
                     .await?;
-                }
-                match u["status"].as_str() {
-                    Some("in_progress") => {
-                        s.emit("tool.started", json!({"callId":id,"name":name}))
-                            .await?;
-                    }
-                    Some("completed" | "failed") => {
-                        s.emit("tool.completed",json!({"callId":id,"name":name,"status":if u["status"]=="completed"{"succeeded"}else{"failed"},"output":u.get("rawOutput").or(u.get("content"))})).await?;
-                    }
-                    _ => {}
-                }
-                if u["sessionUpdate"] == "tool_call" {
-                    self.segment += 1;
                 }
             }
             Some("available_commands_update") if s.enabled("session-options") => {
@@ -123,21 +119,49 @@ impl Projection {
                 }
             }
             Some("config_option_update") if s.enabled("session-options") => {
-                let options = crate::acp_options::settings(u);
-                if options.as_object().is_some_and(|m| !m.is_empty()) {
-                    s.emit("run.options", options).await?;
-                }
+                s.emit("run.options", crate::acp_options::settings(u))
+                    .await?;
             }
             Some("plan") => {
                 self.revision += 1;
-                let steps=u["entries"].as_array().into_iter().flatten().enumerate().map(|(i,e)|json!({"id":format!("step-{i}"),"label":e["content"],"status":match e["status"].as_str(){Some("completed")=>"succeeded",Some("in_progress")=>"running",_=>"pending"}})).collect::<Vec<_>>();
-                s.emit("activity.snapshot",json!({"activityId":"agent-plan","revision":self.revision,"kind":"plan","title":"Plan","status":"running","steps":steps})).await?;
+                let steps = u["entries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(i, entry)| {
+                        let status = match entry["status"].as_str() {
+                            Some("completed") => "succeeded",
+                            Some("in_progress") => "running",
+                            _ => "pending",
+                        };
+                        json!({"id":format!("step-{i}"), "label":entry["content"], "status":status})
+                    })
+                    .collect::<Vec<_>>();
+                self.plan_complete =
+                    !steps.is_empty() && steps.iter().all(|step| step["status"] == "succeeded");
+                s.emit(
+                    "activity.snapshot",
+                    json!({
+                        "activityId":"agent-plan", "revision":self.revision, "kind":"plan",
+                        "title":"Plan", "status":"running", "steps":steps
+                    }),
+                )
+                .await?;
             }
             _ => {}
         }
         Ok(())
     }
-    pub async fn finish(self, s: &Session) -> Result<()> {
+    pub async fn finish(self, s: &Session, outcome: &str) -> Result<()> {
+        // V1 has no "ended" status. A successful turn with unfinished
+        // steps is closed by the host using run.closed and the last plan.
+        if self.revision != 0 && (outcome != "succeeded" || self.plan_complete) {
+            s.emit("activity.delta", json!({
+                "activityId":"agent-plan", "baseRevision": self.revision, "revision": self.revision + 1,
+                "changes":{"status":outcome}
+            })).await?;
+        }
         for (id, text) in self.messages {
             s.emit(
                 "message.completed",

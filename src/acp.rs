@@ -61,6 +61,11 @@ async fn permission(
         )),
     ))
 }
+enum LiveUpdate {
+    Notification(Value),
+    SealInput(String),
+}
+
 pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let active = State::default();
     let notified = active.clone();
@@ -68,6 +73,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let host = s.clone();
     let next = AtomicU64::new(0);
     let (tx, rx) = mpsc::channel(128);
+    let approvals = tx.clone();
     let (transport, _reader) = crate::acp_transport::bounded(p);
     Client
         .v1()
@@ -79,7 +85,9 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                     .await
                     .receive(n.session_id.to_string(), &update)?;
                 if live {
-                    tx.send(update).await.map_err(protocol_error)?;
+                    tx.send(LiveUpdate::Notification(update))
+                        .await
+                        .map_err(protocol_error)?;
                 }
                 Ok(())
             },
@@ -96,6 +104,14 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                         RequestPermissionOutcome::Cancelled,
                     ));
                 }
+                // Keep the approval boundary ordered with tool notifications,
+                // even if the request preceded the first input frame.
+                approvals
+                    .send(LiveUpdate::SealInput(
+                        req.tool_call.tool_call_id.to_string(),
+                    ))
+                    .await
+                    .map_err(protocol_error)?;
                 let ctx = host.clone();
                 let id = next.fetch_add(1, Ordering::Relaxed);
                 conn.spawn(async move { responder.respond(permission(ctx, id, req).await?) })
@@ -110,7 +126,7 @@ async fn execute(
     conn: ConnectionTo<Agent>,
     session: Session,
     state: State,
-    mut rx: mpsc::Receiver<Value>,
+    mut rx: mpsc::Receiver<LiveUpdate>,
 ) -> agent_client_protocol::Result<&'static str> {
     let init = conn
         .send_request(InitializeRequest::new(ProtocolVersion::V1))
@@ -266,12 +282,16 @@ async fn execute(
     let res = loop {
         tokio::select! {biased;
             Some(update) = rx.recv() => {
+                let update = match update {
+                    LiveUpdate::SealInput(id) => { proj.seal_input(id); continue; }
+                    LiveUpdate::Notification(u) => u,
+                };
                 if is_metadata(&update) {
                     if session.enabled("session-options") && !announced {
                         session.emit("capabilities.updated", json!({"enabled":enabled})).await.map_err(protocol_error)?;
                         announced = true;
                     }
-                } else if !accepted {
+                } else if !accepted && update["sessionUpdate"] != "usage_update" {
                     session.emit("run.input_accepted",json!({})).await.map_err(protocol_error)?;
                     accepted = true;
                 }
@@ -287,12 +307,16 @@ async fn execute(
             .map_err(protocol_error)?;
     }
     while let Ok(update) = rx.try_recv() {
-        proj.update(&session, &update)
-            .await
-            .map_err(protocol_error)?;
+        match update {
+            LiveUpdate::SealInput(id) => proj.seal_input(id),
+            LiveUpdate::Notification(u) => {
+                proj.update(&session, &u).await.map_err(protocol_error)?
+            }
+        }
     }
-    proj.finish(&session).await.map_err(protocol_error)?;
-    Ok(outcome(
-        &serde_json::to_value(res.stop_reason).map_err(protocol_error)?,
-    ))
+    let result = outcome(&serde_json::to_value(res.stop_reason).map_err(protocol_error)?);
+    proj.finish(&session, result)
+        .await
+        .map_err(protocol_error)?;
+    Ok(result)
 }

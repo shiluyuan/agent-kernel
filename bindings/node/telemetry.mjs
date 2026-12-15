@@ -53,6 +53,10 @@ function meter({ model, sessionBaseline, price: source }) {
       issue = "invalid_usage";
       return;
     }
+    // A context window is a gauge. It must not choose the meter's
+    // accounting mode or replace a token snapshot.
+    if ((counts.contextUsed != null || counts.contextLimit != null)
+        && fields.every((k) => counts[k] == null)) return;
     const previous = observations.get(id);
     if (previous && revision <= previous.revision) return;
     if (!previous && observations.size >= limit) {
