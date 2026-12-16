@@ -79,3 +79,45 @@ store.save(fresh);
 恢复时将可信作用域与快照内的作用域比对。快照带版本、轮次和记忆，不含原生会话句柄和执行能力。仅从受控存储恢复，快照自身没有防篡改签名。分支只能更换会话 ID，需由宿主分配并授权新 ID。默认复制所有轮次，指定轮次时包含该轮，传 `null` 时清空历史。默认不复制记忆，`copyMemory: true` 会复制当前全部记忆，包括分支点之后保存的内容。
 
 `forget(key)` 删除当前会话的记忆，保存后才会持久生效。快照、已发送的内容及独立分支不受影响。SQLite 存储完整明文快照，每次保存都会重写该会话，历史预算不会自动限制磁盘占用。宿主应按数据保留策略控制会话大小、访问权限、加密、备份和删除。
+
+## 为任务选择来源和保存上下文
+
+任务通常只需要对话中的几条决策、偏好和文件片段。宿主先根据当前用户、会话、接收方、任务和文件权限加载允许使用的文本。以下函数只处理传入的数据，在本地按关键词、来源类型、时序和优先级挑选片段，无模型请求、数据库访问或全局缓存。
+
+```js
+import {
+  buildTaskContext, restrictTaskContext, extractContextHighlights,
+} from "@shiluyuan/agent-kernel-client";
+
+const sources = [
+  { id: "m1", kind: "user", text: "以后用中文回复。" },
+  { id: "m2", kind: "user", text: "决定本轮保留三个案例。" },
+  { id: "f1@7", kind: "file", label: "案例清单", text: approvedText, required: true },
+];
+const snapshot = buildTaskContext({
+  query: "整理案例清单",
+  sources, // 从旧到新
+  maxChars: 6000,
+  excludeIds: ["m1"], // 本任务不使用该条
+});
+await saveTaskRevision(snapshot);
+
+// 修订延续原始片段。宿主重新鉴权，撤回或已失效的版本从副本中删除。
+const retained = restrictTaskContext(snapshot, ["m2"]);
+
+// 在用户已允许提取候选的会话中增量更新。
+const first = extractContextHighlights({ sources: sources.slice(0, 1) });
+const next = extractContextHighlights({
+  sources: sources.slice(1, 2),
+  previous: first,
+  authorizedIds: ["m1", "m2"],
+  maxItems: 12,
+});
+```
+
+- 每条来源使用唯一、稳定、包含内容版本的 ID。支持 `user`、`assistant`、`file`、`memory`、`summary`、`decision`。传入 `includeIds` 时只在该集合中选择，未知 ID 报错。`excludeIds` 优先于包含和必选，适用于用户移除的来源。
+- `required` 的来源先分配空间，连命中字素和必要的省略号都放不下时抛出 `RangeError`。对必须逐字保留的说明，设置 `required: true, whole: true`。此时先为完整正文预留位置，放不下就抛出 `RangeError`。只设置 `whole: true` 时，空间不足会跳过整条，继续尝试其他来源。
+- 只对通过筛选的来源计算新近程度。可选来源优先保留更高的 `priority`，默认值为 0。关键词支持混合中文、日文、韩文和其他文字，长文本围绕命中位置按完整字素截断并标注省略号。
+- `sources` 返回按原始时间排序的摘录，保留 ID、类型、可选标签和正文。`text` 是这些摘录的 JSON 或空字符串，包含转义在内的 UTF-16 长度不超过 `maxChars`。`omitted` 只统计符合筛选但未装下的来源数。模型的 token 和传输字节另计。将摘录标成供参考的数据，不能据此授予工具权限。
+- 快照和增量候选由宿主隔离存储。修订时仅对可信快照调用 `restrictTaskContext`，不会重新检索其他数据。删除原文后也应按宿主保留策略清理快照和派生数据。
+- `extractContextHighlights` 只从用户原话中提取偏好、决定或待办候选，每条保留最后一句命中内容，相同内容只保留最新来源，默认至多 24 条。传入 `previous` 必须同时给出覆盖新旧记录的当前授权 ID。规则可能漏判或误判，持久偏好由用户确认后再通过 `remember` 或宿主存储写入。

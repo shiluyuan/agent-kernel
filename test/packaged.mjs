@@ -5,10 +5,21 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 const root = resolve(process.argv[2]),
   binary = join(root, "bin", "agent-kernel");
 const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
 try {
+  const api = await import(pathToFileURL(join(root, "bindings/node/index.mjs")));
+  const sources = [
+    { id: "first", kind: "user", text: "Use CSV only.", required: true, whole: true },
+  ];
+  const snapshot = api.buildTaskContext({ sources, query: "CSV", maxChars: 100 });
+  assert.equal(snapshot.sources[0].text, sources[0].text);
+  assert.equal(api.restrictTaskContext(snapshot, []).text, "");
+  assert.equal(api.extractContextHighlights({ sources })[0].category, "decision");
+  assert.equal(api.localMcpInputSchema({ key: "string" }).additionalProperties, false);
+  assert.equal(typeof api.runReadOnlyMcp, "function");
   const journal = join(scratch, "events.sqlite");
   const env = { ...process.env, KERNEL_JOURNAL: journal };
   delete env.KERNEL_BIN;

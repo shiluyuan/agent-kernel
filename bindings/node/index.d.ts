@@ -188,4 +188,6 @@ export function createKernelClient(options: {
 
 export * from "./workflow.js";
 export * from "./context.js";
+export * from "./task-context/index.js";
+export * from "./local-mcp/index.js";
 export * from "./telemetry.js";

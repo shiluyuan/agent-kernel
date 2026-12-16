@@ -65,6 +65,9 @@ export async function apply(ctx) {
       if (failed) throw Error("Kernel stream delivery failed");
     });
   }
+  if (process.env.AGENT_KERNEL_DSH_STEER_PORT) {
+    installSteering(ctx, process.env);
+  }
   for (const tool of tools) {
     ctx.tools.register({
       name: tool.name,
@@ -88,4 +91,47 @@ export async function apply(ctx) {
       },
     });
   }
+}
+
+// Optional, per-execution loopback host. A pre-step may already have
+// claimed its inbox. At the final boundary native steer wakes that same
+// turn, even when the previous model response contained no tool calls.
+export function installSteering(ctx, env) {
+  const port = Number(env.AGENT_KERNEL_DSH_STEER_PORT);
+  const token = env.AGENT_KERNEL_DSH_STEER_TOKEN;
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
+    throw Error("Invalid steering host");
+  let root;
+  async function pull(boundary, signal) {
+    const response = await fetch(
+      `http://127.0.0.1:${port}/v1/steer/${boundary}`,
+      {
+        method: "POST",
+        headers: { authorization: "Bearer " + token },
+        redirect: "error",
+        signal,
+      },
+    );
+    if (!response.ok) throw Error("Steering host unavailable");
+    const items = await response.json();
+    return items.map(({ id, text }) => ({
+      id,
+      role: "user",
+      source: { kind: "user" },
+      content: [{ type: "text", text }],
+    }));
+  }
+  ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
+    root ??= agent;
+    const decision = await next();
+    if (agent !== root || decision.kind !== "enter") return decision;
+    const batch = await pull("step", signal);
+    const ids = new Set(decision.messages.map((message) => message.id));
+    const extra = batch.filter((message) => !ids.has(message.id));
+    return { ...decision, messages: [...decision.messages, ...extra] };
+  });
+  ctx.on("agent/turn-stopping", async ({ agent, signal }) => {
+    if (agent !== root) return;
+    for (const message of await pull("stop", signal)) agent.steer(message);
+  });
 }

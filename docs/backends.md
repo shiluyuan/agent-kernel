@@ -28,6 +28,14 @@ bridge 接受结构化执行描述、发送原生输出、处理反向请求和�
 
 业务应用可以提供作用域明确的 MCP 工具，或使用 `host.tool.invoke` 回调。每个工具选择一条执行路径。引擎自带的文件编辑、终端等能力按宿主策略独立声明和隔离。只支持 MCP stdio 的后端与只提供 HTTP MCP 的宿主需要经过验证的 transport 适配。服务端在执行前校验授权；浏览器的展示开关不参与授权判断。
 
+## DSH 执行中的用户补充
+
+使用 DSH host 插件时，宿主可为单次执行设置 `AGENT_KERNEL_DSH_STEER_PORT` 和独立的 `AGENT_KERNEL_DSH_STEER_TOKEN`。未设置端口时插件保持原有行为。插件仅向 `127.0.0.1` 发送带 Bearer 令牌的 POST 请求，禁止重定向。令牌由宿主生成并绑定当前执行，不能沿用模型密钥。
+
+- `/v1/steer/step` 在原生步骤获准后返回待接收的 `[{id, text}]`。插件将新消息作为用户文本送入当前步骤，保留其他输入。
+- `/v1/steer/stop` 在原生轮次即将结束时读取同一队列。有输入就调用 `agent.steer`，下一步按稳定 ID 去重。若无输入，宿主应在返回空数组前关闭本轮接收窗口。
+- 宿主负责核对投递结果、权限、有效期、计费与交付。此桥接扩展只作用于根 Agent，不新增标准输入输出协议指令。见 `test/dsh-steering.test.mjs`。
+
 ## 上游依据与升级
 
 - Codex 官方 app-server 文档随仓库演进，实施时以目标二进制的 schema 和实测帧冻结映射。[OpenAI Codex app-server](https://github.com/openai/codex/tree/main/codex-rs/app-server)

@@ -139,3 +139,54 @@ await client.start({ ...runIdentity, ...bot, input: "评审这次变更",
 ```
 
 带 botRef 查询返回 botDefaults。运行时省略 extensions 会从当前注册表快照继承默认值，显式数组整组替换，空数组仅清空本轮可选扩展。默认值只引用已注册且启用的 ID，具体引擎、工具依赖和模板参数在每次启动时校验。Bot 默认列表不保存模板参数、凭据或执行授权。已删除或停用的引用仍可在设置页发现并移除。重新注册并启用同名 ID 会再次使该引用生效，请为不同能力分配不同 ID。改变默认值仅影响后续运行。宿主在删除 Bot 时用空列表清理绑定，并在投递群聊或后台任务时解析对应 Bot 的身份。
+
+## 在 Node 宿主中按授权调用本地只读 MCP
+
+宿主已有工具注册表、按用户或 Bot 维护授权时，可以通过 Node 客户端将一个已批准的本地 MCP 导出包装成宿主工具。使用已安装依赖的 Kernel `bridges/sdk-node` 目录解析协议客户端。下面的程序路径、参数、工具名和字段来自部署者控制的清单，模型仅提供查询值。
+
+```js
+import { localMcpInputSchema, runReadOnlyMcp } from "@shiluyuan/agent-kernel-client";
+
+const entry = {
+  command: "/opt/example/bin/status-server",
+  args: [],
+  tool: "lookup",
+  fields: { key: "string" },
+  readOnly: true,
+};
+const sdkDirectory = "/opt/agent-kernel/bridges/sdk-node";
+const inputSchema = localMcpInputSchema(entry.fields);
+const probe = await runReadOnlyMcp(entry, { sdkDirectory });
+const result = await runReadOnlyMcp(entry, {
+  sdkDirectory,
+  input: { key: "status" },
+  signal: abortController.signal,
+  authorize: async () => currentGrantStillValid(),
+});
+```
+
+- 省略 `input` 时初始化并检查导出，返回 `{status:"ready"}`，不发出工具调用。无参数的实际调用需传 `input: {}`。每次新建 stdio 连接，检查导出与字段声明、显式只读标记并拒绝破坏性标记。工具列表最多 16 页，拒绝重复游标和同名导出。默认超时 10 秒，可用 `timeoutMs` 设置为 1 至 60000 毫秒。时限覆盖初始化、枚举、等待授权和工具调用。超时或取消后将关闭连接并清理临时目录，清理可能额外耗时。宿主授权回调本身仍需自行停止后台操作，迟到的许可不会触发调用。
+- 最多声明 16 个必填标量，支持 `string`、`number`、`integer`、`boolean`，拒绝额外参数和隐式类型转换。字符串最多 2048 个 UTF-16 单元。成功返回 `{status:"succeeded", output}`。优先使用结构化结果，否则接受纯文本，JSON 编码后上限 64 KiB。拒绝含空字符、孤立代理码或非有限数值的结果。
+- 宿主在启动子进程前验证授权，使用 `authorize` 在分发前复核授权版本，收到响应后再次检查。撤销时取消进行中的调用，丢弃迟到结果。输出应作为不可信数据处理，避免将命令、密钥或错误细节发送给模型。
+- 只读声明是协议约定。程序拥有宿主操作系统账号的实际权限，临时工作目录和精简环境无法提供系统级隔离。仅使用经过审核、部署者拥有且模型无权改写的程序、依赖和配置。由部署方限制文件、网络和资源访问，并在工具实现中校验每次查询的业务权限。
+
+### 常驻只读服务
+
+Node 客户端 0.6.3 提供 `openReadOnlyMcp`，可复用一个已验证的 stdio 连接。宿主应按用户、会话和授权版本隔离连接，撤权或停用时立即关闭，并在返回数据之前再次复核授权。以下示例沿用上文的清单和 SDK 路径。
+
+```js
+import { openReadOnlyMcp } from "@shiluyuan/agent-kernel-client";
+
+const local = await openReadOnlyMcp(entry, { sdkDirectory });
+try {
+  const names = await local.listTools();
+  const response = await local.call(
+    { key: "status" },
+    { authorize: async () => currentGrantStillValid() },
+  );
+} finally {
+  await local.close();
+}
+```
+
+启动时验证协议、导出、字段与只读标记。`listTools()` 重新查询并只返回获准的导出名，`call()` 每次分发前重新检查工具声明和授权。设置 `timeoutMs` 可分别限制启动及之后的每次操作。启动参数中的 `signal` 仅控制启动，如需取消单次调用，向 `call` 或 `listTools` 传入该次操作的信号。子进程退出后 `connected` 变为 `false`，不会自动重连或重试。

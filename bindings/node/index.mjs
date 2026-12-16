@@ -356,4 +356,6 @@ export async function createKernelClient({
 
 export * from "./workflow.mjs";
 export * from "./context.mjs";
+export * from "./task-context/index.mjs";
+export * from "./local-mcp/index.mjs";
 export * from "./telemetry.mjs";
