@@ -2,12 +2,16 @@ use crate::session::Session;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-pub(super) fn message_phase(v: &Value) -> Option<&str> {
-    v["phase"]
-        .as_str()
-        .filter(|p| matches!(*p, "commentary" | "final_answer"))
+pub(super) fn message_phase(v: &Value) -> Option<&'static str> {
+    match v["phase"].as_str()? {
+        // v1 hosts may treat unphased text as final. Keep partial answers
+        // visible without promoting them to the deliverable.
+        "partial_answer" | "commentary" => Some("commentary"),
+        "final_answer" => Some("final_answer"),
+        _ => None,
+    }
 }
-pub(super) async fn item(s: &Session, v: &Value, ended: bool) -> Result<()> {
+pub(super) async fn item(s: &Session, v: &Value, ended: bool, phase: Option<&str>) -> Result<()> {
     let id = &v["id"];
     let typ = v["type"].as_str().unwrap_or("");
     if ended && let Some(call) = id.as_str() {
@@ -27,10 +31,28 @@ pub(super) async fn item(s: &Session, v: &Value, ended: bool) -> Result<()> {
     }
     if typ == "agentMessage" && ended {
         let mut body = json!({"messageId":id,"role":"assistant","text":v["text"]});
-        if let Some(phase) = message_phase(v) {
+        if let Some(phase) = phase {
             body["phase"] = json!(phase);
         }
         s.emit("message.completed", body).await?;
+    } else if typ == "subAgentActivity" && ended {
+        // Each activity is itself an item. Emit once per completed item,
+        // using the child thread identity, never the transient item ID.
+        let Some(child) = v["agentThreadId"].as_str() else {
+            return Ok(());
+        };
+        let (phase, status) = match v["kind"].as_str() {
+            Some("started") => ("started", "running"),
+            Some("interacted") => ("updated", "running"),
+            Some("interrupted") => ("ended", "interrupted"),
+            Some("completed") => ("ended", "succeeded"),
+            _ => return Ok(()),
+        };
+        s.emit(
+            "delegation.observed",
+            json!({"nativeChildId":child,"phase":phase,"status":status}),
+        )
+        .await?;
     } else if typ == "collabAgentToolCall" {
         for (child, state) in v["agentsStates"].as_object().into_iter().flatten() {
             let (phase, status) = match state["status"].as_str() {

@@ -105,6 +105,35 @@ test("Codex defaults to read-only and rejects mixing injected history with nativ
     "read-only",
   );
 });
+test("Codex resumes by ID, keeps partial answers non-final and projects each sub-agent activity once", async (t) => {
+  const { worker, events, run } = await setup(t);
+  await run("resume with activity", {
+    backend: "codex",
+    nativeSessionId: "thread-A",
+    requiredCapabilities: ["native-resume"],
+  });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.deepEqual(
+    events.filter((e) => e.type.startsWith("message."))
+      .map(({ type, data }) => [type, data.phase, data.text]),
+    [
+      ["message.delta", "commentary", "Draft"],
+      ["message.completed", "commentary", "Draft"],
+      ["message.completed", "final_answer", "Final"],
+    ],
+  );
+  assert.deepEqual(
+    events.filter((e) => e.type === "delegation.observed")
+      .map(({ data }) => [data.nativeChildId, data.phase, data.status]),
+    [
+      ["A", "started", "running"],
+      ["B", "started", "running"],
+      ["A", "updated", "running"],
+      ["B", "ended", "interrupted"],
+      ["A", "ended", "succeeded"],
+    ],
+  );
+});
 test("Codex projects final command output and both per-file and turn-wide patches; validates attachment content", async (t) => {
   const { worker, events, run } = await setup(t);
   await assert.rejects(run("", { backend: "codex", attachments: [] }));

@@ -3,14 +3,16 @@ import { randomUUID } from "node:crypto";
 export async function prepare(config, out) {
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
-  const allowed = new Set(
-    config.tools.map((t) => "mcp__" + t.server + "__" + t.name),
+  const allowed = new Map(
+    config.tools.map((t) => ["mcp__" + t.server + "__" + t.name, t.server]),
   );
-  if (
-    config.nativeSessionId &&
-    !(await getSessionInfo(sessionId, { dir: config.cwd }))
-  )
-    throw Error("Claude session is unavailable in requested workspace");
+  const denied = new Set();
+  if (config.nativeSessionId) {
+    // The SDK's project directory key can collapse distinct workspace paths.
+    const info = await getSessionInfo(sessionId, { dir: config.cwd });
+    if (info?.sessionId !== sessionId || info.cwd !== config.cwd)
+      throw Error("Claude session is unavailable in requested workspace");
+  }
   let deliver, finishInput;
   const first = new Promise((r) => {
       deliver = r;
@@ -38,26 +40,52 @@ export async function prepare(config, out) {
     settingSources: [],
     tools: [],
     mcpServers: config.mcpServers,
+    mcpServersDelivery: "initialize",
     strictMcpConfig: true,
     includePartialMessages: true,
     permissionMode: "default",
     persistSession: true,
     ...(config.systemPrompt ? { systemPrompt: config.systemPrompt } : {}),
     async canUseTool(name, input, ctx) {
-      if (!allowed.has(name) || !config.capabilities.includes("approval"))
-        return { behavior: "deny", message: "Tool not authorized" };
-      const reply = await out.ask("approval", {
-        requestId: "claude-" + ctx.toolUseID,
-        callId: ctx.toolUseID,
-        title: name,
-        options: [
-          { id: "allow", label: "Allow once", effect: "allow", scope: "once" },
-          { id: "deny", label: "Deny", effect: "deny", scope: "once" },
-        ],
-      });
-      return reply.optionId === "allow"
-        ? { behavior: "allow", updatedInput: input }
-        : { behavior: "deny", message: "Denied" };
+      const deny = (message) => {
+        denied.add(ctx.toolUseID);
+        return { behavior: "deny", message };
+      };
+      // The pinned CLI reports the servers supplied by this query as dynamic.
+      if (
+        ctx.mcpServer?.source !== "dynamic" ||
+        !allowed.has(name) ||
+        allowed.get(name) !== ctx.mcpServer.name ||
+        !config.capabilities.includes("approval") ||
+        ctx.signal.aborted
+      )
+        return deny("Tool not authorized");
+      const requestId = "claude-" + ctx.toolUseID;
+      const expire = () => out.expire("approval", requestId).catch(() => {});
+      ctx.signal.addEventListener("abort", expire, { once: true });
+      try {
+        const reply = await out.ask("approval", {
+          requestId,
+          callId: ctx.toolUseID,
+          title: name,
+          options: [
+            {
+              id: "allow",
+              label: "Allow once",
+              effect: "allow",
+              scope: "once",
+            },
+            { id: "deny", label: "Deny", effect: "deny", scope: "once" },
+          ],
+        });
+        return reply.optionId === "allow" && !ctx.signal.aborted
+          ? { behavior: "allow", updatedInput: input }
+          : deny("Denied");
+      } catch {
+        return deny("Approval unavailable");
+      } finally {
+        ctx.signal.removeEventListener("abort", expire);
+      }
     },
   };
   const queryHandle = query({ prompt: prompts(), options });
@@ -68,7 +96,9 @@ export async function prepare(config, out) {
     queryHandle.close();
   }
   try {
-    await queryHandle.initializationResult();
+    const init = await queryHandle.initializationResult();
+    if (allowed.size && init.mcp_servers_applied !== true)
+      throw Error("Claude did not apply the requested MCP configuration");
   } catch (e) {
     close();
     throw e;
@@ -91,32 +121,44 @@ export async function prepare(config, out) {
           : prompt,
       );
       let accepted = false,
-        streamId;
+        stream;
       const names = new Map();
+      const complete = (messageId, text) =>
+        out.event("message.completed", { messageId, role: "assistant", text });
       for await (const packet of queryHandle) {
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
-        if (packet.type === "system") continue;
+        if (packet.type === "system" || packet.parent_tool_use_id) continue;
         if (!accepted) {
           await out.accepted();
           accepted = true;
         }
         if (packet.type === "stream_event") {
           const e = packet.event;
-          if (e.type === "message_start") streamId = e.message.id;
-          if (
-            streamId &&
+          if (e.type === "message_start") {
+            stream = { id: e.message.id, text: [] };
+          } else if (e.type === "message_stop") {
+            if (stream?.text.length)
+              await complete(stream.id, stream.text.join(""));
+            stream = undefined;
+          } else if (
+            stream &&
             e.type === "content_block_delta" &&
             e.delta.type === "text_delta"
           )
             await out.event("message.delta", {
-              messageId: streamId,
+              messageId: stream.id,
               role: "assistant",
               text: e.delta.text,
             });
-        } else if (packet.type === "assistant" && !packet.parent_tool_use_id) {
+        } else if (packet.type === "assistant") {
           const msg = packet.message;
+          if (packet.aborted) {
+            stream = undefined;
+            continue;
+          }
           if (packet.error && msg.model === "<synthetic>") {
+            stream = undefined;
             const code = /^[a-z_]{1,64}$/.test(packet.error)
               ? packet.error
               : "unknown";
@@ -127,13 +169,15 @@ export async function prepare(config, out) {
             });
             continue;
           }
-          const blocks = msg.content.filter((b) => b.type === "text");
-          if (blocks.length)
-            await out.event("message.completed", {
-              messageId: msg.id,
-              role: "assistant",
-              text: blocks.map((b) => b.text).join(""),
-            });
+          // In partial mode each finished block has its own assistant packet.
+          // Keep the text until message_stop, but publish tool inputs promptly.
+          const text = msg.content
+            .filter((b) => b.type === "text")
+            .map((b) => b.text);
+          if (text.length) {
+            if (stream?.id === msg.id) stream.text.push(...text);
+            else await complete(msg.id, text.join(""));
+          }
           for (const b of msg.content)
             if (b.type === "tool_use") {
               names.set(b.id, b.name);
@@ -151,9 +195,15 @@ export async function prepare(config, out) {
               await out.event("tool.completed", {
                 callId: b.tool_use_id,
                 name: names.get(b.tool_use_id) ?? "tool",
-                status: b.is_error ? "failed" : "succeeded",
+                status: denied.has(b.tool_use_id)
+                  ? "denied"
+                  : b.is_error
+                    ? "failed"
+                    : "succeeded",
                 output: b.content,
               });
+              names.delete(b.tool_use_id);
+              denied.delete(b.tool_use_id);
             }
         } else if (packet.type === "result") {
           const u = packet.usage,

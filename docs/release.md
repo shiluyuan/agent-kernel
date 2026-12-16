@@ -1,5 +1,7 @@
 # 接入与发布验证
 
+当前源码请按 [0.6.4 三引擎升级与验收](engines-0.6.4.md) 安装和检查。下文的旧版本号只对应当时的发布归档或验收记录。
+
 部署单元是 Linux Rust worker。DSH、Claude 使用 Node.js 24 和固定 SDK bridge。宿主负责账号认证、不同用户的工作区隔离、任务队列、事务存储和产物授权。每个 worker 一次执行，JSON-RPC 通过 stdio 传输；可在宿主现有 HTTP 或 SSE 服务后部署。
 
 ## 基线与持续适用的验证记录
@@ -55,7 +57,7 @@ KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Comp
 
 ## 依赖与发行包
 
-桥接依赖由 npm 锁文件固定。DSH 当前使用 0.2.2-rc.5，覆盖 MCP Client、fflate 和 undici 的修复版本，并将兼容的 Zod 4 依赖收敛为单一实例。重建依赖后运行 `npm audit --prefix bridges/sdk-node --omit=dev`。Rust 使用 `cargo package --locked` 打包并从归档重新编译，归档仅含二进制与库源代码、契约、说明和 Cargo 元数据。使用 SDK bridge 的宿主需另装对应的 Node 目录。
+桥接依赖由 npm 锁文件固定。该归档中的 DSH 使用 0.2.2-rc.5，覆盖 MCP Client、fflate 和 undici 的修复版本，并将兼容的 Zod 4 依赖收敛为单一实例。重建依赖后运行 `npm audit --prefix bridges/sdk-node --omit=dev`。Rust 使用 `cargo package --locked` 打包并从归档重新编译，归档仅含二进制与库源代码、契约、说明和 Cargo 元数据。使用 SDK bridge 的宿主需另装对应的 Node 目录。
 
 ## 配置约定
 

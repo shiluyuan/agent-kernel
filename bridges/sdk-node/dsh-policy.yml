@@ -7,5 +7,6 @@
   disabled: true
 - id: tool-fs
   disabled: true
-- id: tool-working-directory
+# Keep the session's cwd for local validation, but omit it from model context.
+- id: working-directory-context
   disabled: true

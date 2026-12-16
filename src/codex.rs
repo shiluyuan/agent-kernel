@@ -1,4 +1,5 @@
 mod events;
+mod mcp_approval;
 mod requests;
 
 use crate::{native::Native, process::Pipes, session::Session};
@@ -51,6 +52,9 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let resume = spec.native_session_id.as_ref();
     if let Some(id) = resume {
         options["threadId"] = json!(id);
+        // Codex owns the history. Returning all prior turns to our bounded
+        // RPC reader can overflow a frame before the new turn even starts.
+        options["excludeTurns"] = json!(true);
     } else {
         let tools=spec.tools.iter().filter(|t|t.transport=="callback").map(|t|{let k=&c.policy.tools[&t.name];json!({"type":"function","name":t.name,"description":k.description,"inputSchema":k.input_schema})}).collect::<Vec<_>>();
         if !tools.is_empty() {
@@ -89,10 +93,11 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let mut requests = std::collections::BTreeMap::<u64, (String, Instant)>::new();
     let receipt_timeout = Duration::from_millis(c.policy.steer_timeout_ms.unwrap_or(15_000));
     let mut next_request = 5_u64;
+    let mut calls = mcp_approval::PendingCalls::default();
     let mut phases = std::collections::HashMap::new();
     s.emit("run.input_accepted", json!({"nativeTurnId":turn}))
         .await?;
-    let mut pending = JoinSet::new();
+    let mut pending = JoinSet::<(Option<String>, Value)>::new();
     let mut buffered = std::collections::VecDeque::from(rpc.take_buffer());
     let mut plan_revision = 0;
     let mut usage_revision = 0;
@@ -112,7 +117,14 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                     }
                     continue;
                 },
-                r=pending.join_next(),if !pending.is_empty()=>{rpc.write(r.unwrap()?).await?;continue;},
+                r = pending.join_next(), if !pending.is_empty() => {
+                    let (call, mut reply) = r.unwrap()?;
+                    if let Some(id) = call {
+                        calls.revalidate(&id, &mut reply, s.cancelling());
+                    }
+                    rpc.write(reply).await?;
+                    continue;
+                },
                 Some(cmd)=steering.recv(), if requests.len() < 16 => {
                     let id = next_request;
                     next_request += 1;
@@ -153,9 +165,18 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                 .await?;
                 continue;
             }
-            pending.spawn(async move{match reverse(&session,&m,&id,&body).await{
-                Ok(v)=>json!({"id":id,"result":v}),Err(_)=>json!({"id":id,"error":{"code":-32601,"message":"unsupported or denied request"}})
-            }});
+            let call_id = if method == "mcpServer/elicitation/request" {
+                calls.take(data)
+            } else {
+                None
+            };
+            pending.spawn(async move {
+                let reply = match reverse(&session, &m, &id, &body, call_id.as_deref()).await {
+                    Ok(v) => json!({"id":id,"result":v}),
+                    Err(_) => json!({"id":id,"error":{"code":-32601,"message":"unsupported or denied request"}}),
+                };
+                (call_id, reply)
+            });
             continue;
         }
         if data["threadId"] != thread || (data["turnId"] != turn && data["turn"]["id"] != turn) {
@@ -200,16 +221,19 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
             }
             "item/started" | "item/completed" => {
                 let v = &data["item"];
+                let ended = method == "item/completed";
+                calls.observe(v, ended)?;
+                let mut phase = message_phase(v);
                 if v["type"] == "agentMessage"
                     && let Some(id) = v["id"].as_str()
                 {
-                    if method == "item/completed" {
-                        phases.remove(id);
-                    } else if let Some(phase) = message_phase(v) {
-                        phases.insert(id.to_owned(), phase.to_owned());
+                    if ended {
+                        phase = phase.or(phases.remove(id));
+                    } else if let Some(phase) = phase {
+                        phases.insert(id.to_owned(), phase);
                     }
                 }
-                item(s, v, method == "item/completed").await?
+                item(s, v, ended, phase).await?
             }
             "turn/diff/updated" if s.enabled("file-diffs") => {
                 if let Some(diff) = data["diff"].as_str() {

@@ -1,5 +1,7 @@
 # 安装后运行第一个 Agent
 
+当前源码请按 [0.6.4 三引擎升级与验收](engines-0.6.4.md) 安装和检查。下文的旧版本号只对应当时的发布归档或验收记录。
+
 固定版本安装以 [GitHub Release v0.6.2](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.2) 的归档为准。以下命令在空目录下载全部附件并校验 SHA-256。
 
 ```sh

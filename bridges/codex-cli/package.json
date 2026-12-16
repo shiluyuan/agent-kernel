@@ -1,0 +1,8 @@
+{
+  "name": "@shiluyuan/agent-kernel-codex-cli",
+  "version": "0.6.4",
+  "private": true,
+  "dependencies": {
+    "@openai/codex": "0.178.0"
+  }
+}

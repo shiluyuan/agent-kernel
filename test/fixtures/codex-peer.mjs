@@ -15,6 +15,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     roots = f.params.extraRoots;
     reply(f.id, {});
   } else if (f.method === "thread/start" || f.method === "thread/resume") {
+    if (f.method === "thread/resume") {
+      if (f.params.threadId !== thread || f.params.excludeTurns !== true)
+        throw Error("expected a metadata-only resume for this thread");
+    } else if ("excludeTurns" in f.params) {
+      throw Error("unexpected resume field on thread/start");
+    }
     sandbox = f.params.sandbox;
     developerInstructions = f.params.developerInstructions;
     reply(f.id, { thread: { id: thread } });
@@ -34,6 +40,26 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (f.method === "turn/start") {
     reply(f.id, { turn: { id: turn } });
     const text = f.params.input[0].text;
+    if (text === "resume with activity") {
+      const partial = { type: "agentMessage", id: "p", phase: "partial_answer" };
+      notice("item/started", { item: partial });
+      notice("item/agentMessage/delta", { itemId: partial.id, delta: "Draft" });
+      // Some providers omit the phase on the completed item.
+      notice("item/completed", { item: { type: "agentMessage", id: partial.id, text: "Draft" } });
+      for (const [agentThreadId, kind] of [
+        ["A", "started"], ["B", "started"], ["A", "interacted"],
+        ["B", "interrupted"], ["A", "completed"], ["C", "futureKind"],
+      ]) {
+        const item = { type: "subAgentActivity", id: agentThreadId + kind, agentThreadId, kind };
+        notice("item/started", { item });
+        notice("item/completed", { item });
+      }
+      notice("item/completed", {
+        item: { type: "agentMessage", id: "f", phase: "final_answer", text: "Final" },
+      });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
     if (text.startsWith("Template proof:")) {
       notice("item/completed", { item: { type: "agentMessage", id: "proof", text: JSON.stringify({text, developerInstructions}) } });
       notice("turn/completed", { turn: { id: turn, status: "completed" } });

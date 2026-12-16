@@ -26,8 +26,8 @@ jobs:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
           KERNEL_WORKTREE_PROOF: ${{ runner.temp }}/worktree-proof.json
         run: |
-          npm install --prefix "$RUNNER_TEMP/codex-cli" --no-audit --no-fund @openai/codex@0.147.0
-          KERNEL_CODEX_BIN="$RUNNER_TEMP/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
+          npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
+          KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - name: Verify the extracted distribution as a new consumer

@@ -1,9 +1,10 @@
 // Real Codex app-server and OS sandbox. Only the model's Responses endpoint is deterministic.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
@@ -11,22 +12,23 @@ import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 const codex = process.env.KERNEL_CODEX_BIN;
 assert.ok(codex, "Set KERNEL_CODEX_BIN to the pinned Codex CLI executable");
 const dir = await mkdtemp(join(tmpdir(), "kernel-native-"));
-const model = "gpt-5.6-luna";
+const model = "kernel-patch-fixture";
+const token = randomUUID();
+const path = dirname(process.execPath) + ":/usr/bin:/bin";
 let requests = 0,
   called = false,
   recollected = false,
   failure;
 function patchResponse(res, marker) {
-  const patch =
+  const input =
     "*** Begin Patch\n*** Update File: note.txt\n@@\n-state=pending\n+state=" +
     marker +
     "\n*** End Patch";
-  const input = "text(await tools.apply_patch(" + JSON.stringify(patch) + "))";
   const item = {
     id: "ctc_patch",
     type: "custom_tool_call",
     call_id: "call_patch",
-    name: "exec",
+    name: "apply_patch",
     input,
     status: "completed",
   };
@@ -80,7 +82,11 @@ function patchResponse(res, marker) {
 }
 const server = createServer(async (req, res) => {
   try {
-    if (req.method !== "POST" || req.url !== "/v1/responses") {
+    if (
+      req.method !== "POST" ||
+      req.url !== "/v1/responses" ||
+      req.headers.authorization !== "Bearer " + token
+    ) {
       res.writeHead(404);
       res.end();
       return;
@@ -89,6 +95,7 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
     assert.equal(body.model, model);
+    assert.equal(body.stream, true);
     requests++;
     const user = body.input
       .filter((i) => i.role === "user")
@@ -103,6 +110,10 @@ const server = createServer(async (req, res) => {
       sendTextResponse(res, model, memory, requests);
     } else if (!called) {
       assert.ok(marker);
+      assert.ok(
+        body.tools.some((t) => t.type === "custom" && t.name === "apply_patch"),
+        "Codex did not offer native apply_patch",
+      );
       called = true;
       patchResponse(res, marker);
     } else {
@@ -113,7 +124,7 @@ const server = createServer(async (req, res) => {
       assert.ok(result, "missing tool reply");
       const detail = JSON.stringify(result.output);
       if (
-        /unsupported custom tool call|operation not permitted|bwrap:.*failed/i.test(
+        /unsupported custom tool call|operation not permitted|bwrap:|bubblewrap|sandbox helper failed|apply_patch (?:verification )?failed/i.test(
           detail,
         )
       )
@@ -130,17 +141,57 @@ const server = createServer(async (req, res) => {
 });
 try {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const home = join(dir, "home");
-  await mkdir(home);
-  const codeHome = join(dir, "codex");
-  await mkdir(codeHome);
+  const home = join(dir, "home"),
+    codeHome = join(dir, "codex"),
+    temp = join(dir, "tmp"),
+    repositories = join(dir, "repositories"),
+    catalog = join(codeHome, "models.json");
+  await Promise.all([home, codeHome, temp, repositories].map((p) => mkdir(p)));
+  // Declare a structured model so the fixture requests the native patch
+  // directly. Do not rely on a built-in model's code-mode wrapper.
+  await writeFile(
+    catalog,
+    JSON.stringify({
+      models: [
+        {
+          slug: model,
+          display_name: model,
+          supported_reasoning_levels: [],
+          shell_type: "unified_exec",
+          visibility: "list",
+          supported_in_api: true,
+          priority: 1,
+          base_instructions: "Use only the native apply_patch tool.",
+          support_verbosity: false,
+          truncation_policy: { mode: "tokens", limit: 10000 },
+          experimental_supported_tools: [],
+          apply_patch_tool_type: "freeform",
+        },
+      ],
+    }),
+  );
   await writeFile(
     join(codeHome, "config.toml"),
-    'model_provider="fixture"\nmodel="' +
-      model +
-      '"\n[model_providers.fixture]\nname="fixture"\nbase_url="http://127.0.0.1:' +
-      server.address().port +
-      '/v1"\nwire_api="responses"\nenv_key="FIXTURE_KEY"\n',
+    [
+      'model_provider="fixture"',
+      "model=" + JSON.stringify(model),
+      "model_catalog_json=" + JSON.stringify(catalog),
+      // The generated repository contains only note.txt.
+      "project_doc_max_bytes=0",
+      'web_search="disabled"',
+      "features.shell_tool=false",
+      "features.plugins=false",
+      "check_for_update_on_startup=false",
+      "analytics.enabled=false",
+      "[model_providers.fixture]",
+      'name="fixture"',
+      'base_url="http://127.0.0.1:' + server.address().port + '/v1"',
+      'wire_api="responses"',
+      'env_key="FIXTURE_KEY"',
+      "supports_websockets=false",
+      "request_max_retries=0",
+      "stream_max_retries=0",
+    ].join("\n"),
   );
   const config = join(dir, "kernel.json");
   await writeFile(
@@ -162,8 +213,9 @@ try {
           env: {
             HOME: home,
             CODEX_HOME: codeHome,
-            FIXTURE_KEY: "local-fixture",
-            PATH: process.env.PATH,
+            TMPDIR: temp,
+            FIXTURE_KEY: token,
+            PATH: path,
             NO_PROXY: "localhost,127.0.0.1",
           },
         },
@@ -176,7 +228,16 @@ try {
     [fileURLToPath(new URL("./live-worktree.mjs", import.meta.url)), "native"],
     {
       stdio: "inherit",
-      env: { ...process.env, KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model },
+      env: {
+        HOME: home,
+        // Keep the clean primary outside the CLI's temporary write root.
+        TMPDIR: repositories,
+        PATH: path,
+        KERNEL_BIN: process.env.KERNEL_BIN,
+        KERNEL_WORKTREE_PROOF: process.env.KERNEL_WORKTREE_PROOF,
+        KERNEL_LIVE_CONFIG: config,
+        KERNEL_MODEL: model,
+      },
     },
   );
   const code = await new Promise((r, j) => {

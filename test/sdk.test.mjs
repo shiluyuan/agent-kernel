@@ -261,9 +261,15 @@ for (const mode of [
         events.filter((e) => e.type === "runtime.session_bound").length,
         1,
       );
+      if (engine === "dsh") {
+        const selected = hosted ? ["lookup"] : ask ? ["ask_user_question"] : [];
+        for (const request of api.requests)
+          assert.deepEqual(request.tools, selected);
+      }
       if (!acp && !ask) {
         await client.close();
         const resumed = [];
+        const priorRequests = api.requests.length;
         const next = await createKernelClient({
           binary,
           config: path,
@@ -293,6 +299,12 @@ for (const mode of [
           });
           const end = await next.completion;
           assert.equal(end.data.outcome, "succeeded", String(end.data.reason));
+          // Resuming a DSH session must not re-enable the previous run's tools.
+          if (engine === "dsh") {
+            assert.ok(api.requests.length > priorRequests);
+            for (const request of api.requests.slice(priorRequests))
+              assert.deepEqual(request.tools, []);
+          }
           assert.equal(
             resumed.find((e) => e.type === "runtime.session_bound").data
               .nativeSessionId,

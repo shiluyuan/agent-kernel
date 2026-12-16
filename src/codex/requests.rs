@@ -2,9 +2,16 @@ use crate::session::Session;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-pub(super) async fn reverse(s: &Session, method: &str, id: &Value, p: &Value) -> Result<Value> {
+pub(super) async fn reverse(
+    s: &Session,
+    method: &str,
+    id: &Value,
+    p: &Value,
+    call_id: Option<&str>,
+) -> Result<Value> {
     let req = format!("codex:{id}");
     match method {
+        "mcpServer/elicitation/request" => super::mcp_approval::answer(s, &req, p, call_id).await,
         "item/tool/call" => {
             let call = p["callId"].as_str().context("callId")?;
             let tool = p["tool"].as_str().context("tool")?;
