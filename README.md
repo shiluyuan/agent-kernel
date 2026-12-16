@@ -1,94 +1,57 @@
 # Agent Kernel
 
-[0.6.4 三引擎升级与验收](docs/engines-0.6.4.md) · [历史归档 v0.6.2](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.2) · [安装与验收](docs/first-run.md) · [版本说明与回退](docs/releases/v0.6.2.md) · [MIT 许可证](LICENSE)
+一次请求启动一个 Linux worker。你的后端选择模型引擎、工作区和授权工具，Kernel 负责启动进程、绑定原生会话、转发事件以及取消和清理。前端只需订阅后端允许展示的消息、计划和工具结果。
 
-通用 Rust Agent 执行内核。宿主提供一份已授权的执行请求，Kernel 启动指定引擎、绑定原生会话，回传可确认和重放的事件。Loom、Ark 和其他应用可以共用这一层，保留自己的会话权限、任务调度和界面。
+[下载 v0.6.4](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) · [首次运行](docs/first-run.md) · [模块目录](docs/modules.md) · [三引擎验收](docs/engines-0.6.4.md) · [升级与回退](docs/releases/v0.6.4.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)
 
-[用户扩展的注册、启停、Bot 默认值与按次选择](docs/extensions.md)
+## 先跑通一次对话
 
-| 接入 | 已实现的路径 |
-| --- | --- |
-| Codex CLI | app-server 双向 RPC、文本流、会话续接、原生问答和审批、宿主工具回调、MCP、进程清理 |
-| DeepSeek Harness | 官方 Node SDK、Messages 或 OpenAI Responses 模型网关、受限 sdk-minimal 配置、可选用户问答、最终正文和工具结果、会话续接 |
-| Claude Code | 官方 Agent SDK、流式正文、终稿、用量、受限 MCP 工具与审批、续接指定工作区的会话 |
-| ACP v1 | 官方 Rust SDK，经 stdio 连接多个具名 Agent。协商能力后创建或加载会话，处理流式消息、计划、工具和并发权限请求 |
-| ACP v2 | 编译 feature `acp-v2`，显式选择实验后端。支持独占新会话、文本、前台活动到 idle、关闭和 session 级取消 |
-| 自定义 CLI | 具名 bridge-v1 进程、策略允许的能力、版本握手、宿主工具与终态 |
-
-可按策略发现引擎并按每次运行协商能力。图片、Skills、轮内追加、代码差异、命令输出和模式选择的逐引擎支持见[外接应用矩阵](docs/external-apps.md)。
-
-## 一次运行多个任务
-
-从当前源码构建后，运行 `node examples/workflow.mjs`。示例用 SQLite 保存会话与执行进度，两个独立 worker 分别工作，第三个 worker 读取两份结果。整个过程使用本机回显程序，无需模型账号。新接口在当前源码和由此构建的包中可用。
-
-| 宿主要解决的问题 | 接入位置 |
-| --- | --- |
-| 任务依赖、并发上限、后台取消和中断后对账 | [工作流](docs/workflows.md) |
-| 为模型选择近期对话、摘要和授权记忆，分支会话 | [上下文管理](docs/context.md) |
-| 统计模型和工具耗时，按用量和版本化单价估算费用 | [运行指标](docs/telemetry.md) |
-| 使用指定网关验收连续运行、取消及恢复 | [部署验证](docs/verify-deployment.md) |
-
-## 第一次运行
-
-已有 Linux 发行包时，在解压目录运行以下命令。需要 Node.js 24。第一个示例启动真实 worker，用本地回显 Agent 检查进程通信、持久化和正常退出，通常数秒完成。
+使用 Linux x86_64 和 Node.js 24。已安装 GitHub CLI 的用户可在空目录下载 v0.6.4 附件。首次运行无需安装 Rust、SDK 或配置模型密钥。
 
 ```sh
-./bin/agent-kernel --version
-KERNEL_JOURNAL="$PWD/first-run.sqlite" node examples/quickstart.mjs
+gh release download v0.6.4 --repo shiluyuan/agent-kernel
+sha256sum -c SHA256SUMS &&
+  tar -xzf agent-kernel-0.6.4-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
+node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
-从源码运行时，先用 Rust 1.88 或以上版本执行 `cargo build --release --locked`，再运行同一条 Node 命令。[下载、校验与首次运行](docs/first-run.md)给出了从空目录开始的步骤和预期输出。
+已有解压目录时，从该目录运行 `node examples/quickstart.mjs`。从源码开发时，先在根目录执行 `cargo build --release --locked`，再运行同一条 Node 命令。其他安装方式见[首次运行](docs/first-run.md)。
 
-## 接入你的 Agent
+看到 `Hello from Agent Kernel` 和 `{"outcome":"succeeded","cleanup":"confirmed"}` 表示真实 worker 已通过本机回显 Agent 完成一次对话与清理。这个示例没有调用模型。继续在解压目录或源码根目录运行 `node examples/workflow.mjs`，可查看两个并行步骤怎样把结果交给第三步汇总。
 
-1. 在服务端配置工作区、允许使用的后端和能力。Codex 使用 app-server，DSH 和 Claude 使用自带的 Node bridge，具名 ACP v1 Agent 使用 acpAgents 注册。SDK bridge 需要 `npm ci --prefix bridges/sdk-node`。
-2. 运行 `bin/agent-kernel doctor --json --config kernel.json` 查看配置的程序。使用源码构建时，二进制路径为 `target/release/agent-kernel`。
-3. 运行 `node examples/run.mjs kernel.json codex "请总结这个工作区的说明"`。具名 ACP 使用 `node examples/run.mjs kernel.json acp-v1 "请整理这个问题" writing-agent`。
-4. 在宿主服务安装 Node 客户端，或按宿主协议自行实现 stdio 客户端。把已授权的公开事件发布给前端，任务交付由业务系统确认。
+## 搭建一个有界面的 Agent
 
-[Codex 完整配置](docs/first-run.md) · [ACP、DSH、Claude 和自定义后端](docs/external-apps.md) · [文档索引](docs/README.md)
+[从空目录安装](docs/first-run.md)给出了完整步骤、校验命令和常见错误。也可以直接从下面选一个入口。
 
-## 嵌入宿主
+| 目标 | 起点 |
+| --- | --- |
+| 启动可交互的本地应用 | 直接将授权后的事件发送给现有界面。拥有 Agent UI Kit 访问权限时，也可使用[可选界面集成](docs/first-run.md#启动配套界面) |
+| 接入现有 Node 服务 | 在 Kernel 根目录执行 `npm pack ./bindings/node --ignore-scripts`，把生成的客户端归档安装到服务端。[可运行的宿主示例](docs/first-run.md#安装-node-客户端) |
+| 接入其他语言 | 通过标准输入输出实现 [agent-kernel.host/1](docs/host-protocol.md)，按 [运行时事件](docs/runtime-events.md) 提交、确认和重放 |
+| 先检查执行顺序与数据归属 | 阅读 [SQLite 宿主](examples/run.mjs) 和 [持久化流程](docs/integration.md)。把已授权事件交给 HTTP 或 SSE 服务 |
 
-```js
-import {createKernelClient} from '@shiluyuan/agent-kernel-client';
+**部署边界**　客户端包提供控制接口，Linux 归档提供 worker 和运行示例。npm 注册表与 GitHub Release 分别发布。若目标版本尚无公开附件，可直接用源码构建。不要把引擎密钥、工作区绝对路径或完整运行日志发送给浏览器。
 
-const worker = await createKernelClient({
-  binary, config, commitEvent: storeAndProjectInOneTransaction,
-  invokeTool: dispatchAuthorizedTool
-});
-try {
-  await worker.start({
-    executionId, epoch, sessionId, runId, backend:'acp-v1', agentRef:'writing-agent',
-    input, workspaceRef:'project', policyRef:'default', requiredCapabilities:['stream']
-  });
-  const terminal = await worker.completion;
-  await recordOutcome(terminal.data);
-} finally {
-  await worker.close();
-}
-```
+## 选择执行引擎
 
-前台会话和后台任务分别使用独立 worker。宿主在接受任务时自行持久化任务卡并分配操作 ID。Kernel 的 `run.closed` 含原生结果与清理结果，宿主依据自己的业务回执决定任务是否交付。生产环境使用专用 Unix 身份、持久的引擎配置目录、受控工作区和宿主事务事件库。部署边界、实测版本及验收命令见[运行与验证](docs/release.md)。
+| 后端 | 0.6.4 复验组合 | 适用能力 |
+| --- | --- | --- |
+| `codex` | Codex CLI 0.178.0 | app-server、原生续接、审批、宿主工具、MCP、代码差异 |
+| `claude` | Claude Agent SDK 0.3.348，CLI 2.1.348 | 流式回复、用量、工作区会话续接、受限 MCP 工具与审批 |
+| `dsh` | DeepSeek Harness SDK 和 CLI 0.3.0-rc.2 | Messages 或 Responses、用户问答、会话续接、执行中补充 |
+| `acp-v1` | 具名外部 Agent | stdio 协商、会话加载、计划和并发权限请求 |
+| `acp-v2` | 可选实验特性 `acp-v2` | 独占新会话、文本和会话级取消 |
+| `bridge-v1` | 自定义进程 | 版本握手、宿主回调与终态。本机回显示例使用该接口 |
 
-[宿主协议](docs/host-protocol.md) · [运行时事件](docs/runtime-events.md) · [引擎配置与能力](docs/backends.md) · [发生中断后的恢复](docs/operations.md)
+[配置真实引擎](docs/first-run.md#配置真实引擎) · [后端与模型网关](docs/backends.md) · [逐引擎能力矩阵](docs/external-apps.md) · [Codex 部署探针](docs/deployment-probe.md)
 
-[Loom 与 Ark 接入指南](docs/host-scenarios.md)
+## 从示例扩展到产品
 
-## 验证改动
+宿主为每次执行持久化身份、授权范围与操作编号。收到 `run.closed` 后要分别检查执行结果、清理状态和业务交付回执。并发任务使用独立 worker。真实文件写入需要在目标账号、沙箱和实际挂载目录下单独验证。
 
-```sh
-cargo fmt --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
-cargo build --release --locked
-npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
-./scripts/package-linux.sh
-```
-
-[引擎与真实模型的验收记录](docs/release.md) · [贡献与测试约定](docs/contributing.md) · [配套 Agent UI Kit](https://github.com/shiluyuan/agent-ui-kit)
-
-[提示词模板与扩展管理](docs/extensions.md#可选提示词模板)支持在同一运行中选择模板、业务工具、MCP 和技能。参数按模板隔离，管理启停和每次运行的选择分别控制。
-
-[部署机 Codex 能力实测](docs/deployment-probe.md)可分别验证聊天、宿主工具回调和原生文件修改。
+- [工作流](docs/workflows.md)管理依赖、并发上限、取消和恢复。[上下文](docs/context.md)管理历史摘要、会话分支与授权记忆。
+- [用户扩展](docs/extensions.md)管理提示词模板、Skills、MCP 和宿主工具的注册、启停、Bot 默认值及单次选择。
+- [运行指标](docs/telemetry.md)记录模型、工具耗时和用量。[故障恢复](docs/operations.md)说明如何核对未完成的操作。
+- [业务接入示例](docs/host-scenarios.md)介绍如何把通用内核嵌入产品。[验证与发布](docs/release.md)和[贡献指南](docs/contributing.md)供维护者使用。

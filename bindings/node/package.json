@@ -8,6 +8,7 @@
     "directory": "bindings/node"
   },
   "type": "module",
+  "types": "./index.d.ts",
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -20,6 +21,8 @@
   "files": [
     "index.mjs",
     "event-scope.mjs",
+    "worker-frames.mjs",
+    "host-tool.mjs",
     "index.d.ts",
     "workflow.mjs",
     "workflow-plan.mjs",

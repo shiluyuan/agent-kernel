@@ -1,0 +1,29 @@
+import { Buffer } from "node:buffer";
+
+// Same limit for a newline-delimited frame in either direction, excluding LF.
+export const FRAME_LIMIT = 2 * 1024 * 1024;
+
+export async function readWorkerFrames(stream, receive) {
+  let parts = [];
+  let size = 0;
+  for await (const bytes of stream) {
+    let from = 0;
+    while (from < bytes.length) {
+      const at = bytes.indexOf(10, from);
+      const part = bytes.subarray(from, at < 0 ? bytes.length : at);
+      size += part.length;
+      if (size > FRAME_LIMIT) throw Error("Worker frame too large");
+      if (at < 0) {
+        parts.push(part);
+        break;
+      }
+      // Decode only a complete frame. A UTF-8 code point can span two reads.
+      const line = parts.length ? Buffer.concat([...parts, part], size) : part;
+      receive(JSON.parse(line.toString("utf8")));
+      parts = [];
+      size = 0;
+      from = at + 1;
+    }
+  }
+  if (size) throw Error("Kernel exited before shutdown completed");
+}

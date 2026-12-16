@@ -1,10 +1,64 @@
 # Agent Kernel host client
 
-Node.js 22+ client for a Linux Agent Kernel worker. The example with built-in SQLite uses Node.js 24. Install the client archive in your backend and keep the worker binary and trusted configuration on the backend host.
+Use this ESM package on a Node.js 22+ backend to start the Linux worker, store execution events, invoke approved host tools and control a run. The client ships separately from the worker binary. Use Node.js 24 for the bundled SQLite examples.
+
+## Try it in an empty backend
+
+Set `KERNEL_DIR` to the absolute path of the extracted 0.6.4 Linux distribution. The following commands build the client archive locally from that distribution and install it into an empty directory. If you already have `shiluyuan-agent-kernel-client-0.6.4.tgz`, skip the pack step and install that file instead.
 
 ```sh
-npm install ./shiluyuan-agent-kernel-client-0.6.3.tgz
+export KERNEL_DIR=/absolute/path/to/agent-kernel-0.6.4-linux-x86_64
+mkdir kernel-host
+cd kernel-host
+npm init -y
+npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts
+npm install ./shiluyuan-agent-kernel-client-0.6.4.tgz
+"$KERNEL_DIR/bin/agent-kernel" --version
+KERNEL_JOURNAL="$PWD/demo.sqlite" node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
+
+Expect `agent-kernel 0.6.4`, `Hello from Agent Kernel`, and a final event with `outcome: succeeded` and `cleanup: confirmed`. This checks the worker with an isolated echo agent and requires no model account.
+
+## Use your installed package
+
+The distribution includes a Node host that stores events in SQLite. Copy it into the directory above and switch the import to the package you just installed. The following example points it at a local echo bridge. It creates no interactive permissions.
+
+```sh
+sed 's|../bindings/node/index.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
+mkdir -p workspace
+node --input-type=module <<'JS'
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+const config = {
+  workspaces: { project: resolve("workspace") },
+  backends: {},
+  policies: {
+    default: {
+      backends: ["bridge-v1"], workspaces: ["project"],
+      bridgeAgents: ["echo"], capabilities: ["stream"]
+    }
+  },
+  bridgeAgents: {
+    echo: {
+      program: {
+        command: process.execPath,
+        args: [resolve(process.env.KERNEL_DIR, "examples/echo-bridge.mjs")]
+      },
+      capabilities: ["stream"]
+    }
+  }
+};
+await writeFile("kernel.json", JSON.stringify(config), { mode: 0o600 });
+JS
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
+node run.mjs kernel.json bridge-v1 "Hello from my host" echo
+```
+
+The reply includes `Hello from my host`. The new host writes `kernel-events.sqlite` in the current directory. For a model-backed agent, follow [the engine configuration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) and run `node run.mjs kernel.json codex "Summarize this workspace"` with your own approved configuration. The echo configuration only allows the echo bridge.
+
+## Client lifecycle
+
+In your own host, supply the paths, an execution envelope and a storage callback. TypeScript applications can import `KernelClientOptions`, `Execution`, `RuntimeEvent` and `KernelClient` as types from the same package. Validate event-specific data before projecting it into a user interface.
 
 ```js
 import { createKernelClient } from "@shiluyuan/agent-kernel-client";
@@ -23,9 +77,22 @@ try {
 }
 ```
 
-The application supplies the paths, execution envelope and storage callbacks. Return from commitEvent after the database commits. Preserve executionId, epoch and runtimeSequence for idempotent replay. One worker owns one execution. Use independent workers for concurrent jobs. The package includes TypeScript declarations for control methods, runtime events and shutdown errors.
+Return from `commitEvent` after the database commits. Preserve executionId, epoch and runtimeSequence for idempotent replay. One worker owns one execution. Use independent workers for concurrent jobs. The package includes TypeScript declarations for control methods, runtime events and shutdown errors.
 
 [Runnable installation guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) · [Host protocol](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-protocol.md) · [Operating the worker](https://github.com/shiluyuan/agent-kernel/blob/main/docs/operations.md)
+
+## Module map
+
+Import public functions from `@shiluyuan/agent-kernel-client`. Internal filenames are for contributors.
+
+| Need | Public entry | Source |
+| --- | --- | --- |
+| Run, cancel or resume | `createKernelClient` | `index.mjs` owns the process, `worker-frames.mjs` parses stdio, `event-scope.mjs` validates ownership and `host-tool.mjs` bounds callbacks |
+| Schedule dependent tasks | `createWorkflow`, `runWorkflowWorker` | `workflow.mjs`, `workflow-plan.mjs` |
+| Save and fork conversation state | `createSessionContext`, `createContextStore` | `context.mjs` |
+| Select task sources and summarize updates | `buildTaskContext`, `summarizeUserContext` | `task-context/` |
+| Run approved read-only tools | `openReadOnlyMcp`, `runReadOnlyMcp` | `local-mcp/` |
+| Measure execution | `createKernelTelemetry` | `telemetry.mjs` |
 
 ## Host orchestration
 
@@ -67,6 +134,6 @@ recall, an empty projection means skip that input. Keep the original record for
 explicit references and audit. Neither output changes a saved preference or grants
 any permission.
 
-## Managed local MCP sessions in the 0.6.3 Node client
+## Managed local MCP sessions
 
 For repeated calls to one allowlisted, read-only export, use `await openReadOnlyMcp(tool, { sdkDirectory, signal, timeoutMs })`. Keep the returned session private to its authorization scope. The startup signal only bounds connection setup. Recheck the grant and project before each call. Call `await session.close()` on revocation, restart and shutdown. A failed operation must not be blindly repeated. The one-shot `runReadOnlyMcp` remains available for existing hosts. This client remains compatible with the 0.6.2 worker.

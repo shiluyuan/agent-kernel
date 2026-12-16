@@ -1,47 +1,201 @@
-# 安装后运行第一个 Agent
+# 从空目录运行第一个 Agent
 
-当前源码请按 [0.6.4 三引擎升级与验收](engines-0.6.4.md) 安装和检查。下文的旧版本号只对应当时的发布归档或验收记录。
+准备 Linux、Node.js 24 和 npm。先用本地回显 Agent 验证进程通信与事件落盘，之后再接入模型。完成本页前两节不需要模型密钥。
 
-固定版本安装以 [GitHub Release v0.6.2](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.2) 的归档为准。以下命令在空目录下载全部附件并校验 SHA-256。
+## 1. 获取 Kernel
 
-```sh
-gh release download v0.6.2 --repo shiluyuan/agent-kernel
-sha256sum -c SHA256SUMS
-```
+**选择下面一条路径**。三条路径都会把 `KERNEL_DIR` 指向项目根目录，并设置 worker 的绝对路径 `KERNEL_BIN`。以下命令在同一个 shell 中运行。
 
-准备 Linux 和 Node.js 24，在已校验的下载目录继续操作。以下命令适用于 x86_64 产物。在其他 Linux 架构上可从源码构建。
+### 从 GitHub Release 下载
 
-```sh
-sha256sum -c agent-kernel-0.6.2-linux-x86_64.tar.gz.sha256
-tar xzf agent-kernel-0.6.2-linux-x86_64.tar.gz
-cd agent-kernel-0.6.2-linux-x86_64
-./bin/agent-kernel --version
-KERNEL_JOURNAL="$PWD/first-run.sqlite" node examples/quickstart.mjs
-```
-
-命令启动内置的本地回显示例、Rust worker 和 Node 宿主，在 SQLite 提交事件后确认。成功时输出 `Hello from Agent Kernel` 和含 `outcome: succeeded`、`cleanup: confirmed` 的终态。示例无需模型密钥。每次执行会创建独立的会话和执行 ID。first-run.sqlite 保留日志，可接着用 UI Kit 的示例渲染最后一轮。省略 KERNEL_JOURNAL 时临时日志随示例清理。
-
-从源码开发时运行 `cargo build --release --locked`，再执行相同的 Node 命令。用 KERNEL_BIN 可以显式指定绝对或相对于当前目录的 worker 路径。
-
-## 替换为真实引擎
-
-使用 Codex 时，给运行宿主的系统账号配置已授权的 CLI 和工作目录。在下面的 kernel.json 中填写实际绝对路径。策略 default 默认采用只读 Codex 沙箱。
-
-```json
-{
-  "workspaces": {"project": "/srv/my-app/workspace"},
-  "policies": {"default": {"backends": ["codex"], "workspaces": ["project"], "capabilities": ["stream"]}},
-  "backends": {"codex": {"command": "/usr/local/bin/codex", "args": ["app-server", "--listen", "stdio://"], "inheritEnv": ["HOME", "PATH", "CODEX_HOME"]}}
-}
-```
+在 [v0.6.4 发布页](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)确认附件可见后，使用 GitHub CLI 在空目录执行以下命令。GitHub Release 与 npm 注册表分别发布，安装时可直接使用下载的文件。
 
 ```sh
-./bin/agent-kernel doctor --json --config kernel.json
-node examples/run.mjs kernel.json codex "请用一句话介绍这个工作区"
+gh release download v0.6.4 --repo shiluyuan/agent-kernel
+sha256sum -c SHA256SUMS &&
+  tar -xzf agent-kernel-0.6.4-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
-如需指定模型，给宿主设置 KERNEL_MODEL。已配置的 CLI 从部署环境读取自己的凭据。doctor 展示程序路径的可执行状态，模型登录、工具可用性和会话恢复须通过实际运行验证。要接另一个 ACP 进程，参考[引擎注册与能力](external-apps.md)；DSH 和 Claude 的 SDK bridge 需要先执行 `npm ci --prefix bridges/sdk-node`。
+### 已有 Linux 归档
 
-## 接到业务服务
+将 `agent-kernel-0.6.4-linux-x86_64.tar.gz` 与同名的 `.sha256` 校验文件放在一个空目录中，在该目录运行以下命令。预编译文件适用于兼容的 Linux x86_64 环境。
 
-从解压目录执行 `npm pack ./bindings/node`，在宿主工程执行 `npm install /absolute/path/shiluyuan-agent-kernel-client-0.6.2.tgz`。业务服务导入 createKernelClient，为每次执行分配身份，把 commitEvent 绑定到数据库事务。前端只订阅宿主已经发布的事件。参见[宿主接口与持久化](integration.md)和[前端首次接入](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/first-run.md)。
+```sh
+sha256sum -c agent-kernel-0.6.4-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf agent-kernel-0.6.4-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
+```
+
+### 从源码构建
+
+需要 Git 和 Rust 工具链。0.6.4 的 Linux 验收使用 Rust 1.100.1。已有源码时跳过克隆，直接进入源码根目录并确认 `Cargo.toml` 对应目标版本。未取得标签时也可以从已核对版本的源码快照构建。
+
+```sh
+git clone --branch v0.6.4 --depth 1 https://github.com/shiluyuan/agent-kernel.git
+cd agent-kernel
+cargo build --locked --release
+export KERNEL_DIR="$PWD"
+export KERNEL_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/agent-kernel")"
+```
+
+要交给其他人安装，在源码根目录执行 `./scripts/package-linux.sh`。构建结果和校验文件位于 `target/packages/`。若使用没有 Git 元数据的源码快照，请先给 `SOURCE_DATE_EPOCH` 设置一个 Unix 秒数作为打包时间。
+
+## 2. 运行并检查本地结果
+
+```sh
+"$KERNEL_BIN" --version
+export DEMO_DIR="$(mktemp -d)"
+export KERNEL_JOURNAL="$DEMO_DIR/first-run.sqlite"
+node "$KERNEL_DIR/examples/quickstart.mjs"
+```
+
+预期看到版本、回显字符串以及最后的执行结果。
+
+```text
+agent-kernel 0.6.4
+Hello from Agent Kernel
+{"outcome":"succeeded","cleanup":"confirmed"}
+```
+
+示例启动真实 worker，在临时工作区创建一个 `bridge-v1` 回显进程，通过 [Node 宿主](../examples/run.mjs) 把事件提交到 SQLite。终态写到标准错误流，正文写到标准输出流。每次执行都有独立 ID。可以从命令行读回最近一次终态。
+
+```sh
+node --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(process.env.KERNEL_JOURNAL, { readOnly: true });
+const { event } = db.prepare("SELECT event FROM events ORDER BY rowid DESC LIMIT 1").get();
+console.log(JSON.parse(event).type);
+db.close();
+JS
+```
+
+预期输出 `run.closed`。想试多步骤任务可运行 `node "$KERNEL_DIR/examples/workflow.mjs"`，确认输出中有 `"status":"succeeded"`。该示例使用另一份临时数据库，结束后自动清理。
+
+## 安装 Node 客户端
+
+客户端是服务端进程控制库。新建一个独立的应用目录，直接从已选版本打出客户端包并安装，无需依赖 npm 注册表是否已有该版本。
+
+```sh
+mkdir "$DEMO_DIR/host"
+cd "$DEMO_DIR/host"
+npm init -y
+npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts
+npm install ./shiluyuan-agent-kernel-client-0.6.4.tgz
+node --input-type=module -e 'import { createKernelClient } from "@shiluyuan/agent-kernel-client"; console.log(typeof createKernelClient)'
+```
+
+输出 `function` 表示客户端可导入。已有服务端项目时，直接安装该 `.tgz` 即可。把[完整宿主示例](../examples/run.mjs)复制到独立应用，改用刚安装的包。下面还会在独立应用里写一份不需要凭据的本地测试配置。
+
+```sh
+sed 's|\.\./bindings/node/index\.mjs|@shiluyuan/agent-kernel-client|' \
+  "$KERNEL_DIR/examples/run.mjs" > run.mjs
+node --input-type=module <<'JS'
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const program = {
+  command: process.execPath,
+  args: [join(process.env.KERNEL_DIR, "examples/echo-bridge.mjs")]
+};
+const config = {
+  workspaces: { project: process.cwd() },
+  backends: {},
+  policies: { default: {
+    backends: ["bridge-v1"], workspaces: ["project"],
+    bridgeAgents: ["echo"], capabilities: ["stream"]
+  }},
+  bridgeAgents: { echo: { program, capabilities: ["stream"] } }
+};
+writeFileSync("echo.json", JSON.stringify(config, null, 2), { mode: 0o600 });
+JS
+node run.mjs echo.json bridge-v1 "Hello from my app" echo
+```
+
+看到 `Hello from my app` 和确认清理的成功终态后，就可以把 `commitEvent` 接到实际数据库。以 `executionId`、`epoch`、`runtimeSequence` 组成幂等键。先提交事件与授权投影，再让回调返回。示例遇到审批默认拒绝，遇到需用户回答的问题会取消。交互产品由宿主实现审批、提问和权限校验，详见[接入流程](integration.md)。
+
+## 启动配套界面
+
+Kernel 可独立使用。把后端的已授权投影通过 SSE 或 HTTP 返回给你自己的界面，浏览器只需要处理消息、交互和执行状态。先使用前面创建的独立宿主验证对话，再按[运行时事件](runtime-events.md)映射 UI。不要把完整运行日志、进程配置或模型凭据发给浏览器。
+
+已有 Agent UI Kit 访问权限时，可以按照该项目的接入说明运行可选界面示例。没有配套 UI 的访问权限也可以继续下面的全部步骤。
+
+## 配置真实引擎
+
+在前面创建的 `$DEMO_DIR/host` 目录继续操作。只安装要使用的引擎。下面的安装命令需要访问 npm，只有最后发送问题时才可能产生模型费用。
+
+```sh
+# Codex
+npm ci --prefix "$KERNEL_DIR/bridges/codex-cli" --ignore-scripts
+# Claude 或 DSH
+npm ci --prefix "$KERNEL_DIR/bridges/sdk-node"
+```
+
+两个目录都已安装时运行 `node "$KERNEL_DIR/scripts/verify-engines.mjs"`。只装上面第二个目录时追加 `--sdk-only`。检查器核对版本，不会发起推理。
+
+先用服务账号准备一个独立的空白工作区。将下方第一行改为要运行的后端名 `codex`、`claude` 或 `dsh`。示例只把选中的后端写入配置，凭据由运行环境注入。每个服务账号应有独立的可写配置目录。
+
+```sh
+export ENGINE=codex
+cd "$DEMO_DIR/host"
+mkdir -p "$DEMO_DIR/workspace"
+node --input-type=module <<'JS'
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const { ENGINE: name, KERNEL_DIR: root, DEMO_DIR: demo } = process.env;
+const bridge = {
+  command: process.execPath,
+  args: [join(root, "bridges/sdk-node/bridge.mjs")]
+};
+const programs = {
+  codex: {
+    command: join(root, "bridges/codex-cli/node_modules/.bin/codex"),
+    args: ["app-server", "--listen", "stdio://"],
+    inheritEnv: ["HOME", "PATH", "CODEX_HOME"]
+  },
+  claude: {
+    ...bridge,
+    inheritEnv: ["HOME", "PATH", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"]
+  },
+  dsh: {
+    ...bridge,
+    inheritEnv: ["HOME", "PATH", "DSH_HOME", "DSH_OPENAI_BASE_URL", "DSH_OPENAI_API_KEY"]
+  }
+};
+if (!Object.hasOwn(programs, name)) throw Error("Select codex, claude or dsh");
+const config = {
+  workspaces: { project: join(demo, "workspace") },
+  policies: { default: {
+    backends: [name], workspaces: ["project"], capabilities: ["stream", "native-resume"]
+  }},
+  backends: { [name]: programs[name] }
+};
+writeFileSync("kernel.json", JSON.stringify(config, null, 2), { mode: 0o600 });
+JS
+"$KERNEL_BIN" doctor --json --config kernel.json
+```
+
+| 后端 | 运行前准备 |
+| --- | --- |
+| `codex` | 给服务账号配置已授权的 Codex CLI 和 `CODEX_HOME`。默认采用只读沙箱。使用其他 CLI 路径时，修改配置中的 `command` |
+| `claude` | 使用允许 Messages 的服务，注入 `ANTHROPIC_API_KEY`，按需设置 `ANTHROPIC_BASE_URL`。使用令牌认证时按服务要求改成 `ANTHROPIC_AUTH_TOKEN` |
+| `dsh` | 本例走 Responses。设置 `DSH_HOME`、带 API 前缀的 `DSH_OPENAI_BASE_URL`、`DSH_OPENAI_API_KEY` 和明确的 `KERNEL_MODEL`。使用 Messages 时改用[另一组环境变量](backends.md) |
+
+确认使用账号、模型、工作区和费用范围后，将下方的模型名替换为实际可用的名称。
+
+```sh
+KERNEL_MODEL=your-model node run.mjs kernel.json "$ENGINE" "只回答 19 加 23 的结果"
+```
+
+## 常见问题
+
+| 现象 | 检查方法 |
+| --- | --- |
+| 找不到二进制或模块 | 核对 `"$KERNEL_BIN" --version`、`node --version` 和绝对路径。客户端包不含 worker |
+| `doctor` 返回 `installed_unverified` | 程序存在且可执行。继续运行一次授权的真实请求，核对输出、执行结果和清理状态 |
+| `policy denies backend/workspace` | 让请求的 backend、workspaceRef 和 policyRef 与服务端允许的范围一致 |
+| 文件修改失败 | 在实际账号和挂载条件下运行[部署探针](deployment-probe.md)。只开放已验证的能力，不要关闭沙箱 |
+| 续接失败 | 核查账号、工作区、原生会话和引擎版本。仅在确认归属后使用 `KERNEL_RESUME`，跨引擎移交用[授权上下文](context.md) |
+
+临时目录 `$DEMO_DIR` 含本例的宿主代码、运行日志和测试工作区。需要保留日志时请移入受控存储。更多示例见[模块目录](modules.md)和[三引擎复验](engines-0.6.4.md)。

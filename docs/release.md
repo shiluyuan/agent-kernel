@@ -1,10 +1,27 @@
 # 接入与发布验证
 
-当前源码请按 [0.6.4 三引擎升级与验收](engines-0.6.4.md) 安装和检查。下文的旧版本号只对应当时的发布归档或验收记录。
+**0.6.4** · [首次运行](first-run.md) · [版本说明](releases/v0.6.4.md) · [三引擎升级与验收](engines-0.6.4.md) · [源码模块](modules.md)
 
-部署单元是 Linux Rust worker。DSH、Claude 使用 Node.js 24 和固定 SDK bridge。宿主负责账号认证、不同用户的工作区隔离、任务队列、事务存储和产物授权。每个 worker 一次执行，JSON-RPC 通过 stdio 传输；可在宿主现有 HTTP 或 SSE 服务后部署。
+## 当前版本的验收范围
 
-## 基线与持续适用的验证记录
+| 检查 | 0.6.4 实测 |
+| --- | --- |
+| 离线回归 | 19 项 Rust 测试、189 项 Node 测试通过，包含真实 CLI 连接本地测试服务的场景 |
+| 三引擎 | Codex 0.178.0、Claude Agent SDK 0.3.348 配 CLI 2.1.348、DSH SDK 与 CLI 0.3.0-rc.2 均通过真实 DeepSeek Flash 的对话、续接、MCP 和流式取消 |
+| Linux 原生编辑 | [独立工作树测试](https://github.com/shiluyuan/agent-kernel/actions/runs/49759971156/job/153292174847)通过。使用真实 Codex CLI 和可重复的本地模型响应。目标部署仍须完成[分项探针](deployment-probe.md) |
+| 升级与回退 | 旧任务在原 worker 上完成审批，新任务可切换到 0.6.4 并退回 0.6.2 |
+
+## 发布物与安装
+
+- Linux 归档提供 worker、宿主客户端、引擎安装清单、SDK bridge、协议和示例。单独的客户端 `.tgz` 供 Node 服务安装，不含 Rust worker。
+- 下载整组 GitHub 附件时校验 `sha256sum -c SHA256SUMS`。本地脚本仅生成 Linux 归档和配套的 `.sha256` 文件。在源码根目录运行 `npm pack ./bindings/node --ignore-scripts` 可另行打出客户端。
+- npm 注册表独立发布。不要仅凭 Git 标签判断某版本可通过注册表安装。
+
+部署单元是 Linux Rust worker。DSH、Claude 使用 Node.js 24 和固定 SDK bridge。宿主负责账号认证、不同用户的工作区隔离、任务队列、事务存储和产物授权。每个 worker 一次执行，JSON-RPC 通过 stdio 传输。可以把 worker 部署在宿主已有的 HTTP 或 SSE 服务后。
+
+## 历史基线
+
+以下表格记录早期引擎版本的结果。当前安装请使用上面的 0.6.4 版本组合。
 
 | 路径 | 本次验证 |
 | --- | --- |
@@ -29,7 +46,9 @@
 
 Codex 0.172.0-alpha.2 在本环境创建线程时，系统拒绝其 bwrap 的 NETLINK_ROUTE 操作。0.147.0 的只读配置在同一环境完成了以上真实调用。其他版本按实际部署环境验证。
 
-## 复现
+## 从源码复验
+
+以下命令执行基础检查。完整的三引擎和原生取消用例见[三引擎复验](engines-0.6.4.md)。
 
 ```sh
 cargo fmt --check
@@ -57,7 +76,7 @@ KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Comp
 
 ## 依赖与发行包
 
-桥接依赖由 npm 锁文件固定。该归档中的 DSH 使用 0.2.2-rc.5，覆盖 MCP Client、fflate 和 undici 的修复版本，并将兼容的 Zod 4 依赖收敛为单一实例。重建依赖后运行 `npm audit --prefix bridges/sdk-node --omit=dev`。Rust 使用 `cargo package --locked` 打包并从归档重新编译，归档仅含二进制与库源代码、契约、说明和 Cargo 元数据。使用 SDK bridge 的宿主需另装对应的 Node 目录。
+SDK 和 Codex CLI 分别使用 `bridges/sdk-node`、`bridges/codex-cli` 的 npm 锁文件。0.6.4 固定 DSH SDK 和 CLI 为 0.3.0-rc.2，避免两个发布标签不同步导致混装。重建依赖后运行 `npm audit --prefix bridges/sdk-node --omit=dev`。Rust 使用 `cargo package --locked` 打包并从归档重新编译，归档仅含二进制与库源代码、契约、说明和 Cargo 元数据。使用 SDK bridge 的宿主需另装对应的 Node 目录。
 
 ## 配置约定
 

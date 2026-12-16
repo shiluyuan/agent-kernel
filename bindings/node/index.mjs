@@ -2,7 +2,8 @@ import { bindSource, validateSource } from "./event-scope.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { Buffer } from "node:buffer";
+import { dispatchHostTool } from "./host-tool.mjs";
+import { readWorkerFrames } from "./worker-frames.mjs";
 
 export class KernelCloseTimeoutError extends Error {
   constructor(lease, committed, acknowledged) {
@@ -142,46 +143,6 @@ export async function createKernelClient({
       lease && lease.executionId === v.executionId && lease.epoch === v.epoch
     );
   }
-  // A tool may already have committed externally. Never retry a timeout.
-  async function handleTool({ id, params }) {
-    if (tools.signal.aborted) return;
-    if (!owns(params) || !invokeTool)
-      return write({ jsonrpc: "2.0", id, result: { status: "denied", error: "Tool unavailable" } });
-    const ctrl = new AbortController();
-    const signal = AbortSignal.any([ctrl.signal, tools.signal]);
-    let timer, result, onAbort;
-    try {
-      if (toolTimeoutMs !== undefined)
-        timer = setTimeout(() => ctrl.abort(), toolTimeoutMs);
-      // A host can ignore its signal. Retire this waiter anyway and ignore
-      // any subsequent fulfillment or rejection of its underlying promise.
-      const aborted = new Promise((resolve) => {
-        onAbort = () => resolve(undefined);
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
-      result = await Promise.race([invokeTool(params, signal), aborted]);
-    } catch {
-      result = { status: "unknown", error: "Host tool failed" };
-    } finally {
-      clearTimeout(timer);
-      if (onAbort) signal.removeEventListener("abort", onAbort);
-    }
-    if (tools.signal.aborted) return;
-    if (ctrl.signal.aborted)
-      result = { status: "unknown", error: "Host tool deadline exceeded" };
-    // Encode once. Cycles, unsupported values and oversized tool output must
-    // not tear down the worker or cause a second invocation.
-    try {
-      const line = JSON.stringify({ jsonrpc: "2.0", id, result });
-      if (Buffer.byteLength(line) <= 2 * 1024 * 1024) return writeLine(line);
-    } catch {
-      // The public error must not contain data from the private callback.
-    }
-    return write({
-      jsonrpc: "2.0", id,
-      result: { status: "unknown", error: "Tool result could not be encoded" },
-    });
-  }
   function receive(frame) {
     if (frame.jsonrpc !== "2.0") throw Error("Invalid worker frame");
     if (frame.method === "runtime.event") {
@@ -217,7 +178,13 @@ export async function createKernelClient({
       return;
     }
     if (frame.method === "host.tool.invoke") {
-      void handleTool(frame).catch(fatal);
+      void dispatchHostTool(frame, {
+        signal: tools.signal,
+        owns,
+        invokeTool,
+        toolTimeoutMs,
+        writeLine,
+      }).catch(fatal);
       return;
     }
     const r = pending.get(frame.id);
@@ -231,21 +198,8 @@ export async function createKernelClient({
     } else r.resolve(frame.result);
   }
   (async () => {
-    let tail = Buffer.alloc(0);
-    const max = 2 * 1024 * 1024;
-    for await (const bytes of child.stdout) {
-      const all = Buffer.concat([tail, bytes]);
-      let from = 0,
-        at;
-      while ((at = all.indexOf(10, from)) >= 0) {
-        if (at - from > max) throw Error("Worker frame too large");
-        receive(JSON.parse(all.toString("utf8", from, at)));
-        from = at + 1;
-      }
-      tail = all.subarray(from);
-      if (tail.length > max) throw Error("Worker frame too large");
-    }
-    if (tail.length || !closing || pending.size)
+    await readWorkerFrames(child.stdout, receive);
+    if (!closing || pending.size)
       throw Error("Kernel exited before shutdown completed");
   })().catch(fatal);
   try {

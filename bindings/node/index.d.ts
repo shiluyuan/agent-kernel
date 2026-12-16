@@ -145,7 +145,7 @@ export interface KernelClient {
     }[];
   }>;
   start(spec: Execution): Promise<unknown>;
-  replay(after?: string): Promise<unknown>;
+  replay(after?: string): Promise<{ through: string }>;
   steerAndWait(
     expectedTurnId: string,
     input: string,
@@ -161,20 +161,20 @@ export interface KernelClient {
   cancel(
     scope?: "turn" | "session",
     clientRequestId?: string,
-  ): Promise<unknown>;
+  ): Promise<{ state: "requested" | "already_closed" }>;
   answer(
     requestId: string,
     answers: Record<string, string | string[]>,
     clientRequestId?: string,
-  ): Promise<unknown>;
+  ): Promise<{ accepted: true }>;
   resolveApproval(
     requestId: string,
     optionId: string,
     clientRequestId?: string,
-  ): Promise<unknown>;
+  ): Promise<{ accepted: true }>;
   close(): Promise<void>;
 }
-export function createKernelClient(options: {
+export interface KernelClientOptions {
   binary: string;
   config: string;
   commitEvent: (event: RuntimeEvent, signal: AbortSignal) => unknown;
@@ -184,7 +184,8 @@ export function createKernelClient(options: {
   env?: Record<string, string | undefined>;
   requestTimeoutMs?: number;
   closeTimeoutMs?: number;
-}): Promise<KernelClient>;
+}
+export function createKernelClient(options: KernelClientOptions): Promise<KernelClient>;
 
 export * from "./workflow.js";
 export * from "./context.js";

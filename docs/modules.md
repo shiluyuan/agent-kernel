@@ -1,0 +1,47 @@
+# 源码模块目录
+
+使用现有接口时，先从[本地示例](first-run.md)开始。维护代码时，按下表找到责任模块。路径均相对仓库根目录。Linux 归档含可执行文件、两个 Node 目录、协议和示例。Rust 源码与测试在[源码仓库](https://github.com/shiluyuan/agent-kernel)。
+
+## 从请求到界面
+
+1. 应用服务确认用户、会话和工作区权限，持久化本次执行 ID。参考 [examples/run.mjs](../examples/run.mjs)。
+2. Node 通过 `createKernelClient` 启动 worker。其他语言可对接 [JSON-RPC 协议](host-protocol.md)。
+3. worker 读取策略，确认后端允许的能力，启动原生引擎并绑定会话。引擎负责模型循环。
+4. 宿主在 `commitEvent` 中提交事件和公开投影，客户端随后确认。浏览器只读取授权后的展示数据。
+5. 宿主等待 `run.closed`，检查执行、清理与业务回执，最后关闭客户端。中断或未知的外部操作需[先对账再重试](operations.md)。
+
+## 给应用开发者
+
+| 需求 | 目录或文件 | 入口 |
+| --- | --- | --- |
+| 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
+| 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
+| 会话分支、任务上下文和历史回忆 | `bindings/node/context.mjs`、`bindings/node/task-context/` | [上下文管理](context.md) |
+| 本地只读 MCP 会话 | `bindings/node/local-mcp/` | [扩展与授权边界](extensions.md) |
+| 用量、耗时与成本估算 | `bindings/node/telemetry.mjs` | [运行指标](telemetry.md) |
+| 事件协议与样本 | `docs/contracts/`、`docs/examples/` | [事件字段](runtime-events.md)、[传输样本](examples/host-trace.jsonl) |
+| 生产部署自查 | `examples/probe-codex.mjs`、`examples/verify-deployment.mjs` | [Codex 探针](deployment-probe.md)、[网关验收](verify-deployment.md) |
+
+## 给引擎维护者
+
+| 责任 | 实现 | 回归入口 |
+| --- | --- | --- |
+| CLI、配置与可用能力 | `src/main.rs`、`src/config.rs`、`src/catalog.rs` | `test/worker.test.mjs` |
+| 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mjs`、`test/client-scope.test.mjs`、`test/worker-frames.test.mjs` |
+| 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs` |
+| Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mjs`、`test/native-worktree.mjs` |
+| SDK 进程与自定义 bridge | `src/bridge.rs`、`bridges/sdk-node/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
+| DSH 配置、工具和执行中补充 | `bridges/sdk-node/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |
+| Claude 会话、消息和审批 | `bridges/sdk-node/claude.mjs` | `test/claude-native.mjs` |
+| 兼容 ACP 的外部进程 | `src/acp.rs`、`src/acp_*.rs`、`src/acp2.rs` | `test/acp.test.mjs`、`test/acp-handshake.test.mjs` |
+| 工具授权、MCP 配置与转发 | `src/mcp.rs`、`src/relay.rs` | `test/mcp-registry.test.mjs`、`test/mcp-transports.test.mjs` |
+| 提示词、附件与扩展注册 | `src/prompt.rs`、`src/attachments.rs`、`src/extension*.rs` | `test/extensions.test.mjs` |
+| 按版本安装和回退 | `scripts/package-linux.sh`、`scripts/verify-engines.mjs`、`bridges/codex-cli/` | `test/packaged.mjs`、`test/upgrade.mjs` |
+
+## 如何选择扩展点
+
+- 新增一个产品工具时，由后端登记参数、授权范围和副作用回执，再选择宿主回调或 MCP。模型请求不能替代用户授权。
+- 新增一个命令行 Agent 时，优先复用[具名 ACP 或 bridge-v1 进程](external-apps.md)。需要原生适配时，同步维护能力声明、启动协商、事件映射、取消与恢复测试。
+- 新增展示方式时，在 UI Kit 的适配器或产品界面实现。若确实需要新运行时事实，先更新 `docs/contracts/` 与协议样本，再调整 worker、客户端和展示投影。
+
+[架构与生命周期](architecture.md) · [验证和回退](release.md) · [文档索引](README.md)
