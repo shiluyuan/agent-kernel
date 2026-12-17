@@ -64,8 +64,21 @@ test(
       timeoutSeconds: 40,
       async onEvent(event, client) {
         if (event.type === "approval.requested") {
-          // Hold the commit (and its ACK) while the bridge fills the ordinary window.
-          await new Promise((done) => setTimeout(done, 1000));
+          // The previous event has been acknowledged. Hold this ACK until
+          // the normal window (including this request) is actually full.
+          // At the exact tail, replay returns a watermark with zero frames.
+          const tail = String(BigInt(event.runtimeSequence) + 2048n - 1n);
+          const deadline = performance.now() + 10000;
+          for (;;) {
+            try {
+              assert.equal((await client.replay(tail)).through, tail);
+              break;
+            } catch (error) {
+              if (error.kind !== "replay_unavailable" || performance.now() >= deadline)
+                throw error;
+              await new Promise((done) => setTimeout(done, 25));
+            }
+          }
           await client.resolveApproval(event.data.requestId, "yes", "decision");
         }
       },

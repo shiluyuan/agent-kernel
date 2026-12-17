@@ -1,6 +1,6 @@
 # 用 Host SDK 搭建多会话应用
 
-如果希望先看到界面，按 [UI Kit 的工作台指南](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/create-agent.md)生成 `workspace`。这条路线只需要两个基座，无需 Ark。已有登录系统和 API 时，可以单独使用下面的 Node.js 模块。
+先做界面可按[产品快速接入](product-quickstart.md#生成独立应用)生成 React 或 Vue 3 项目。六种模板中，`workspace` 提供多会话工作台，`multi-agent` 支持三位助手并行回复，这两种模板都使用 Host SDK。已有登录系统和 API 时，可以单独使用下面的 Node.js 模块。
 
 ## 选对组件
 
@@ -9,9 +9,9 @@
 | Rust worker | 0.6.4 | [正式 Linux 发行包](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)中的 `bin/agent-kernel`，执行一轮请求 |
 | Node 客户端 | 0.7.0-rc.1 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
 | Host SDK | 0.1.0-rc.1 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
-| UI Kit | 0.15.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
+| UI Kit | 0.16.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
 
-Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。多会话工作台从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
+Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。工作台和多助手模板从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
 
 ## 独立验证后端
 
@@ -80,7 +80,51 @@ try {
 }
 ```
 
-`created` 表示接单结果。执行成败以该 `runId` 的终态为准。新消息要换新的请求编号，丢回执时重试沿用原编号与原内容。并发发送到同一会话会收到 `BUSY`。不同会话可同时执行，部署时请按用户和总资源设置并发上限。
+## 同一房间里并行运行三位助手
+
+[多助手模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/team.js)把房间作为界面分组。策划、工程和评审各有一个会话，服务端分别接单、订阅历史和保存原生续接标识。选中三人就会启动三次执行。单独追问评审时，另外两人的历史不变。
+
+在上例 `try` 块的末尾、`finally` 之前加入下面的代码。假设 `ownerId` 已通过认证，服务端已核准房间和成员。示例把请求保留在内存中，跨进程恢复时应从持久化的发件记录取得原请求。
+
+```js
+const room = crypto.randomUUID();
+const members = ["plan", "build", "review"].map((role) => ({
+  scope: { ownerId: "local", sessionId: `team_${room}_${role}` },
+  request: { clientRequestId: crypto.randomUUID(), input: "给出一次升级的验收要点" }
+}));
+const send = ({ scope, request }) => host.start(scope, request);
+const results = await Promise.allSettled(members.map(send));
+await Promise.all(results.map(async (result, i) => {
+  const { scope } = members[i];
+  if (result.status === "rejected") {
+    console.warn(scope.sessionId, result.reason.code);
+    return;
+  }
+  const { runId, created } = result.value;
+  const signal = AbortSignal.timeout(15000);
+  for await (const page of host.pages(scope, { signal })) {
+    const end = page.events.find(e => e.runId === runId && e.type === "run.status");
+    if (end) {
+      console.log(scope.sessionId, runId, created, end.data.status);
+      return;
+    }
+  }
+  console.warn(scope.sessionId, runId, "请核对历史");
+}));
+```
+
+`Promise.allSettled` 保留每个成员的受理结果。某一位失败时，其余成员可能已经执行。按下表处理单独的请求。
+
+| 情况 | 宿主处理 |
+| --- | --- |
+| 发送后没有收到回执 | 重新鉴权，沿用原 `ownerId`、`sessionId`、`clientRequestId` 和原文，例如 `await send(members[1])`。已受理时返回原 `runId`、当前状态和 `created: false`，即使已经取消或结束也不会重跑 |
+| 两位成员碰巧使用相同请求编号 | 存储按 `(ownerId, sessionId, clientRequestId)` 去重。不同会话独立接单，各有自己的公开序号和游标 |
+| 同一会话改写原请求 | 原编号配不同输入会收到 `CONFLICT`。有意发送新消息或重新执行已结束任务时，创建新编号。同一会话仍有活动执行时，新请求返回 `BUSY` |
+| 只停止工程成员 | 用该成员的 `scope` 与已受理的 `runId` 调用 `await host.cancel(scope, runId)`。串用其他成员的运行会返回 `STALE_LEASE`。`requested: true` 仅表示已请求停止，最终以对应的 `run.status` 为准 |
+
+`created: true` 表示本次接单创建了执行。实际完成情况通过 `host.history` 或 `host.pages` 查询。数据连接断开不会取消执行。模板中的草稿和未确认请求仅留在当前页面，刷新后先核对已保存的历史。
+
+**本机模板的边界**　[示例服务](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/server.mjs)监听 `127.0.0.1`，多助手固定使用 `local-team`，三位成员共用 `project` 工作区和 `default` 策略。会话历史独立，成员仍可访问策略允许的同一批文件。真实模型模式由服务端选择角色提示词，按成员分别发起请求。使用 `systemPrompt` 时，除 `stream` 和 `native-resume` 外，还要在服务端策略中允许 `system-prompt`。Codex 创建和续接线程时都把角色提示传给 `developerInstructions`。若要隔离文件访问，为各成员分别授权工作区和工具。多人服务还要在读取历史、订阅事件及执行控制前核对成员权限，按账号及服务容量限制并发。
 
 ## 连接已有前端
 
@@ -107,7 +151,7 @@ try {
 
 ## 回归
 
-在源码根目录执行以下命令。将 `CANDIDATE_DIR` 指向解压后的候选发行目录。跨版本测试让旧 worker 保留待决审批，切换新执行，最后回到旧版本。
+在源码根目录执行以下命令。`test/host-team.test.mjs` 使用三个实际 worker 和本地 ACP 测试进程，覆盖同账号跨会话的同号重试、不同审批结果和单独取消。将 `CANDIDATE_DIR` 指向解压后的候选发行目录。跨版本测试让旧 worker 保留待决审批，切换新执行，最后回到旧版本。
 
 ```sh
 KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel" node --test test/host*.test.mjs

@@ -1,12 +1,68 @@
-# 同一套后端，搭建主对话和嵌入式侧栏
+# 用同一套 Kernel 搭建对话、侧栏与多助手应用
 
-**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。候选包需从当前源码构建。
+新项目可以直接[生成独立应用](#生成独立应用)。想先体验主对话与侧栏切换，可[启动两个界面](#启动两个界面)。已有产品后端可以单独接入 [Host SDK](host-sdk.md) 或[会话存储](host-store.md)。
 
-如果你要在已有页面右侧加一个助手，先跑下面的双入口示例。如果你要搭建 Ark 一类多 Bot 工作台，跑通同一个示例后，继续看[多会话与后台任务](#多会话与后台任务)。只需要 Node 服务时，直接使用[独立宿主与 SQLite 示例](first-run.md#安装-node-客户端)。
+当前候选组合为 UI Kit **0.16.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.1.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
+
+| `--template` | 使用场景 | 验收动作 |
+| --- | --- | --- |
+| `chat` | 主对话 | 发送一条消息，切换到侧栏继续聊天 |
+| `sidebar` | 文档侧栏 | 选中文字，点「引用选区」，检查草稿后发送 |
+| `floating` | 页面浮窗 | 收起再展开，确认消息仍在 |
+| `copilot` | 文档改写 | 预览选区的修改，编辑后应用或放弃 |
+| `workspace` | 持久化工作台 | 建两个会话，重启服务后核对各自历史 |
+| `multi-agent` | 多助手并行讨论 | 同时问三人，再只选评审追问，确认另外两人的历史不变 |
+
+前四种模板共用单会话服务，使用 Kernel 目录中的 Node 客户端。后两种模板安装独立的 Node 客户端和 Host SDK，使用本机 SQLite 保存已受理的消息。默认回显使用真实 worker 和本地进程，无需模型账号。
+
+## 生成独立应用
+
+准备 Linux x86_64、Node.js 24.9+、npm、tar、Bash 和有仓库读取权限的 GitHub CLI。在空目录准备两个源码库与已校验的 Linux worker。若已按[首次运行](first-run.md)取得发行包，可直接设置 `WORKER` 为原始归档绝对路径，保留同目录的 `SHA256SUMS` 或对应的 `.sha256` 文件。
+
+```sh
+set -e
+gh repo clone shiluyuan/agent-kernel -- --branch main --depth 1
+gh repo clone shiluyuan/agent-ui-kit -- --branch main --depth 1
+ASSETS="$(mktemp -d)"
+gh release download v0.6.4 --repo shiluyuan/agent-kernel --dir "$ASSETS"
+(cd "$ASSETS" && sha256sum -c SHA256SUMS)
+WORKER="$ASSETS/agent-kernel-0.6.4-linux-x86_64.tar.gz"
+```
+
+两个源码库已有本地副本时，直接在它们的共同父目录执行下一段。下面默认生成 Vue 多助手应用。将 `TEMPLATE` 和 `FRAMEWORK` 改为表中的模板名与框架名即可复用同一套命令。每次生成使用新目录。
+
+```sh
+set -e
+TEMPLATE=multi-agent
+FRAMEWORK=vue
+APP="$PWD/my-$TEMPLATE-$FRAMEWORK"
+PACKS="$(mktemp -d)"
+(cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination "$PACKS")
+KIT="$PACKS/shiluyuan-agent-ui-kit-0.16.0-rc.1.tgz"
+options=()
+if [[ "$TEMPLATE" == workspace || "$TEMPLATE" == multi-agent ]]; then
+  npm pack ./agent-kernel/bindings/node --ignore-scripts --pack-destination "$PACKS"
+  npm pack ./agent-kernel/bindings/host --ignore-scripts --pack-destination "$PACKS"
+  options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz")
+  options+=(--host "$PACKS/shiluyuan-agent-host-0.1.0-rc.1.tgz")
+fi
+node agent-ui-kit/cli/create-agent.mjs "$APP" --template "$TEMPLATE" --framework "$FRAMEWORK" \
+  --kit "$KIT" --kernel "$WORKER" "${options[@]}"
+cd "$APP"
+npm install
+npm run check:agent
+npm start
+```
+
+打开[应用首页](http://127.0.0.1:4180/)，侧栏使用[文档入口](http://127.0.0.1:4180/?mode=side)。本地回显会给三位成员返回相同原文。进入真实模型模式后，服务端分别设置角色提示词，选中三人会分别发起三次请求。成员各自的会话与单独重试见[并行接单示例](host-sdk.md#同一房间里并行运行三位助手)。
+
+`check:agent` 核对归档、安装文件和 worker 版本。保留 `vendor/`、`agent.json` 和 `package-lock.json`，后续安装用 `npm ci`。工作台与多助手默认分别保存到 `.agent-data/<后端>.sqlite` 和 `.agent-data/team-<后端>.sqlite`。本机示例固定用户身份，切换账号或工作区时使用单独的 `HOST_DB`。数据库、密钥与工作文件应留在私有运行环境。
+
+停止普通服务后，执行 `npm run dev:inspect` 可在本地回显中检查事件、首字时间和重复投递。重新运行 `npm start` 会关闭调试。各模板入口与自定义方法见 [UI Kit 创建指南](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/create-agent.md)。
 
 ## 启动两个界面
 
-准备 Linux x86_64、Node.js 24、npm、GitHub CLI，以及 Agent UI Kit 源码读取权限。首次运行用真实 worker 启动本地回显进程，无需模型账号。UI Kit 的 v0.13.2 发布包只有原版示例，下面使用包含侧栏入口的 **UI Kit main 源码**。
+这是直接运行源码的快捷路线，主对话和侧栏共用一个服务。沿用上面的系统要求。
 
 在空目录执行以下命令。已按[首次运行](first-run.md)准备好 `KERNEL_DIR` 和 `KERNEL_BIN` 时，直接跳到第二段，保留这两个变量。
 
@@ -30,11 +86,11 @@ node "$KERNEL_DIR/examples/quickstart.mjs"
 gh repo clone shiluyuan/agent-ui-kit -- --branch main --depth 1
 cd agent-ui-kit
 npm ci
-unset KERNEL_BACKEND KERNEL_CONFIG KERNEL_MODEL
-npm run starter
+unset KERNEL_BACKEND KERNEL_CONFIG KERNEL_MODEL AGENT_INSPECT
+AGENT_TEMPLATE=chat AGENT_FRAMEWORK=vue npm run starter
 ```
 
-已下载 UI Kit 源码时，跳过克隆并在其根目录继续。可先检查是否有 `examples/starter/workspace.jsx`，避免误用只有主对话的旧包。保持服务器运行，在桌面浏览器的同一个标签页中按下表顺序操作。若端口被占用，用 `PORT=4181 npm run starter` 并相应修改链接。
+已下载 UI Kit 源码时，跳过克隆并在其根目录继续。使用 React 时将 `AGENT_FRAMEWORK` 改为 `react`。保持服务器运行，在桌面浏览器的同一个标签页中按下表顺序操作。若端口被占用，用 `PORT=4181 AGENT_FRAMEWORK=vue npm run starter` 并相应修改链接。
 
 | 入口 | 操作 | 成功标志 |
 | --- | --- | --- |
@@ -49,17 +105,22 @@ npm run starter
 ## 切换真实引擎
 
 1. 若前面仅跑了网页，先完成[本地检查](first-run.md#2-运行并检查本地结果)和[独立宿主](first-run.md#安装-node-客户端)来创建 `DEMO_DIR`。再按[配置真实引擎](first-run.md#配置真实引擎)生成 `kernel.json`，给服务账号设置独立工作区、允许的模型路由和凭据。只安装所选引擎需要的桥接依赖。
-2. 运行 `"$KERNEL_BIN" doctor --json --config "$DEMO_DIR/host/kernel.json"`。检查程序可执行后，用已批准的测试账号跑一次命令行对话。真实模型请求可能计费。
-3. 停止回显示例，在 **UI Kit 源码根目录**重新启动。以下命令沿用配置步骤设置的 `ENGINE`。先把 `KERNEL_MODEL` 设为目标路由可用的模型名。密钥仅注入服务进程。
+2. 基础配置的 `policies.default.capabilities` 包含 `stream` 和 `native-resume`。**多助手还需允许角色提示**，使用 `["stream", "native-resume", "system-prompt"]`。缺少最后一项时 worker 会拒绝带有 `systemPrompt` 的执行。只为经授权的引擎和工作区开放此能力。
+3. 运行 `"$KERNEL_BIN" doctor --json --config "$DEMO_DIR/host/kernel.json"`。检查程序可执行后，用已批准的测试账号跑一次命令行对话。真实模型请求可能计费。
+4. 停止回显示例，确认 `KERNEL_DIR` 指向已解压的私有 Kernel 目录，`KERNEL_BIN` 指向对应的 worker。以下命令沿用配置步骤设置的 `ENGINE`。先把 `KERNEL_MODEL` 设为目标路由可用的模型名。密钥仅注入服务进程。
 
 ```sh
 : "${KERNEL_MODEL:?请设置目标引擎可用的模型名}"
 export KERNEL_BACKEND="${ENGINE:?请先设置 codex、claude 或 dsh}"
 export KERNEL_CONFIG="$DEMO_DIR/host/kernel.json"
-npm run starter
+export KERNEL_MODEL
+# 在生成的项目目录启动
+npm run start:configured
 ```
 
-示例使用 `workspaceRef=project`、`policyRef=default`。模型模式要求 `stream`、`native-resume`。先发送一个合成问题，完成后再追问，确认同一会话能找到前文。回到本地回显时，停止服务器并重新执行 `unset KERNEL_BACKEND KERNEL_CONFIG KERNEL_MODEL`，然后启动。示例不提供人工审批，收到审批或问答请求会取消执行。
+独立项目的 `npm start` 只运行回显，`npm run start:configured` 使用外部 Kernel 目录与引擎配置。直接运行 UI Kit 源码时，在源码根目录以 `AGENT_FRAMEWORK=vue npm run starter` 替代最后一条命令。切回源码回显前执行 `unset KERNEL_BACKEND KERNEL_CONFIG KERNEL_MODEL`。
+
+示例使用 `workspaceRef=project`、`policyRef=default`。先发送一个合成问题，完成后再追问，确认同一会话能找到前文。单会话服务收到审批或问答请求会取消执行。工作台和多助手支持将已公开的请求交给用户处理。
 
 ## 多会话与后台任务
 
@@ -68,7 +129,7 @@ npm run starter
 | 场景 | 宿主保存什么 | 如何避免串话 |
 | --- | --- | --- |
 | 文档侧栏 | 账号、项目、文档 ID 与版本、会话、选择范围 | 发送时重查权限，只注入已授权选区。切换文档时按会话切换订阅，旧请求回写原会话 |
-| 单聊与多 Bot 群聊 | 会话、输入消息、Bot、各自的 `runId` 和执行代次 | 同一输入交给三位伙伴时分别建立三个执行。按 `runId` 停止一位，其余两位继续 |
+| 单聊与多 Bot 群聊 | 会话、输入消息、Bot、各自的 `runId` 和执行代次 | Host SDK 按账号和成员会话分开接单，每个会话同时只允许一个执行。停止一位时核对账号、成员会话和 `runId` |
 | 后台任务 | 任务 ID、来源消息、步骤、操作回执、交付引用 | 接单后在原会话留任务卡。任务由独立队列领取，关闭聊天页面只解除订阅 |
 | 继续对话 | 逻辑 `sessionId` 以及每个引擎返回的 `nativeSessionId` | 仅在同一账号、引擎、工作区和授权范围内恢复已确认的原生会话。跨引擎改用[已授权的历史摘要](context.md) |
 
@@ -117,6 +178,6 @@ for (const name of ["createKernelClient", "createWorkflow", "createPublicSummary
 JS
 ```
 
-- 官方 v0.6.4 发布包的前两个接口输出 `function`，后两个输出 `undefined`。当前 main 的 0.7.0-rc.1 四项均输出 `function`。独立应用通过安装包导入，UI Kit 示例直接从 `KERNEL_DIR/bindings/node` 加载，应分别核实来源。
+- 官方 v0.6.4 发布包的前两个接口输出 `function`，后两个输出 `undefined`。当前 main 的 0.7.0-rc.1 四项均输出 `function`。工作台和多助手通过安装包导入。四个单会话模板直接从 `KERNEL_DIR/bindings/node` 加载，在生成的项目中用 `npm run check:agent` 核对来源和版本。
 - 从当前 main 自行构建的 Linux 归档与 v0.6.4 发布归档可能同名，内置客户端可能不同。使用新版引擎校验器时，保留配套的 `scripts/components.json` 与 `scripts/component-versions.mjs`。分目录保存，分别校验 SHA-256。将使用的源码提交、Linux 归档校验值、Node tgz 校验值和锁文件一同记录。复用 Ark 的版本时，以其锁文件及归档校验值为准。
 - 升级时先让旧执行结束，用新组合跑回显、正常回答、取消和刷新恢复。回退时恢复上一套 worker、桥接目录、客户端与锁文件。已有任务先按[恢复流程](operations.md)对账。
