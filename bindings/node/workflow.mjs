@@ -1,8 +1,8 @@
-import { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, decisionFor } from "./workflow-plan.mjs";
+import { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, extend, decisionFor } from "./workflow-plan.mjs";
 
 /** Host scheduler. Only the single writer in pump() changes and commits the DAG. */
 export function createWorkflow(options) {
-  fields(options, ["id", "version", "steps", "run", "save", "resume", "reconcile", "concurrency",
+  fields(options, ["id", "version", "steps", "run", "save", "resume", "extendFrom", "reconcile", "concurrency",
     "cancelTimeoutMs", "planVersion", "approvalDecision", "maxSteps", "maxCost", "deadlineMs"], "options");
   const { id, version, run, save, resume, reconcile, concurrency = 4, cancelTimeoutMs = 30_000,
     approvalDecision, maxSteps = 512, maxCost = Number.MAX_SAFE_INTEGER, deadlineMs } = options;
@@ -13,6 +13,7 @@ export function createWorkflow(options) {
     throw new RangeError("Invalid workflow concurrency or cancelTimeoutMs");
   const graph = plan(options);
   const { byId, order, gates, planHash } = graph;
+  const previous = options.extendFrom === undefined ? undefined : extend(options, graph);
   if (resume !== undefined) restore(resume, options, graph);
   const decision = decisionFor(approvalDecision, resume, graph);
   let cancelled = resume?.cancelled ?? false, stopping = false;
@@ -37,7 +38,7 @@ export function createWorkflow(options) {
       steps: Object.freeze(order.map(step => Object.freeze({ ...step }))),
     });
   }
-  let committed = snapshot(resume?.revision ?? 0);
+  let committed = previous ?? snapshot(resume?.revision ?? 0);
   const active = new Map(), results = [];
   const check = new Set(reconcile ? order.filter(s =>
     s.status === "running" || s.status === "unconfirmed") : []);

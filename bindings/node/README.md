@@ -97,6 +97,7 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 ## Host orchestration
 
 Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
+The 0.7.0-rc.1 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
 
 Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection.
 

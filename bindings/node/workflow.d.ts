@@ -80,6 +80,9 @@ export type WorkflowOptions = WorkflowHost & (
   | { planVersion?: 1; steps: readonly WorkflowStep[] }
   | {
       planVersion: 2;
+      /** Append dependent steps to a trusted successful v2 snapshot. Requires maxSteps.
+       * Mutually exclusive with resume, reconcile and approvalDecision. */
+      extendFrom?: WorkflowSnapshot;
       steps: readonly WorkflowControlledStep[];
       /** Accept only after checking the caller, current permissions and latest stored revision. */
       approvalDecision?: WorkflowApprovalDecision;

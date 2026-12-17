@@ -59,6 +59,8 @@ export async function goRuntime(
       "[features]",
       "shell_tool=false",
       "plugins=false",
+      "multi_agent=false",
+      "multi_agent_v2=false",
       "[model_providers.acceptance]",
       'name="Kernel acceptance"',
       "base_url=" + JSON.stringify(origin + "/v1"),

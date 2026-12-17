@@ -190,6 +190,37 @@ function restore(snapshot, { id, version, maxSteps, maxCost, deadlineMs }, graph
   if (statusOf(order, snapshot.cancelled) !== snapshot.status) invalid();
 }
 
+// Only a host may supply the last committed snapshot. Recompute the old
+// plan hash from the declared prefix, including all limits and the deadline.
+// Each expanded plan has its own operation IDs. Retain the original receipt
+// identity as resultRef, even when the host only returned a success status.
+function extend(options, graph) {
+  const { extendFrom: saved, steps, maxSteps, resume, reconcile, approvalDecision } = options;
+  if (!graph.planHash || maxSteps === undefined || graph.order.length > maxSteps ||
+      resume !== undefined || reconcile !== undefined || approvalDecision !== undefined ||
+      steps.some(s => s.when !== undefined || s.approval !== undefined || s.repeat !== undefined))
+    invalid();
+  const prior = Object.getOwnPropertyDescriptor(saved ?? {}, "steps")?.value;
+  list(prior, 512);
+  const n = prior.length;
+  if (!n || n >= steps.length) invalid();
+  const prefix = plan({ ...options, steps: steps.slice(0, n) });
+  restore(saved, options, prefix);
+  if (saved.cancelled || saved.status !== "succeeded") invalid();
+  for (const [i, step] of graph.order.entries()) {
+    if (i >= n) {
+      // The topological order guarantees that every path leads to an old receipt.
+      if (!step.dependsOn.length) invalid();
+      continue;
+    }
+    const original = prefix.order[i];
+    if (original.id !== step.id || original.status !== "succeeded") invalid();
+    step.status = "succeeded";
+    step.resultRef = original.resultRef ?? original.operationId;
+  }
+  return Object.freeze({ ...saved, steps: Object.freeze(prefix.order.map(s => Object.freeze(s))) });
+}
+
 function decisionFor(value, resume, { byId, order }) {
   if (value === undefined) return;
   fields(value, ["operationId", "revision", "decision"], "approval decision");
@@ -201,4 +232,4 @@ function decisionFor(value, resume, { byId, order }) {
   return { step, decision: value.decision };
 }
 
-export { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, decisionFor };
+export { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, extend, decisionFor };

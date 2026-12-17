@@ -4,6 +4,8 @@
 
 [下载 v0.6.4](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) · [首次运行](docs/first-run.md) · [模块目录](docs/modules.md) · [三引擎验收](docs/engines-0.6.4.md) · [升级与回退](docs/releases/v0.6.4.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)
 
+源码中的 Node 客户端 0.7.0-rc.1 支持[动态工作流](docs/dynamic-workflows.md)。现有 GitHub Release 仍使用 0.6.4 客户端。
+
 ## 先跑通一次对话
 
 使用 Linux x86_64 和 Node.js 24。已安装 GitHub CLI 的用户可在空目录下载 v0.6.4 附件。首次运行无需安装 Rust、SDK 或配置模型密钥。
