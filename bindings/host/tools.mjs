@@ -1,0 +1,65 @@
+// A lost response is not proof that a side effect failed. Keep the original
+// operation for reconciliation instead of assigning a second operation ID.
+const unknown = () => ({
+  status: "unknown",
+  error: "Verify the operation receipt before retrying",
+});
+const denied = () => ({ status: "denied", error: "Tool unavailable" });
+export function createToolHandler(store, lease, invoke) {
+  return async (call, signal) => {
+    if (
+      !invoke ||
+      signal.aborted ||
+      call.executionId !== lease.executionId ||
+      call.epoch !== lease.epoch ||
+      !call.operationId
+    )
+      return denied();
+    const receipt = await store.claimTool(lease, call);
+    if (!receipt.claimed) {
+      if (receipt.status === "pending" || receipt.status === "unknown")
+        return unknown();
+      return receipt.result ?? unknown();
+    }
+    let onAbort;
+    let result;
+    try {
+      if (signal.aborted) result = denied();
+      else {
+        const cancelled = new Promise((resolve) => {
+          onAbort = () => resolve(unknown());
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        const returned = await Promise.race([
+          invoke(call, signal, lease),
+          cancelled,
+        ]);
+        if (
+          signal.aborted ||
+          !["succeeded", "failed", "denied", "unknown"].includes(
+            returned?.status,
+          )
+        )
+          result = unknown();
+        else {
+          // Persist the same JSON value the Kernel receives, never a mutable
+          // object or an oversized result that cannot cross the RPC boundary.
+          const json = JSON.stringify(returned);
+          result =
+            Buffer.byteLength(json) > 512 * 1024 ? unknown() : JSON.parse(json);
+        }
+      }
+    } catch {
+      result = unknown();
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+    const saved = await store.settleTool(
+      lease,
+      call.operationId,
+      result.status,
+      result,
+    );
+    return saved ? result : unknown();
+  };
+}

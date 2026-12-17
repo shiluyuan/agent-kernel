@@ -1,5 +1,7 @@
 # Agent Kernel 开发文档
 
+**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。候选包需从当前源码构建。
+
 想在浏览器里试用，先打开[产品快速接入](product-quickstart.md)。只接后端时，先完成[本地回显](first-run.md)，再选择一个真实引擎。需要修改代码时，按[源码模块目录](modules.md)找到处理这项能力的文件。
 
 | 开发任务 | 先读 | 接着做 |
