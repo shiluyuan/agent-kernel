@@ -33,6 +33,8 @@
     "local-mcp",
     "telemetry.mjs",
     "provider.mjs",
+    "public-summary.mjs",
+    "public-summary.d.ts",
     "provider.d.ts",
     "telemetry.d.ts"
   ],

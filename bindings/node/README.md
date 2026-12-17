@@ -142,3 +142,22 @@ For repeated calls to one allowlisted, read-only export, use `await openReadOnly
 ## Provider failures and recovery
 
 Create one `createProviderCircuit()` per configured model route and retain it across worker lifetimes. Call `admit()` before starting a billable request. When `allowed` is false, stop with the returned failure category. When true, call `finish(outcome, retryAfter)` in the request's cleanup path. Use `completed` only for a verified terminal response, `cancelled` for local interruptions or admission rejections, and a stable failure category otherwise. `classifyProviderFailure(status, body)` accepts a bounded JSON error object or an SSE failure event (status 0). A bare 429 is ambiguous and must not authorize fallback. Do not forward raw diagnostic payloads. `snapshot()` only reads local state. This circuit never retries a request, executes tools, or spends tokens on health checks.
+
+## Display public summaries
+
+The Node client exposes an optional reader for UI progress. Create one reader for each execution and feed it every committed runtime event in order, starting at sequence 1. An out-of-order frame leaves the cursor unchanged until the missing frames are replayed. Repeated events and frames from another lease are ignored.
+
+```js
+import { createPublicSummaryReader } from "@shiluyuan/agent-kernel-client";
+
+const readSummary = createPublicSummaryReader(execution);
+async function commitEvent(event) {
+  await persist(event);
+  const summary = readSummary(event);
+  if (summary) renderPublicSummary(summary);
+}
+```
+
+Each update contains a one-based index, cumulative plain text and a completion flag. Replace the matching row on update. A completed empty string withdraws an earlier preview. An execution can display up to eight summary rows with at most 2,000 UTF-16 code units per row. Long previews end in an ellipsis and can still be replaced by the final summary. A run ending without a completion leaves the row provisional.
+
+The reader accepts only `reasoning.delta` and `reasoning.completed` events carrying `visibility: "public-summary"` and a message identifier. The Codex adapter emits these events for public reasoning summaries. DSH and Claude currently provide model and tool activity without an equivalent summary. Use those activity events for progress when no public summary arrives. Keep private native thinking blocks, prompts and tool arguments out of the reader and the display.

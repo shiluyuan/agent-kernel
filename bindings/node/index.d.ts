@@ -193,3 +193,4 @@ export * from "./task-context/index.js";
 export * from "./local-mcp/index.js";
 export * from "./telemetry.js";
 export * from "./provider.js";
+export * from "./public-summary.js";
