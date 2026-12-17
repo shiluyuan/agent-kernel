@@ -138,3 +138,7 @@ any permission.
 ## Managed local MCP sessions
 
 For repeated calls to one allowlisted, read-only export, use `await openReadOnlyMcp(tool, { sdkDirectory, signal, timeoutMs })`. Keep the returned session private to its authorization scope. The startup signal only bounds connection setup. Recheck the grant and project before each call. Call `await session.close()` on revocation, restart and shutdown. A failed operation must not be blindly repeated. The one-shot `runReadOnlyMcp` remains available for existing hosts. This client remains compatible with the 0.6.2 worker.
+
+## Provider failures and recovery
+
+Create one `createProviderCircuit()` per configured model route and retain it across worker lifetimes. Call `admit()` before starting a billable request. When `allowed` is false, stop with the returned failure category. When true, call `finish(outcome, retryAfter)` in the request's cleanup path. Use `completed` only for a verified terminal response, `cancelled` for local interruptions or admission rejections, and a stable failure category otherwise. `classifyProviderFailure(status, body)` accepts a bounded JSON error object or an SSE failure event (status 0). A bare 429 is ambiguous and must not authorize fallback. Do not forward raw diagnostic payloads. `snapshot()` only reads local state. This circuit never retries a request, executes tools, or spends tokens on health checks.

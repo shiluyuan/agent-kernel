@@ -32,6 +32,8 @@
     "task-context",
     "local-mcp",
     "telemetry.mjs",
+    "provider.mjs",
+    "provider.d.ts",
     "telemetry.d.ts"
   ],
   "license": "MIT",
