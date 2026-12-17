@@ -2,7 +2,7 @@
 
 新项目可以直接[生成独立应用](#生成独立应用)。想先体验主对话与侧栏切换，可[启动两个界面](#启动两个界面)。已有产品后端可以单独接入 [Host SDK](host-sdk.md) 或[会话存储](host-store.md)。
 
-当前候选组合为 UI Kit **0.16.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.1.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
+当前候选组合为 UI Kit **0.17.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.2.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
 
 | `--template` | 使用场景 | 验收动作 |
 | --- | --- | --- |
@@ -14,6 +14,8 @@
 | `multi-agent` | 多助手并行讨论 | 同时问三人，再只选评审追问，确认另外两人的历史不变 |
 
 前四种模板共用单会话服务，使用 Kernel 目录中的 Node 客户端。后两种模板安装独立的 Node 客户端和 Host SDK，使用本机 SQLite 保存已受理的消息。默认回显使用真实 worker 和本地进程，无需模型账号。
+
+如果用户可以切换模型、Skill 或 MCP，按[能力检查与扩展接入](capability-center.md)在服务端生成可用列表。用户切换 Bot、会话或任务模式时刷新列表，执行前再次检查。
 
 ## 生成独立应用
 
@@ -38,13 +40,13 @@ FRAMEWORK=vue
 APP="$PWD/my-$TEMPLATE-$FRAMEWORK"
 PACKS="$(mktemp -d)"
 (cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination "$PACKS")
-KIT="$PACKS/shiluyuan-agent-ui-kit-0.16.0-rc.1.tgz"
+KIT="$PACKS/shiluyuan-agent-ui-kit-0.17.0-rc.1.tgz"
 options=()
 if [[ "$TEMPLATE" == workspace || "$TEMPLATE" == multi-agent ]]; then
   npm pack ./agent-kernel/bindings/node --ignore-scripts --pack-destination "$PACKS"
   npm pack ./agent-kernel/bindings/host --ignore-scripts --pack-destination "$PACKS"
   options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz")
-  options+=(--host "$PACKS/shiluyuan-agent-host-0.1.0-rc.1.tgz")
+  options+=(--host "$PACKS/shiluyuan-agent-host-0.2.0-rc.1.tgz")
 fi
 node agent-ui-kit/cli/create-agent.mjs "$APP" --template "$TEMPLATE" --framework "$FRAMEWORK" \
   --kit "$KIT" --kernel "$WORKER" "${options[@]}"

@@ -4,6 +4,11 @@ import { recordDecision, resolveDecision } from "./decisions.mjs";
 import { createToolHandler } from "./tools.mjs";
 export { openSqliteStore, openPostgresStore } from "./store.mjs";
 export { createToolHandler };
+export {
+  extensionCapabilities,
+  requireCapabilities,
+  resolveCapabilities,
+} from "./capabilities.mjs";
 
 const fail = (code) => {
   throw Object.assign(Error(code), { code });

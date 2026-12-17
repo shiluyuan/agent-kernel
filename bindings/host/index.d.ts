@@ -6,6 +6,20 @@ import type {
   RuntimeEvent,
   ToolRequest,
 } from "@shiluyuan/agent-kernel-client";
+export {
+  extensionCapabilities,
+  requireCapabilities,
+  resolveCapabilities,
+} from "./capabilities.js";
+export type {
+  CapabilityInput,
+  CapabilityIssue,
+  CapabilityItem,
+  CapabilityKind,
+  CapabilityRef,
+  CapabilityReport,
+  CapabilityScope,
+} from "./capabilities.js";
 
 type MaybePromise<T> = T | Promise<T>;
 

@@ -2,6 +2,8 @@
 
 **多会话应用**　[Host SDK 接入](docs/host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](docs/host-store.md)。候选包需从当前源码构建。
 
+**Bot 能力**　[能力检查与扩展接入](docs/capability-center.md)介绍如何在对话和后台任务中展示模型、Skill、工具和 MCP 的可用状态，并在执行前复核用户选择。
+
 一次请求启动一个 Linux worker。你的后端选择模型引擎、工作区和授权工具，Kernel 负责启动进程、绑定原生会话、转发事件以及取消和清理。前端只需订阅后端允许展示的消息、计划和工具结果。
 
 [下载 v0.6.4](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) · [首次运行](docs/first-run.md) · [模块目录](docs/modules.md) · [三引擎验收](docs/engines-0.6.4.md) · [升级与回退](docs/releases/v0.6.4.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)

@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | Rust worker | 0.6.4 | [正式 Linux 发行包](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)中的 `bin/agent-kernel`，执行一轮请求 |
 | Node 客户端 | 0.7.0-rc.1 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
-| Host SDK | 0.1.0-rc.1 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
-| UI Kit | 0.16.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
+| Host SDK | 0.2.0-rc.1 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
+| UI Kit | 0.17.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
 
 Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。工作台和多助手模板从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
 
@@ -29,7 +29,7 @@ npm pack ./bindings/node --ignore-scripts --pack-destination "$APP/vendor"
 npm pack ./bindings/host --ignore-scripts --pack-destination "$APP/vendor"
 cd "$APP"
 npm init -y >/dev/null
-npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz ./vendor/shiluyuan-agent-host-0.1.0-rc.1.tgz
+npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz ./vendor/shiluyuan-agent-host-0.2.0-rc.1.tgz
 ```
 
 在新项目中将下列代码保存为 `main.mjs`，再执行 `node main.mjs`。第一次会看到用户消息和本地回显。第二次运行会复用同一请求编号，读取已保存结果，执行次数保持一次。
@@ -143,6 +143,7 @@ await Promise.all(results.map(async (result, i) => {
 
 ## 权限、工具与恢复
 
+- 按[能力检查与扩展接入](capability-center.md)调用 `resolveCapabilities`，将公开状态和版本传给界面。执行前重新读取服务端策略和目录，调用 `requireCapabilities` 拒绝过期、跨会话或不可用的选择。
 - `project(fact, lease)` 必须是纯函数。重放可再次调用，存储按来源序号和内容摘要决定能否追加。不要直接向浏览器转发工作进程原始记录。
 - 真实引擎按[配置指南](first-run.md#配置真实引擎)安装。固定账号、引擎、工作区和策略后才启用 `resume: true`。更换账号、授权范围或引擎时使用新会话。数据库里的原生会话标识和消息属于私有数据。
 - 注册写工具时用 `invokeTool(call, signal, lease)` 检查账号、操作权限和独立取消信号。外部系统的幂等键需包含执行身份和 `operationId`。返回可保存的 JSON 回执，例如 `{status:"succeeded", output:{receiptId}}`，避免放入凭据。结果未知时查询业务系统，再调用 `store.reconcileTool`。外部写入无法仅凭取消信号回滚。
@@ -154,6 +155,6 @@ await Promise.all(results.map(async (result, i) => {
 在源码根目录执行以下命令。`test/host-team.test.mjs` 使用三个实际 worker 和本地 ACP 测试进程，覆盖同账号跨会话的同号重试、不同审批结果和单独取消。将 `CANDIDATE_DIR` 指向解压后的候选发行目录。跨版本测试让旧 worker 保留待决审批，切换新执行，最后回到旧版本。
 
 ```sh
-KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel" node --test test/host*.test.mjs
+KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel" node --test test/host*.test.mjs test/capabilities.test.mjs
 node test/upgrade.mjs "$KERNEL_DIR" "$CANDIDATE_DIR"
 ```

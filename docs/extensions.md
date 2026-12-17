@@ -2,6 +2,8 @@
 
 应用后端根据登录身份和 Bot 选择 policyRef、workspaceRef。可管理的策略在部署配置中设置 extensionRegistry，值为服务账号可写的绝对 JSON 文件路径。父目录须预先创建，位于受信任的本地文件系统。相同文件中的每个策略和工作区分别计版本。不同 Bot 需要不同授权时使用不同策略。
 
+使用 Host SDK 的产品可按[能力检查与扩展接入](capability-center.md)调用 `extensionCapabilities`，将 `listExtensions` 的摘要映射为公开选项。启动前重新检查依赖，并将数值型 `extensionRevision` 交给 Kernel 复核。
+
 扩展管理 RPC 只向可信宿主开放。应用负责核实当前用户有权管理该工作区，也须批准实际的 MCP 可执行程序、参数、网络目标、凭据和 Skill 文件。浏览器只读取目录摘要和提交选择。管理 RPC 不应直接代理到浏览器。工具的业务授权、计费和副作用去重在宿主执行。
 
 | 操作 | 契约 |
