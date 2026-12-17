@@ -261,3 +261,6 @@ export function createHostApi(options: {
   authenticate(req: IncomingMessage): MaybePromise<string>;
   backend: string;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+export * from "./recall.js";
+export * from "./single-agent.js";
+export * from "./go-session.js";

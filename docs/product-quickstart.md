@@ -2,7 +2,7 @@
 
 新项目可以直接[生成独立应用](#生成独立应用)。想先体验主对话与侧栏切换，可[启动两个界面](#启动两个界面)。已有产品后端可以单独接入 [Host SDK](host-sdk.md) 或[会话存储](host-store.md)。
 
-当前候选组合为 UI Kit **0.17.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.2.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
+当前候选组合为 UI Kit **0.18.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.3.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
 
 | `--template` | 使用场景 | 验收动作 |
 | --- | --- | --- |
@@ -40,13 +40,13 @@ FRAMEWORK=vue
 APP="$PWD/my-$TEMPLATE-$FRAMEWORK"
 PACKS="$(mktemp -d)"
 (cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination "$PACKS")
-KIT="$PACKS/shiluyuan-agent-ui-kit-0.17.0-rc.1.tgz"
+KIT="$PACKS/shiluyuan-agent-ui-kit-0.18.0-rc.1.tgz"
 options=()
 if [[ "$TEMPLATE" == workspace || "$TEMPLATE" == multi-agent ]]; then
   npm pack ./agent-kernel/bindings/node --ignore-scripts --pack-destination "$PACKS"
   npm pack ./agent-kernel/bindings/host --ignore-scripts --pack-destination "$PACKS"
   options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz")
-  options+=(--host "$PACKS/shiluyuan-agent-host-0.2.0-rc.1.tgz")
+  options+=(--host "$PACKS/shiluyuan-agent-host-0.3.0-rc.1.tgz")
 fi
 node agent-ui-kit/cli/create-agent.mjs "$APP" --template "$TEMPLATE" --framework "$FRAMEWORK" \
   --kit "$KIT" --kernel "$WORKER" "${options[@]}"
@@ -183,3 +183,5 @@ JS
 - 官方 v0.6.4 发布包的前两个接口输出 `function`，后两个输出 `undefined`。当前 main 的 0.7.0-rc.1 四项均输出 `function`。工作台和多助手通过安装包导入。四个单会话模板直接从 `KERNEL_DIR/bindings/node` 加载，在生成的项目中用 `npm run check:agent` 核对来源和版本。
 - 从当前 main 自行构建的 Linux 归档与 v0.6.4 发布归档可能同名，内置客户端可能不同。使用新版引擎校验器时，保留配套的 `scripts/components.json` 与 `scripts/component-versions.mjs`。分目录保存，分别校验 SHA-256。将使用的源码提交、Linux 归档校验值、Node tgz 校验值和锁文件一同记录。复用 Ark 的版本时，以其锁文件及归档校验值为准。
 - 升级时先让旧执行结束，用新组合跑回显、正常回答、取消和刷新恢复。回退时恢复上一套 worker、桥接目录、客户端与锁文件。已有任务先按[恢复流程](operations.md)对账。
+
+[单 Agent 持久会话与记忆](single-agent.md)提供 SQLite 历史、断线恢复、分支和按版本修改偏好的接入示例。

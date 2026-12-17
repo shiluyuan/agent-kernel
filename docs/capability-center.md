@@ -1,6 +1,6 @@
 # 在宿主中统一检查 Bot 能力
 
-使用 `@shiluyuan/agent-host` 0.2.0-rc.1 和 `@shiluyuan/agent-kernel-client` 0.7.0-rc.1。宿主可以在主对话、侧栏和后台任务中复用同一套能力判断。既有 `createAgentHost` 应用可按需接入，默认行为保持不变。
+使用 `@shiluyuan/agent-host` 0.3.0-rc.1 和 `@shiluyuan/agent-kernel-client` 0.7.0-rc.1。宿主可以在主对话、侧栏和后台任务中复用同一套能力判断。既有 `createAgentHost` 应用可按需接入，默认行为保持不变。
 
 ## 先展示，再复核
 

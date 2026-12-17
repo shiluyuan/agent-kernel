@@ -68,3 +68,5 @@ node "$KERNEL_DIR/examples/quickstart.mjs"
 - [用户扩展](docs/extensions.md)管理提示词模板、Skills、MCP 和宿主工具的注册、启停、Bot 默认值及单次选择。
 - [运行指标](docs/telemetry.md)记录模型、工具耗时和用量。[故障恢复](docs/operations.md)说明如何核对未完成的操作。
 - [业务接入示例](docs/host-scenarios.md)介绍如何把通用内核嵌入产品。[验证与发布](docs/release.md)和[贡献指南](docs/contributing.md)供维护者使用。
+
+[单 Agent 持久会话与记忆](docs/single-agent.md)提供 SQLite 历史、断线恢复、分支和按版本修改偏好的接入示例。
