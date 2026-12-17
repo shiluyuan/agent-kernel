@@ -4,7 +4,14 @@
 
 [下载 v0.6.4](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) · [首次运行](docs/first-run.md) · [模块目录](docs/modules.md) · [三引擎验收](docs/engines-0.6.4.md) · [升级与回退](docs/releases/v0.6.4.md) · [文档索引](docs/README.md) · [MIT 许可证](LICENSE)
 
-源码中的 Node 客户端 0.7.0-rc.1 支持[动态工作流](docs/dynamic-workflows.md)。现有 GitHub Release 仍使用 0.6.4 客户端。
+**搭建新产品**　[从工作台或嵌入式侧栏开始](docs/product-quickstart.md)。同一个后端可以接入两个界面。已有业务服务时，直接看[安装 Node 客户端](docs/first-run.md#安装-node-客户端)。
+
+| 选用的组合 | Linux worker | Node 客户端 | 适用场景 |
+| --- | --- | --- | --- |
+| GitHub Release v0.6.4 | 0.6.4 | 0.6.4 | 首次回显、对话、工具与固定工作流 |
+| 当前 main，或 Ark 锁定组合 | 0.6.4 | 0.7.0-rc.1 | [动态工作流](docs/dynamic-workflows.md)、公开摘要读取与模型故障分类 |
+
+两者的 worker 版本相同。需要候选版客户端时，可直接搭配已校验的 0.6.4 worker，无需重新编译 Rust。请按[版本核对步骤](docs/product-quickstart.md#核对部署版本)固定归档。
 
 ## 先跑通一次对话
 
@@ -29,7 +36,7 @@ node "$KERNEL_DIR/examples/quickstart.mjs"
 
 | 目标 | 起点 |
 | --- | --- |
-| 启动可交互的本地应用 | 直接将授权后的事件发送给现有界面。拥有 Agent UI Kit 访问权限时，也可使用[可选界面集成](docs/first-run.md#启动配套界面) |
+| 在浏览器运行两个示例 | 使用 UI Kit main 的[主对话与文档侧栏](docs/product-quickstart.md#启动两个界面)，切换布局时复用同一会话 |
 | 接入现有 Node 服务 | 在 Kernel 根目录执行 `npm pack ./bindings/node --ignore-scripts`，把生成的客户端归档安装到服务端。[可运行的宿主示例](docs/first-run.md#安装-node-客户端) |
 | 接入其他语言 | 通过标准输入输出实现 [agent-kernel.host/1](docs/host-protocol.md)，按 [运行时事件](docs/runtime-events.md) 提交、确认和重放 |
 | 先检查执行顺序与数据归属 | 阅读 [SQLite 宿主](examples/run.mjs) 和 [持久化流程](docs/integration.md)。把已授权事件交给 HTTP 或 SSE 服务 |

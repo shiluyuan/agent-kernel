@@ -4,7 +4,11 @@
 
 ## 1. 获取 Kernel
 
-**选择下面一条路径**。三条路径都会把 `KERNEL_DIR` 指向项目根目录，并设置 worker 的绝对路径 `KERNEL_BIN`。以下命令在同一个 shell 中运行。
+**选择下面一条路径**。以下命令在同一个 shell 中运行。`KERNEL_DIR` 指向示例、Node 客户端与引擎目录，`KERNEL_BIN` 单独指向 worker。两者可以来自不同归档。
+
+- 只需验证对话，选 GitHub Release v0.6.4 的 worker 和配套 0.6.4 客户端。
+- 需要 Ark 使用的 0.7.0-rc.1 客户端，选[搭配源码客户端](#搭配源码客户端)，沿用预编译 worker。
+- 需要修改 Rust 代码，选[从源码构建](#从源码构建)。
 
 ### 从 GitHub Release 下载
 
@@ -29,9 +33,23 @@ export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
+### 搭配源码客户端
+
+先完成上面任一下载或解压路径，保留 `KERNEL_BIN`。在解压目录的上一级执行以下命令。已有 main 源码时，跳过克隆，将 `KERNEL_DIR` 改成源码仓库的绝对路径。
+
+```sh
+git clone --depth 1 --branch main https://github.com/shiluyuan/agent-kernel.git
+export KERNEL_DIR="$PWD/agent-kernel"
+git -C "$KERNEL_DIR" rev-parse HEAD:bindings/node
+node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version'
+"$KERNEL_BIN" --version
+```
+
+当前组合应分别输出客户端源码树、`0.7.0-rc.1` 和 `agent-kernel 0.6.4`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
+
 ### 从源码构建
 
-需要 Git 和 Rust 工具链。0.6.4 的 Linux 验收使用 Rust 1.100.1。已有源码时跳过克隆，直接进入源码根目录并确认 `Cargo.toml` 对应目标版本。未取得标签时也可以从已核对版本的源码快照构建。
+需要 Git 和 Rust 工具链。0.6.4 的 Linux 验收使用 Rust 1.100.1。下面构建 v0.6.4 标签。构建当前开发版时把 `--branch v0.6.4` 换为 `--branch main`。已有源码时跳过克隆，直接进入源码根目录并分别确认 `Cargo.toml` 和 `bindings/node/package.json` 的版本。
 
 ```sh
 git clone --branch v0.6.4 --depth 1 https://github.com/shiluyuan/agent-kernel.git
@@ -47,6 +65,7 @@ export KERNEL_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/agent-kernel"
 
 ```sh
 "$KERNEL_BIN" --version
+umask 077
 export DEMO_DIR="$(mktemp -d)"
 export KERNEL_JOURNAL="$DEMO_DIR/first-run.sqlite"
 node "$KERNEL_DIR/examples/quickstart.mjs"
@@ -82,14 +101,18 @@ JS
 mkdir "$DEMO_DIR/host"
 cd "$DEMO_DIR/host"
 npm init -y
-npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts
-npm install ./shiluyuan-agent-kernel-client-0.6.4.tgz
+CLIENT_ARCHIVE="$(npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts --silent)"
+sha256sum "$CLIENT_ARCHIVE"
+npm install --ignore-scripts --no-audit --no-fund "./$CLIENT_ARCHIVE"
+npm ls @shiluyuan/agent-kernel-client --depth=0
 node --input-type=module -e 'import { createKernelClient } from "@shiluyuan/agent-kernel-client"; console.log(typeof createKernelClient)'
 ```
 
-输出 `function` 表示客户端可导入。已有服务端项目时，直接安装该 `.tgz` 即可。把[完整宿主示例](../examples/run.mjs)复制到独立应用，改用刚安装的包。下面还会在独立应用里写一份不需要凭据的本地测试配置。
+核对 `npm ls` 的版本和上一步选择一致，最后输出 `function` 表示客户端可导入。已有服务端项目时，将校验过的归档保存在该项目的固定目录，安装该相对路径并保留锁文件。把[完整宿主示例](../examples/run.mjs)复制到独立应用，改用刚安装的包。下面还会在独立应用里写一份不需要凭据的本地测试配置。
 
 ```sh
+unset KERNEL_MODEL KERNEL_RESUME
+mkdir -p "$DEMO_DIR/workspace"
 sed 's|\.\./bindings/node/index\.mjs|@shiluyuan/agent-kernel-client|' \
   "$KERNEL_DIR/examples/run.mjs" > run.mjs
 node --input-type=module <<'JS'
@@ -100,7 +123,7 @@ const program = {
   args: [join(process.env.KERNEL_DIR, "examples/echo-bridge.mjs")]
 };
 const config = {
-  workspaces: { project: process.cwd() },
+  workspaces: { project: join(process.env.DEMO_DIR, "workspace") },
   backends: {},
   policies: { default: {
     backends: ["bridge-v1"], workspaces: ["project"],
@@ -119,7 +142,7 @@ node run.mjs echo.json bridge-v1 "Hello from my app" echo
 
 Kernel 可独立使用。把后端的已授权投影通过 SSE 或 HTTP 返回给你自己的界面，浏览器只需要处理消息、交互和执行状态。先使用前面创建的独立宿主验证对话，再按[运行时事件](runtime-events.md)映射 UI。不要把完整运行日志、进程配置或模型凭据发给浏览器。
 
-已有 Agent UI Kit 访问权限时，可以按照该项目的接入说明运行可选界面示例。没有配套 UI 的访问权限也可以继续下面的全部步骤。
+已有 Agent UI Kit 访问权限时，复用本页导出的 `KERNEL_DIR` 和 `KERNEL_BIN`，按[工作台与文档侧栏](product-quickstart.md#启动两个界面)运行示例。没有 UI Kit 访问权限时，可以直接继续下一节。
 
 ## 配置真实引擎
 
@@ -132,7 +155,7 @@ npm ci --prefix "$KERNEL_DIR/bridges/codex-cli" --ignore-scripts
 npm ci --prefix "$KERNEL_DIR/bridges/sdk-node"
 ```
 
-两个目录都已安装时运行 `node "$KERNEL_DIR/scripts/verify-engines.mjs"`。只装上面第二个目录时追加 `--sdk-only`。检查器核对版本，不会发起推理。
+两个目录都已安装时运行 `node "$KERNEL_DIR/scripts/verify-engines.mjs"`。只装第二个目录时追加 `--sdk-only`。只安装 Codex 时运行 `"$KERNEL_DIR/bridges/codex-cli/node_modules/.bin/codex" --version`。检查器核对版本，不会发起推理。当前 main 的报告中 `worker` 和 `client` 应分别匹配你选择的二进制和源码客户端。
 
 先用服务账号准备一个独立的空白工作区。将下方第一行改为要运行的后端名 `codex`、`claude` 或 `dsh`。示例只把选中的后端写入配置，凭据由运行环境注入。每个服务账号应有独立的可写配置目录。
 

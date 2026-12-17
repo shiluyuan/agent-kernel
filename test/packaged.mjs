@@ -5,11 +5,20 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { verifyComponents } from "../scripts/component-versions.mjs";
 const root = resolve(process.argv[2]),
   binary = join(root, "bin", "agent-kernel");
 const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
 try {
+  const checker = await import(
+    pathToFileURL(join(root, "scripts/component-versions.mjs"))
+  );
+  const worker = execFileSync(binary, ["--version"], { encoding: "utf8" }).trim();
+  assert.deepEqual(
+    await checker.verifyComponents(root, worker),
+    await verifyComponents(fileURLToPath(new URL("../", import.meta.url)), worker),
+  );
   const api = await import(pathToFileURL(join(root, "bindings/node/index.mjs")));
   const sources = [
     { id: "first", kind: "user", text: "Use CSV only.", required: true, whole: true },

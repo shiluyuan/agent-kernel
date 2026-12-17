@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { verifyComponents } from "./component-versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sdk = join(root, "bridges/sdk-node");
@@ -27,7 +28,6 @@ function version(file) {
 }
 try {
   const manifest = await pkg(sdk);
-  const versions = {};
   if (
     process.argv.length > 2 &&
     !(process.argv.length === 3 && process.argv[2] === "--sdk-only")
@@ -36,11 +36,7 @@ try {
   const binary = resolve(
     process.env.KERNEL_BIN ?? join(root, "bin/agent-kernel"),
   );
-  versions.worker = version(binary);
-  assert.equal(
-    versions.worker,
-    "agent-kernel " + (await pkg(join(root, "bindings/node"))).version,
-  );
+  const versions = await verifyComponents(root, version(binary));
   for (const name of [
     "@anthropic-ai/claude-agent-sdk",
     "@deepseek-ai/dsh-sdk-client",

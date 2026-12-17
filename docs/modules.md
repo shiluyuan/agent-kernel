@@ -16,6 +16,8 @@
 | --- | --- | --- |
 | 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
 | 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
+| 动态追加任务 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
+| 公开摘要与模型故障 | `bindings/node/public-summary.mjs`、`provider.mjs` | [产品接入与投影](product-quickstart.md#选择展示内容) · [Node 客户端](../bindings/node/README.md) |
 | 会话分支、任务上下文和历史回忆 | `bindings/node/context.mjs`、`bindings/node/task-context/` | [上下文管理](context.md) |
 | 本地只读 MCP 会话 | `bindings/node/local-mcp/` | [扩展与授权边界](extensions.md) |
 | 用量、耗时与成本估算 | `bindings/node/telemetry.mjs` | [运行指标](telemetry.md) |

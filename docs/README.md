@@ -1,15 +1,16 @@
 # Agent Kernel 开发文档
 
-第一次使用时，先完成[本地回显](first-run.md)，再选择一个真实引擎。需要修改代码时，按[源码模块目录](modules.md)找到处理这项能力的文件。
+想在浏览器里试用，先打开[产品快速接入](product-quickstart.md)。只接后端时，先完成[本地回显](first-run.md)，再选择一个真实引擎。需要修改代码时，按[源码模块目录](modules.md)找到处理这项能力的文件。
 
 | 开发任务 | 先读 | 接着做 |
 | --- | --- | --- |
+| 工作台、侧栏与多 Bot | [产品快速接入](product-quickstart.md) | [切换引擎](first-run.md#配置真实引擎) · [事件投影](runtime-events.md) |
 | 安装与选版本 | [从空目录启动](first-run.md) | [0.6.4 版本说明](releases/v0.6.4.md) · [升级和回退](release.md) |
 | 复用宿主服务 | [接入流程](integration.md) · [架构和生命周期](architecture.md) | [Loom 与 Ark](host-scenarios.md) · [接入配套界面](first-run.md#启动配套界面) |
 | 实现其他语言的客户端 | [双向控制协议](host-protocol.md) | [事件与字段](runtime-events.md) · [中断、恢复与对账](operations.md) |
 | 选择引擎和模型服务 | [后端配置](backends.md) · [能力矩阵](external-apps.md) | [Codex](codex-native.md) · [Claude](claude-native.md) · [三引擎实测](engines-0.6.4.md) |
 | 接入外部工具与技能 | [扩展注册表](extensions.md) | [按次选择和提示词模板](extensions.md#可选提示词模板) |
-| 拆分任务并保存进度 | [工作流](workflows.md) | [会话上下文和任务记忆](context.md) · [追踪和计量](telemetry.md) |
+| 拆分任务并保存进度 | [固定工作流](workflows.md) · [运行中追加步骤](dynamic-workflows.md) | [会话上下文和任务记忆](context.md) · [追踪和计量](telemetry.md) |
 | 上线与排查问题 | [部署验收](verify-deployment.md) | [Codex 部署探针](deployment-probe.md) · [ACP 恢复验证](acp-replay.md) |
 | 修改内核 | [贡献与测试](contributing.md) | [验收矩阵](acceptance.md) · [复验命令](release.md) |
 
