@@ -56,3 +56,7 @@ node test/live-engines.mjs codex claude dsh
 - 旧 DSH 原生历史可能保存当时的工作目录。新设置不重写历史。需要完全排除旧路径时请新建会话。
 - Claude 旧会话缺少可信目录元数据时拒绝续接。多个工具共用 MCP 服务器时，描述可能对当前模型可见，调用仍需单独授权。
 - 旧版宿主如未支持 Codex MCP 单次审批，应保持此能力关闭。详见 [Codex](codex-native.md)、[Claude](claude-native.md) 和 [DSH](backends.md)。
+
+## 宿主联测
+
+宿主可以在付费验收脚本里复用 `test/support/go-runtime.mjs` 的 `goRuntime(backend, root, relay, bridge, codex)`。每次传入一个新建的空目录、来自 `goRelay` 的临时回环地址与令牌、SDK bridge 路径和 Codex 可执行文件路径。返回的 `cwd` 是隔离工作目录，`program` 是运行时配置。宿主负责指定只读策略、限制工具、核对模型回执、关闭客户端和代理并清理临时目录。上游密钥只交给测试进程中的代理。该文件属于源码验收辅助模块，未加入客户端包或生产运行时 API。
