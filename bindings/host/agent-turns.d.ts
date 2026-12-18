@@ -1,0 +1,126 @@
+export class TurnConflict extends Error {}
+export interface AgentTurnScope {
+  ownerId: string;
+  agentId: string;
+  threadId: string;
+  provider: string;
+}
+export type TurnOperation =
+  | "read"
+  | "write"
+  | "record"
+  | "answer"
+  | "present"
+  | "resolve"
+  | "claim"
+  | "execute"
+  | "continue";
+export type TurnJob = {
+  id: string;
+  kind: "interrupt" | "tool";
+  name?: string;
+  input?: unknown;
+  prompt?: string;
+  reason?: string;
+  schema?: unknown;
+  expiresAt?: string;
+  denied?: boolean;
+  claimed?: boolean;
+};
+export type TurnReply =
+  | {
+      kind: "tool";
+      id: string;
+      status: "resolved" | "denied" | "failed" | "cancelled" | "timeout";
+      claim?: string;
+      content?: string | readonly unknown[];
+    }
+  | {
+      kind: "interrupt";
+      id: string;
+      status: "resolved" | "cancelled";
+      payload?: unknown;
+    };
+export interface AgentTurnsOptions {
+  filename: string;
+  key: Uint8Array;
+  now?: () => number;
+  warn?: (code: string) => void;
+  authorize: (
+    scope: AgentTurnScope,
+    operation: TurnOperation,
+    job?: TurnJob,
+  ) => boolean;
+  validate: (job: TurnJob, answer: TurnReply, scope: AgentTurnScope) => boolean;
+  validateState: (value: unknown, scope: AgentTurnScope) => boolean;
+}
+export interface TurnView {
+  runId: string;
+  closed: boolean;
+  pending: TurnJob[];
+}
+export interface SharedValue {
+  version: number;
+  value: unknown;
+}
+export function openAgentTurns(options: AgentTurnsOptions): {
+  loadState(scope: AgentTurnScope): SharedValue;
+  saveState(
+    scope: AgentTurnScope,
+    version: number,
+    value: unknown,
+  ): SharedValue;
+  record(
+    scope: AgentTurnScope,
+    turn: {
+      events: readonly object[];
+      messages: readonly object[];
+      state?: unknown;
+      baseVersion?: number;
+    },
+  ): TurnView;
+  pending(scope: AgentTurnScope, runId: string): TurnView;
+  claim(
+    scope: AgentTurnScope,
+    runId: string,
+    toolCallId: string,
+  ): { id: string; name: string; input: unknown; claim: string };
+  answer(scope: AgentTurnScope, runId: string, value: TurnReply): TurnView;
+  prepare(
+    scope: AgentTurnScope,
+    runId: string,
+    nextRunId: string,
+    expectedVersion: number,
+  ): {
+    fresh: boolean;
+    input: {
+      threadId: string;
+      runId: string;
+      protocolVersion: "1.0";
+      state: unknown;
+      messages: object[];
+      resume?: object[];
+    };
+  };
+  close(): void;
+};
+
+export type AgentDispatchContext = Readonly<AgentTurnScope & { runId: string }>;
+export type AgentDispatchStatus =
+  "started" | "succeeded" | "cancelled" | "failed" | "blocked";
+export function createAgentPipeline(options: {
+  authorize: (context: AgentDispatchContext) => boolean | Promise<boolean>;
+  middleware?: readonly ((
+    context: AgentDispatchContext,
+    next: () => Promise<void>,
+  ) => Promise<void>)[];
+  observe?: (
+    context: AgentDispatchContext,
+    status: AgentDispatchStatus,
+  ) => void | Promise<void>;
+}): <T>(
+  scope: AgentTurnScope,
+  runId: string,
+  execute: (signal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+) => Promise<T>;

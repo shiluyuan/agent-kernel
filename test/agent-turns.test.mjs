@@ -1,0 +1,259 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  openAgentTurns,
+  TurnConflict,
+  createAgentPipeline,
+} from "../bindings/host/agent-turns.mjs";
+
+const scope = {
+    ownerId: "user",
+    agentId: "a",
+    provider: "demo",
+    threadId: "s",
+  },
+  run = { threadId: "s", runId: "r" };
+const options = {
+  filename: ":memory:",
+  key: randomBytes(32),
+  authorize: () => true,
+  validate: (j, a) =>
+    j.kind === "interrupt" ? a.payload === true : typeof a.content === "string",
+  validateState: (v) => Number.isInteger(v.n),
+};
+const start = { ...run, type: "RUN_STARTED" };
+const end = { ...run, type: "RUN_FINISHED" };
+const tool = (k) => ({
+  id: k,
+  type: "function",
+  function: { name: "pick", arguments: '{"type":"year"}' },
+});
+const toolEvents = (k) => [
+  { type: "TOOL_CALL_START", toolCallId: k, toolCallName: "pick" },
+  { type: "TOOL_CALL_ARGS", toolCallId: k, delta: tool(k).function.arguments },
+  { type: "TOOL_CALL_END", toolCallId: k },
+];
+function fixture(ids = ["a", "b"]) {
+  return {
+    events: [
+      start,
+      ...ids.flatMap(toolEvents),
+      {
+        type: "REASONING_ENCRYPTED_VALUE",
+        subtype: "tool-call",
+        entityId: "a",
+        encryptedValue: "opaque-private",
+      },
+      end,
+    ],
+    messages: [{ id: "m", role: "assistant", toolCalls: ids.map(tool) }],
+  };
+}
+test("two windows, encrypted history, ordered disposition, restart and one reservation", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "turns-")),
+    filename = join(dir, "store.db");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const open = () => openAgentTurns({ ...options, filename });
+  const a = open(),
+    b = open();
+  const view = a.record(scope, fixture());
+  assert.deepEqual(
+    view.pending.map((j) => j.id),
+    ["a", "b"],
+  );
+  assert.ok(!JSON.stringify(view).includes("opaque-private"));
+  const { claim } = a.claim(scope, "r", "a");
+  assert.throws(() => b.claim(scope, "r", "a"), TurnConflict);
+  assert.ok(!JSON.stringify(b.pending(scope, "r")).includes(claim));
+  const reply = {
+    kind: "tool",
+    id: "a",
+    content: "2026",
+    status: "resolved",
+    claim,
+  };
+  assert.throws(
+    () => a.answer(scope, "r", { ...reply, claim: "other" }),
+    /claim/,
+  );
+  a.answer(scope, "r", reply);
+  assert.equal(
+    b.answer(scope, "r", Object.fromEntries(Object.entries(reply).reverse()))
+      .pending.length,
+    1,
+  );
+  assert.throws(
+    () => a.answer(scope, "r", { ...reply, content: "2027" }),
+    TurnConflict,
+  );
+  assert.throws(() => a.prepare(scope, "r", "r2", 0), /Outstanding/);
+  a.close();
+  b.close();
+  assert.ok(!readFileSync(filename).includes("opaque-private"));
+  const c = open();
+  t.after(() => c.close());
+  assert.throws(
+    () => c.pending({ ...scope, provider: "other" }, "r"),
+    TurnConflict,
+  );
+  assert.throws(
+    () => c.pending({ ...scope, ownerId: "other" }, "r"),
+    TurnConflict,
+  );
+  c.answer(scope, "r", { kind: "tool", id: "b", status: "timeout" });
+  const { fresh, input } = c.prepare(scope, "r", "r2", 0);
+  assert.ok(fresh);
+  assert.equal(input.messages[0].toolCalls[0].encryptedValue, "opaque-private");
+  assert.deepEqual(
+    input.messages.slice(1).map((m) => [m.toolCallId, m.content, m.error]),
+    [
+      ["a", "2026", undefined],
+      ["b", "", "timeout"],
+    ],
+  );
+  assert.deepEqual(c.prepare(scope, "r", "r2", 0), { fresh: false, input });
+  assert.throws(() => c.prepare(scope, "r", "r3", 0), TurnConflict);
+});
+test("state versions, snapshot revocation, authorization, expiry and complete resume", (t) => {
+  let now = 0;
+  const db = openAgentTurns({ ...options, now: () => now });
+  t.after(() => db.close());
+  db.saveState(scope, 0, { n: 1 });
+  assert.throws(() => db.saveState(scope, 0, { n: 2 }), TurnConflict);
+  assert.throws(() => db.saveState(scope, 1, { n: "bad" }));
+  const messages = [{ id: "m", role: "assistant", content: "A" }];
+  const events = [
+    start,
+    {
+      type: "REASONING_ENCRYPTED_VALUE",
+      subtype: "message",
+      entityId: "m",
+      encryptedValue: "old",
+    },
+    { type: "MESSAGES_SNAPSHOT", messages },
+    {
+      ...end,
+      outcome: {
+        type: "interrupt",
+        interrupts: [
+          { id: "q1", reason: "Approve", expiresAt: new Date(5).toISOString() },
+          { id: "q2", reason: "Approve" },
+        ],
+      },
+    },
+  ];
+  db.record(scope, { events, messages });
+  const reply = {
+    kind: "interrupt",
+    id: "q1",
+    status: "resolved",
+    payload: true,
+  };
+  assert.throws(
+    () => db.answer(scope, "r", { ...reply, payload: "yes" }),
+    /Invalid answer/,
+  );
+  db.answer(scope, "r", Object.fromEntries(Object.entries(reply).reverse()));
+  assert.throws(() => db.prepare(scope, "r", "r2", 1), /Outstanding/);
+  db.answer(scope, "r", { ...reply, id: "q2" });
+  now = 10;
+  assert.throws(() => db.prepare(scope, "r", "r2", 1), /Expired/);
+  db.answer(scope, "r", { kind: "interrupt", id: "q1", status: "cancelled" });
+  assert.throws(() => db.prepare(scope, "r", "r2", 0), TurnConflict);
+  const { input } = db.prepare(scope, "r", "r2", 1);
+  assert.deepEqual(input.messages, messages);
+  assert.deepEqual(input.state, { n: 1 });
+  assert.deepEqual(
+    input.resume.map((r) => r.status),
+    ["cancelled", "resolved"],
+  );
+});
+test("bad ordering, cross-run attempts, revoked permissions and denied calls", (t) => {
+  const db = openAgentTurns({
+    ...options,
+    authorize: (_, op) => !["execute", "present"].includes(op),
+  });
+  t.after(() => db.close());
+  const bad = fixture();
+  bad.events[bad.events.length - 1] = {
+    ...end,
+    outcome: { type: "success", pendingToolCallIds: ["b", "a"] },
+  };
+  assert.throws(() => db.record(scope, bad), /order/);
+  const f = fixture(["a"]);
+  f.events[2].runId = "other";
+  assert.throws(() => db.record(scope, f), /Mixed/);
+  const view = db.record(scope, fixture(["a"]));
+  assert.deepEqual(view.pending, [{ id: "a", kind: "tool", denied: true }]);
+  assert.throws(() => db.claim(scope, "r", "a"), /denied/);
+  assert.throws(() =>
+    db.answer(scope, "r", {
+      id: "a",
+      kind: "tool",
+      status: "denied",
+      content: "x",
+    }),
+  );
+  db.answer(scope, "r", { id: "a", kind: "tool", status: "denied" });
+  assert.equal(
+    db.prepare(scope, "r", "r2", 0).input.messages.at(-1).error,
+    "denied",
+  );
+});
+test("private dispatch rechecks policy, protects routing and never calls a provider twice", async () => {
+  let allowed = true,
+    executions = 0,
+    late;
+  const trace = [];
+  const options = {
+    authorize: () => allowed,
+    observe: (ctx, status) => trace.push({ ctx, status }),
+  };
+  const run = async () => {
+    executions++;
+    return "private result";
+  };
+  const dispatch = createAgentPipeline({
+    ...options,
+    middleware: [
+      async (ctx, next) => {
+        assert.ok(Object.isFrozen(ctx));
+        late = next;
+        assert.equal(await next(), undefined);
+        assert.throws(next, /Repeated/);
+      },
+    ],
+  });
+  assert.equal(
+    await dispatch({ ...scope, secret: "credential" }, "r", run),
+    "private result",
+  );
+  assert.throws(late, /late/);
+  assert.doesNotMatch(JSON.stringify(trace), /credential|private result/);
+  assert.deepEqual(
+    trace.map((t) => t.status),
+    ["started", "succeeded"],
+  );
+  const revoke = createAgentPipeline({
+    ...options,
+    middleware: [
+      async (ctx, next) => {
+        allowed = false;
+        await next();
+      },
+    ],
+  });
+  await assert.rejects(revoke(scope, "r2", run), /denied/);
+  assert.equal(trace.at(-1).status, "blocked");
+  allowed = true;
+  await assert.rejects(
+    dispatch(scope, "r3", run, AbortSignal.abort()),
+    /abort/i,
+  );
+  assert.equal(trace.at(-1).status, "cancelled");
+  assert.equal(executions, 1);
+});

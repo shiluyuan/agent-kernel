@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-host",
-  "version": "0.3.0-rc.3",
+  "version": "0.4.0-rc.1",
   "description": "Durable, owner-scoped session host for Agent Kernel",
   "type": "module",
   "exports": { ".": { "types": "./index.d.ts", "import": "./index.mjs" } },

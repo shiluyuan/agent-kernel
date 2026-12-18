@@ -1,5 +1,7 @@
 # Agent Kernel
 
+[单 Agent 跨轮续接、工具回传和状态冲突](docs/agent-turns.md)
+
 **多会话应用**　[Host SDK 接入](docs/host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](docs/host-store.md)。候选包需从当前源码构建。
 
 **Bot 能力**　[能力检查与扩展接入](docs/capability-center.md)介绍如何在对话和后台任务中展示模型、Skill、工具和 MCP 的可用状态，并在执行前复核用户选择。
