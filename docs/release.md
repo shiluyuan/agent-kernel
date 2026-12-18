@@ -4,7 +4,7 @@
 
 ## GitHub Release v0.6.4 的验收范围
 
-表中数据来自 v0.6.4 发行归档，对应 0.6.4 worker 和同版 Node 客户端。当前 main 仍使用 0.6.4 worker，Node 客户端已进入 0.7.0-rc.1。使用源码或混合部署时，按[部署版本核对](product-quickstart.md#核对部署版本)分别验证二者。
+表中数据来自 v0.6.4 发行归档，对应 0.6.4 worker 和同版 Node 客户端。当前 main 仍使用 0.6.4 worker，Node 客户端已进入 0.7.0-rc.2。使用源码或混合部署时，按[部署版本核对](product-quickstart.md#核对部署版本)分别验证二者。
 
 | 检查 | 0.6.4 实测 |
 | --- | --- |

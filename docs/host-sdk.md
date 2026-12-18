@@ -7,9 +7,9 @@
 | 组件 | 当前组合 | 来源和职责 |
 | --- | --- | --- |
 | Rust worker | 0.6.4 | [正式 Linux 发行包](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)中的 `bin/agent-kernel`，执行一轮请求 |
-| Node 客户端 | 0.7.0-rc.1 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
-| Host SDK | 0.3.0-rc.1 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
-| UI Kit | 0.18.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
+| Node 客户端 | 0.7.0-rc.2 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
+| Host SDK | 0.3.0-rc.2 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
+| UI Kit | 0.20.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
 
 Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。工作台和多助手模板从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
 
@@ -29,7 +29,7 @@ npm pack ./bindings/node --ignore-scripts --pack-destination "$APP/vendor"
 npm pack ./bindings/host --ignore-scripts --pack-destination "$APP/vendor"
 cd "$APP"
 npm init -y >/dev/null
-npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz ./vendor/shiluyuan-agent-host-0.3.0-rc.1.tgz
+npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.2.tgz ./vendor/shiluyuan-agent-host-0.3.0-rc.2.tgz
 ```
 
 在新项目中将下列代码保存为 `main.mjs`，再执行 `node main.mjs`。第一次会看到用户消息和本地回显。第二次运行会复用同一请求编号，读取已保存结果，执行次数保持一次。

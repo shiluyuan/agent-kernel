@@ -2,7 +2,7 @@
 
 新项目可以直接[生成独立应用](#生成独立应用)。想先体验主对话与侧栏切换，可[启动两个界面](#启动两个界面)。已有产品后端可以单独接入 [Host SDK](host-sdk.md) 或[会话存储](host-store.md)。
 
-当前候选组合为 UI Kit **0.18.0-rc.1**、Node Client **0.7.0-rc.1**、Host SDK **0.3.0-rc.1** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
+当前候选组合为 UI Kit **0.20.0-rc.1**、Node Client **0.7.0-rc.2**、Host SDK **0.3.0-rc.2** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
 
 | `--template` | 使用场景 | 验收动作 |
 | --- | --- | --- |
@@ -40,13 +40,13 @@ FRAMEWORK=vue
 APP="$PWD/my-$TEMPLATE-$FRAMEWORK"
 PACKS="$(mktemp -d)"
 (cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination "$PACKS")
-KIT="$PACKS/shiluyuan-agent-ui-kit-0.18.0-rc.1.tgz"
+KIT="$PACKS/shiluyuan-agent-ui-kit-0.20.0-rc.1.tgz"
 options=()
 if [[ "$TEMPLATE" == workspace || "$TEMPLATE" == multi-agent ]]; then
   npm pack ./agent-kernel/bindings/node --ignore-scripts --pack-destination "$PACKS"
   npm pack ./agent-kernel/bindings/host --ignore-scripts --pack-destination "$PACKS"
-  options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.1.tgz")
-  options+=(--host "$PACKS/shiluyuan-agent-host-0.3.0-rc.1.tgz")
+  options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.2.tgz")
+  options+=(--host "$PACKS/shiluyuan-agent-host-0.3.0-rc.2.tgz")
 fi
 node agent-ui-kit/cli/create-agent.mjs "$APP" --template "$TEMPLATE" --framework "$FRAMEWORK" \
   --kit "$KIT" --kernel "$WORKER" "${options[@]}"
@@ -82,7 +82,7 @@ node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version
 node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
-预期看到 worker `0.6.4`、Node 客户端 `0.7.0-rc.1`、`Hello from Agent Kernel` 和成功清理的终态。此处只从 Linux 归档取 worker，示例和 Node 客户端来自源码目录。若改用整套 v0.6.4 发行归档，客户端也会是 0.6.4。
+预期看到 worker `0.6.4`、Node 客户端 `0.7.0-rc.2`、`Hello from Agent Kernel` 和成功清理的终态。此处只从 Linux 归档取 worker，示例和 Node 客户端来自源码目录。若改用整套 v0.6.4 发行归档，客户端也会是 0.6.4。
 
 ```sh
 gh repo clone shiluyuan/agent-ui-kit -- --branch main --depth 1
@@ -151,7 +151,7 @@ npm run start:configured
 | `reasoning.delta`、`reasoning.completed` | 仅处理明确标记为 `public-summary` 的摘要。当前 Codex 可提供。DSH 和 Claude 使用真实工具与运行进度 |
 | `run.closed` | 分别检查 `outcome`、`cleanup` 和产品侧交付记录。任务状态单独更新 |
 
-使用 0.7.0-rc.1 的 `createPublicSummaryReader(execution)` 时，每个执行单独创建读取器，从序号 1 开始喂入**全部已提交事件**。只传摘要会导致序号断档。读取器返回的 `{index, text, complete}` 是本段累计快照，应按执行和段号替换，空终稿撤回预览。若已选用 UI Kit 的增量投影，请勿再次追加这份快照。可按产品需要隐藏摘要。不要发送原生思考、密钥、完整日志和工作区路径。
+使用 0.7.0-rc.2 的 `createPublicSummaryReader(execution)` 时，每个执行单独创建读取器，从序号 1 开始喂入**全部已提交事件**。只传摘要会导致序号断档。读取器返回的 `{index, text, complete}` 是本段累计快照，应按执行和段号替换，空终稿撤回预览。若已选用 UI Kit 的增量投影，请勿再次追加这份快照。可按产品需要隐藏摘要。不要发送原生思考、密钥、完整日志和工作区路径。
 
 ## 停止与故障处理
 
@@ -161,7 +161,7 @@ npm run start:configured
 | RPC 超时 | Node 的 `requestTimeoutMs` 默认 20 秒，限制单次控制请求。worker 顶层 `timeoutSeconds` 控制整轮，默认 300 秒，范围 1 至 86400 秒 |
 | 工具超时 | 分别配置策略与 Node 客户端的 `toolTimeoutMs`，将回调的 `AbortSignal` 传给下游。结果未知时先核对回执 |
 | 无法确认关闭 | `closeTimeoutMs` 默认 20 秒。记录 `KernelCloseTimeoutError` 的 `committedThrough` 和 `acknowledgedThrough`，查明最后一次操作是否成功后再重试 |
-| 模型返回限流或额度错误 | 0.7.0-rc.1 可用 `classifyProviderFailure` 分类。按模型路由保留 `createProviderCircuit()` 实例，避免每次执行重新创建。未确认原因的 429 不应触发自动切换 |
+| 模型返回限流或额度错误 | 0.7.0-rc.2 可用 `classifyProviderFailure` 分类。按模型路由保留 `createProviderCircuit()` 实例，避免每次执行重新创建。未确认原因的 429 不应触发自动切换 |
 
 更多细节见[控制协议](host-protocol.md)、[事件类型](runtime-events.md)和[故障恢复](operations.md)。
 
@@ -180,7 +180,7 @@ for (const name of ["createKernelClient", "createWorkflow", "createPublicSummary
 JS
 ```
 
-- 官方 v0.6.4 发布包的前两个接口输出 `function`，后两个输出 `undefined`。当前 main 的 0.7.0-rc.1 四项均输出 `function`。工作台和多助手通过安装包导入。四个单会话模板直接从 `KERNEL_DIR/bindings/node` 加载，在生成的项目中用 `npm run check:agent` 核对来源和版本。
+- 官方 v0.6.4 发布包的前两个接口输出 `function`，后两个输出 `undefined`。当前 main 的 0.7.0-rc.2 四项均输出 `function`。工作台和多助手通过安装包导入。四个单会话模板直接从 `KERNEL_DIR/bindings/node` 加载，在生成的项目中用 `npm run check:agent` 核对来源和版本。
 - 从当前 main 自行构建的 Linux 归档与 v0.6.4 发布归档可能同名，内置客户端可能不同。使用新版引擎校验器时，保留配套的 `scripts/components.json` 与 `scripts/component-versions.mjs`。分目录保存，分别校验 SHA-256。将使用的源码提交、Linux 归档校验值、Node tgz 校验值和锁文件一同记录。复用 Ark 的版本时，以其锁文件及归档校验值为准。
 - 升级时先让旧执行结束，用新组合跑回显、正常回答、取消和刷新恢复。回退时恢复上一套 worker、桥接目录、客户端与锁文件。已有任务先按[恢复流程](operations.md)对账。
 

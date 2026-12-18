@@ -194,3 +194,4 @@ export * from "./local-mcp/index.js";
 export * from "./telemetry.js";
 export * from "./provider.js";
 export * from "./public-summary.js";
+export * from "./process-recorder.js";

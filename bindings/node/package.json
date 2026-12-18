@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-kernel-client",
-  "version": "0.7.0-rc.1",
+  "version": "0.7.0-rc.2",
   "description": "Node.js host client for the Agent Kernel stdio worker",
   "repository": {
     "type": "git",
@@ -32,6 +32,8 @@
     "task-context",
     "local-mcp",
     "telemetry.mjs",
+    "process-recorder.mjs",
+    "process-recorder.d.ts",
     "provider.mjs",
     "public-summary.mjs",
     "public-summary.d.ts",

@@ -1,11 +1,11 @@
 {
   "name": "@shiluyuan/agent-host",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "description": "Durable, owner-scoped session host for Agent Kernel",
   "type": "module",
   "exports": { ".": { "types": "./index.d.ts", "import": "./index.mjs" } },
   "engines": { "node": ">=24.9.0" },
-  "peerDependencies": { "@shiluyuan/agent-kernel-client": "0.7.0-rc.1" },
+  "peerDependencies": { "@shiluyuan/agent-kernel-client": "0.7.0-rc.2" },
   "files": ["*.mjs", "*.d.ts", "README.md"],
   "license": "MIT",
   "repository": {

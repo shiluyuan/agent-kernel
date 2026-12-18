@@ -4,7 +4,7 @@
 
 ## 从空目录验证
 
-使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.3.0-rc.1` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.1` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
+使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.3.0-rc.2` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.2` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
 
 以下脚本用临时数据库模拟一次成功回复。它展示宿主如何构建上下文，执行时不需要凭据。
 
