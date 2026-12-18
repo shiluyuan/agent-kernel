@@ -1,5 +1,7 @@
 # 用 Host SDK 搭建多会话应用
 
+[配置分层、版本冲突与回滚](https://github.com/shiluyuan/agent-kernel/blob/main/docs/preference-store.md)
+
 先做界面可按[产品快速接入](product-quickstart.md#生成独立应用)生成 React 或 Vue 3 项目。六种模板中，`workspace` 提供多会话工作台，`multi-agent` 支持三位助手并行回复，这两种模板都使用 Host SDK。已有登录系统和 API 时，可以单独使用下面的 Node.js 模块。
 
 ## 选对组件
@@ -8,8 +10,8 @@
 | --- | --- | --- |
 | Rust worker | 0.6.4 | [正式 Linux 发行包](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)中的 `bin/agent-kernel`，执行一轮请求 |
 | Node 客户端 | 0.7.0-rc.2 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
-| Host SDK | 0.3.0-rc.2 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
-| UI Kit | 0.20.0-rc.2 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
+| Host SDK | 0.3.0-rc.3 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
+| UI Kit | 0.21.0-rc.1 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
 
 Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。工作台和多助手模板从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
 
@@ -29,7 +31,7 @@ npm pack ./bindings/node --ignore-scripts --pack-destination "$APP/vendor"
 npm pack ./bindings/host --ignore-scripts --pack-destination "$APP/vendor"
 cd "$APP"
 npm init -y >/dev/null
-npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.2.tgz ./vendor/shiluyuan-agent-host-0.3.0-rc.2.tgz
+npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.2.tgz ./vendor/shiluyuan-agent-host-0.3.0-rc.3.tgz
 ```
 
 在新项目中将下列代码保存为 `main.mjs`，再执行 `node main.mjs`。第一次会看到用户消息和本地回显。第二次运行会复用同一请求编号，读取已保存结果，执行次数保持一次。

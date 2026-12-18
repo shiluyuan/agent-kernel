@@ -2,7 +2,7 @@
 
 新项目可以直接[生成独立应用](#生成独立应用)。想先体验主对话与侧栏切换，可[启动两个界面](#启动两个界面)。已有产品后端可以单独接入 [Host SDK](host-sdk.md) 或[会话存储](host-store.md)。
 
-当前候选组合为 UI Kit **0.20.0-rc.2**、Node Client **0.7.0-rc.2**、Host SDK **0.3.0-rc.2** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
+当前候选组合为 UI Kit **0.21.0-rc.1**、Node Client **0.7.0-rc.2**、Host SDK **0.3.0-rc.3** 和 Linux worker **0.6.4**。六种模板都支持 `--framework react` 或 `--framework vue`，默认生成 React 主对话。Vue 项目使用 Vue 3。
 
 | `--template` | 使用场景 | 验收动作 |
 | --- | --- | --- |
@@ -40,13 +40,13 @@ FRAMEWORK=vue
 APP="$PWD/my-$TEMPLATE-$FRAMEWORK"
 PACKS="$(mktemp -d)"
 (cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination "$PACKS")
-KIT="$PACKS/shiluyuan-agent-ui-kit-0.20.0-rc.2.tgz"
+KIT="$PACKS/shiluyuan-agent-ui-kit-0.21.0-rc.1.tgz"
 options=()
 if [[ "$TEMPLATE" == workspace || "$TEMPLATE" == multi-agent ]]; then
   npm pack ./agent-kernel/bindings/node --ignore-scripts --pack-destination "$PACKS"
   npm pack ./agent-kernel/bindings/host --ignore-scripts --pack-destination "$PACKS"
   options+=(--client "$PACKS/shiluyuan-agent-kernel-client-0.7.0-rc.2.tgz")
-  options+=(--host "$PACKS/shiluyuan-agent-host-0.3.0-rc.2.tgz")
+  options+=(--host "$PACKS/shiluyuan-agent-host-0.3.0-rc.3.tgz")
 fi
 node agent-ui-kit/cli/create-agent.mjs "$APP" --template "$TEMPLATE" --framework "$FRAMEWORK" \
   --kit "$KIT" --kernel "$WORKER" "${options[@]}"

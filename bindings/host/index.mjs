@@ -321,3 +321,4 @@ export { createHostApi } from "./http.mjs";
 export * from "./recall.mjs";
 export * from "./single-agent.mjs";
 export * from "./go-session.mjs";
+export * from "./preferences.mjs";
