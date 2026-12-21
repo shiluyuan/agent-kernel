@@ -94,6 +94,26 @@ export interface SharedValue {
   value: unknown;
 }
 export function openAgentTurns(options: AgentTurnsOptions): {
+  checkpoint<T = unknown>(
+    scope: AgentTurnScope,
+    name: string,
+  ): { revision: number; value: T | null };
+  commitCheckpoint<T>(
+    scope: AgentTurnScope,
+    name: string,
+    expected: number,
+    change: (previous: T | null) => T,
+  ): { revision: number; value: T };
+  executeTool(
+    scope: AgentTurnScope,
+    runId: string,
+    toolCallId: string,
+    execute: (
+      ticket: { id: string; name: string; claim: string; input: unknown },
+      signal?: AbortSignal,
+    ) => Promise<string | readonly unknown[]>,
+    signal?: AbortSignal,
+  ): Promise<"settled" | "unknown">;
   reconcile(
     scope: AgentTurnScope,
     runId: string,

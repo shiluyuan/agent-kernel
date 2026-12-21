@@ -1,4 +1,6 @@
 export interface RecallMemory {
+  enabled?: boolean;
+  expiresAt?: string | null;
   id: string;
   createdAt: string;
   content: string;
@@ -10,6 +12,7 @@ export function reviewPreferences(query: string): boolean;
 export function recallRanker<T extends RecallMemory = RecallMemory>(
   query: string,
   limit: number,
+  options?: { now?: number; similarity?: (memory: T) => number },
 ): {
   add(page: readonly T[]): void;
   finish(): { memories: T[]; relevance: Map<string, number> };

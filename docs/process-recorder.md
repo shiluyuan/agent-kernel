@@ -1,6 +1,6 @@
 # 给不同的产品提供事件和真实耗时
 
-源码候选版 `@shiluyuan/agent-kernel-client@0.7.0-rc.2` 增加三个独立导出。配套 Host SDK 为 `0.4.0-rc.2`，Rust worker 保持 `0.6.4`。从仓库打包时按[快速接入](product-quickstart.md)固定版本。v0.6.4 发行包内置的同版客户端没有这些新接口。
+源码候选版 `@shiluyuan/agent-kernel-client@0.7.0-rc.2` 增加三个独立导出。配套 Host SDK 为 `0.5.0-rc.1`，Rust worker 保持 `0.6.4`。从仓库打包时按[快速接入](product-quickstart.md)固定版本。v0.6.4 发行包内置的同版客户端没有这些新接口。
 
 ## 后端接入
 

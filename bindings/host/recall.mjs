@@ -2,6 +2,11 @@
 // The open vocabulary comes from approved example queries (e.g. a model can
 // associate a user's internal project nickname with its actual use case).
 const concepts = [
+  /工单|客诉|投诉|客服|服务单|服务请求|\b(?:tickets?|complaints?|support requests?)\b/u,
+  /统计|求和|总数|汇总|合计|加总|计算|\b(?:totals?|aggregate|sum|count)\b/u,
+  /查询|查数|口径|取数|数据分析|\b(?:queries|query|analytics|sql)\b/u,
+  /明细|逐行|列表|表格|\b(?:tabular|tables?|breakdown)\b/u,
+  /中断|重试|断点|恢复|续跑|重连|\b(?:resume|recover|retry|reconnect)\b/u,
   /机票|航班|值机|乘机|飞机|航旅|登机|\b(?:flights?|boarding|airfare|airline)\b/u,
   /靠窗|靠过道|选座|座位|座席|\b(?:seat|seating|aisle)\b/u,
   /酒店|旅店|住宿|宾馆|客房|民宿|\b(?:hotel|lodging|accommodation)\b/u,
@@ -62,7 +67,7 @@ function similarity(a, b) {
 
 export const reviewPreferences = (query) =>
   /回顾约定|我的偏好|记得我|记住了什么|my preferences/iu.test(query);
-export function recallRanker(query, limit) {
+export function recallRanker(query, limit, options = {}) {
   if (!Number.isSafeInteger(limit) || limit < 0)
     throw new RangeError("Invalid recall limit");
   const q = features(query);
@@ -71,8 +76,18 @@ export function recallRanker(query, limit) {
   return {
     add(page) {
       for (const memory of page) {
+        if (
+          memory.enabled === false ||
+          (memory.expiresAt != null &&
+            !(Date.parse(memory.expiresAt) > (options.now ?? Date.now())))
+        )
+          continue;
         const learned = memory.learning;
+        const semantic = options.similarity?.(memory) ?? 0;
+        if (!Number.isFinite(semantic) || semantic < 0 || semantic > 1)
+          throw RangeError("Invalid similarity");
         const score = Math.max(
+          semantic,
           similarity(q, features(memory.content)),
           ...(learned?.hints ?? []).map((hint) =>
             similarity(q, features(hint)),

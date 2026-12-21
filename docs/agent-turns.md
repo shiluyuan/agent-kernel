@@ -1,6 +1,6 @@
 # 单 Agent 跨轮续接与状态
 
-适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.4.0-rc.2。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
+适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.5.0-rc.1。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
 ## 接入顺序
 
@@ -55,7 +55,7 @@ async function continueTurn(scope, runId, nextId, version, signal) {
 
 从仓库根目录运行 `node --test test/agent-turns.test.mjs`。覆盖两个连接争用、重启、重复提交、隔离、权限撤销、过期、恢复顺序、发送前取消和中间件重复调用。跨仓验证见 [UI Kit 端到端演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
-## 回执丢失后的对账（Host 0.4.0-rc.2）
+## 回执丢失后的对账（Host 0.5.0-rc.1）
 
 在 openAgentTurns 中注入只读 lookupReceipt(scope, query, signal) 函数，并在 authorize 中显式授权 reconcile。工具按 claim 查询已提交的外部结果，续接按 nextRunId 查询已完成的运行。回调只接收作用域和定位字段，不能把密钥或模型历史拼入查询。调用期间不持有 SQLite 事务，返回后复核权限、作用域和操作编号。
 
@@ -69,3 +69,46 @@ const model = await turns.reconcile(scope, runId, { signal })
 - 工具查询成功时返回 {kind:"tool", id, claim, status:"resolved", content}，外部系统明确失败时用 failed 且不带 content。续接查询成功时返回 {kind:"continuation", turn}，turn 为 SDK 验证的完整记录。
 - 查不到可靠记录时返回 null。reconcile 的返回值是 unknown 或 settled。超时、取消和权限变化会抛错。unknown 必须保留待核对状态，不能自动执行写入。供应商没有查询接口时需要业务端持久化投递日志并人工核对。
 - 使用和初次投递相同的 claim 或 nextRunId。在下游支持的情况下将它作为幂等键。已提交到外部的副作用不能通过取消本地请求撤销。
+
+## 可恢复执行与工具回执
+
+Host 0.5.0-rc.1 起可复用同一份加密 SQLite 存储。为每个任务设置稳定的 scope，阶段名称在任务内唯一。重启后使用同一文件和 32 字节密钥。业务方从已鉴权的服务端会话建立 scope，密钥单独保管。阶段、工具、记忆的所有查询和写入都要经过授权。
+
+```js
+import { modelStep, memoryBank } from "@shiluyuan/agent-host"
+
+const phase = modelStep(turns, scope, "answer", { leaseMs: 90000, maxAttempts: 4 })
+const state = phase.status()
+if (state.kind === "ready") {
+  await phase.run({
+    revision: state.revision,
+    invoke: () => provider.finish(reservation.input),
+    commit(turn) {
+      turns.record(scope, turn)
+      turns.commitCheckpoint(scope, "report", 0, () => projectPublicReport(turn))
+    }
+  })
+}
+```
+
+- 服务端先持久化调用意图，再执行 invoke。每次 run 只调用一次。commit 只能同步执行本库的本地操作，与阶段成功一起提交。禁止在其中发请求或写其他存储。checkpoint 返回 revision 和 value，首次读取为 0 和 null。冲突时重新读取，不能自动覆盖。
+- 429、500、502、503、504 等待退避时间及 Retry-After 后可由用户重试。适配器把 HTTP 状态和原始响应头分别放入 error.status 和 error.retryAfter。默认最多四次，权限等固定错误应先修复配置。状态记录不包含错误正文。
+- 网络中断、408 或运行租约过期进入 uncertain。先用 reconcile 仅按本次 name 和 attempt 查可信回执，查不到时保留未知状态。仅当用户知晓可能重复计费后，才使用当前 revision 和 confirmUncertain 重新请求纯模型。超时需由适配器设置 AbortSignal，租约应长于调用超时。未确认前禁止自动重发。过期返回值不能覆盖已成功的结果。
+- 工具必须在模型步骤之外执行。首次调用 await turns.executeTool(scope, runId, toolCallId, execute, signal)，将 execute 收到的 ticket.claim 作为外部系统幂等键。外部必须按主体和工具校验此键，在同一事务写业务结果与回执。丢失响应后再次调用只执行 lookupReceipt，未接入或查不到返回 unknown，禁止生成新键补发。已结算的工具从 pending 消失。授权检查应在外部提交前再做一次。
+
+## 长期记忆
+
+```js
+// 只有明确启用跨会话记忆的用户才分配固定的 memoryScope。
+const bank = memoryBank(turns, memoryScope)
+const { revision } = bank.list()
+await bank.change(revision, {
+  action: "remember", key: "统计口径", content: "工单按受理日期汇总",
+  hints: ["投诉数", "服务请求"]
+})
+const suggestions = await bank.recall("ticket breakdown", 5)
+```
+
+同一键重复记忆会冲突。核对原文后用 correct 和当前版本纠错，用 forget 删除。expiresAt 可指定失效时间，过期条目不再参与检索。删除只作用于当前存储，备份保留与擦除由部署方管理。默认使用本机中英文概念和关键词。需要向量语义检索时传入第三个参数 `{ embedding: { model, embed } }`，embed 由业务提供并返回数值数组。模型或维度不符会跳过该向量，保留本地检索。不会隐式连接外部向量服务。只将用户允许且与本轮有关的事实加入提示，禁止把记忆当权限指令。
+
+运行 `node --test test/recovery-p0.test.mjs test/agent-turns.test.mjs` 验证掉线、进程重开、真实本机 HTTP 写入丢包、回执、越权、记忆与冲突。

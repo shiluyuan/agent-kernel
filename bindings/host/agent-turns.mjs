@@ -217,7 +217,9 @@ export function openAgentTurns({
   function transaction(s, op, fn) {
     const scope = identity(s);
     permit(s, op);
-    db.exec("BEGIN IMMEDIATE");
+    // A stage can commit a turn, its tool result and its projection together.
+    const nested = db.isTransaction;
+    db.exec(nested ? "SAVEPOINT agent_stage" : "BEGIN IMMEDIATE");
     try {
       const head = read(scope, "head") ?? {
         version: 0,
@@ -225,10 +227,12 @@ export function openAgentTurns({
         active: null,
       };
       const result = fn(scope, head);
-      db.exec("COMMIT");
+      db.exec(nested ? "RELEASE agent_stage" : "COMMIT");
       return result;
     } catch (e) {
-      db.exec("ROLLBACK");
+      db.exec(
+        nested ? "ROLLBACK TO agent_stage; RELEASE agent_stage" : "ROLLBACK",
+      );
       throw e;
     }
   }
@@ -276,6 +280,69 @@ export function openAgentTurns({
           ? api.answer(s, run, result, recovery)
           : api.record(s, result.turn),
     }),
+    checkpoint(s, name) {
+      return transaction(
+        s,
+        "read",
+        (k) =>
+          read(k, "checkpoint:" + id(name)) ?? { revision: 0, value: null },
+      );
+    },
+    commitCheckpoint(s, name, expected, change) {
+      check(
+        typeof change === "function" &&
+          change.constructor.name !== "AsyncFunction",
+        "Synchronous mutation required",
+      );
+      return transaction(s, "write", (k) => {
+        permit(s, "read");
+        const key = "checkpoint:" + id(name);
+        const prev = read(k, key) ?? { revision: 0, value: null };
+        if (prev.revision !== expected)
+          throw new TurnConflict("Checkpoint changed");
+        const value = change(prev.value);
+        check(!value?.then, "Async mutation");
+        if ((read(k, key)?.revision ?? 0) !== expected)
+          throw new TurnConflict("Nested checkpoint changed");
+        const next = { revision: expected + 1, value: copy(value) };
+        write(k, key, next);
+        return next;
+      });
+    },
+    async executeTool(s, runId, toolCallId, execute, signal) {
+      s = copy(s);
+      signal?.throwIfAborted();
+      const job = api
+        .pending(s, runId)
+        .pending.find((j) => j.id === toolCallId && j.kind === "tool");
+      if (!job) throw new TurnConflict("Tool not pending");
+      if (job.denied) throw Error("Access denied");
+      if (job.claimed) {
+        if (!lookupReceipt) return "unknown";
+        return api.reconcile(s, runId, { toolCallId, signal });
+      }
+      check(typeof execute === "function", "Executor required");
+      const ticket = api.claim(s, runId, toolCallId);
+      // The claim doubles as an idempotency key. Never issue the write again,
+      // even after abort or a lost response. Only query its receipt.
+      let content;
+      try {
+        content = await execute(copy(ticket), signal);
+      } catch {
+        signal?.throwIfAborted();
+        if (!lookupReceipt) return "unknown";
+        return api.reconcile(s, runId, { toolCallId, signal });
+      }
+      signal?.throwIfAborted();
+      api.answer(s, runId, {
+        id: toolCallId,
+        kind: "tool",
+        status: "resolved",
+        claim: ticket.claim,
+        content,
+      });
+      return "settled";
+    },
     loadState(s) {
       return transaction(s, "read", (_, h) => state(h));
     },
@@ -427,6 +494,15 @@ export function openAgentTurns({
         if (r.next) {
           if (r.next.runId !== nextRunId)
             throw new TurnConflict("Already continued");
+          if (expectedVersion !== h.version || !equal(r.next.state, h.value))
+            throw new TurnConflict("Stale reservation");
+          for (const job of r.jobs)
+            if (job.answer?.status === "resolved") {
+              permit(s, "present", job);
+              permit(s, "resolve", job);
+              if (job.expiresAt !== undefined)
+                check(Date.parse(job.expiresAt) > now(), "Expired action");
+            }
           return { fresh: false, input: r.next };
         }
         if (h.version !== expectedVersion)
