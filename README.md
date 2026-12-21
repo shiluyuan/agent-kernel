@@ -15,7 +15,7 @@
 | 选用的组合 | Linux worker | Node 客户端 | 适用场景 |
 | --- | --- | --- | --- |
 | GitHub Release v0.6.4 | 0.6.4 | 0.6.4 | 首次回显、对话、工具与固定工作流 |
-| 当前 main | 0.6.4 | 0.7.0-rc.3 | [事件选取和过程计时](docs/process-recorder.md)及下列候选功能 |
+| 当前 main | 0.6.4 | 0.7.0-rc.4 | [事件选取和过程计时](docs/process-recorder.md)及下列候选功能 |
 | Ark 锁定组合 | 0.6.4 | 0.7.0-rc.1 | [动态工作流](docs/dynamic-workflows.md)、公开摘要读取与模型故障分类 |
 
 三个组合的 worker 版本相同。需要候选版客户端时，可直接搭配已校验的 0.6.4 worker，无需重新编译 Rust。请按[版本核对步骤](docs/product-quickstart.md#核对部署版本)固定归档。

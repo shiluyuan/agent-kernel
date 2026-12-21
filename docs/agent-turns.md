@@ -1,6 +1,6 @@
 # 单 Agent 跨轮续接与状态
 
-适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.5.0-rc.2。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
+适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.5.0-rc.3。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
 ## 接入顺序
 
@@ -55,7 +55,7 @@ async function continueTurn(scope, runId, nextId, version, signal) {
 
 从仓库根目录运行 `node --test test/agent-turns.test.mjs`。覆盖两个连接争用、重启、重复提交、隔离、权限撤销、过期、恢复顺序、发送前取消和中间件重复调用。跨仓验证见 [UI Kit 端到端演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
-## 回执丢失后的对账（Host 0.5.0-rc.2）
+## 回执丢失后的对账（Host 0.5.0-rc.3）
 
 在 openAgentTurns 中注入只读 lookupReceipt(scope, query, signal) 函数，并在 authorize 中显式授权 reconcile。工具按 claim 查询已提交的外部结果，续接按 nextRunId 查询已完成的运行。回调只接收作用域和定位字段，不能把密钥或模型历史拼入查询。调用期间不持有 SQLite 事务，返回后复核权限、作用域和操作编号。
 
@@ -74,7 +74,7 @@ const model = await turns.reconcile(scope, runId, { signal })
 
 ## 可恢复执行与工具回执
 
-Host 0.5.0-rc.2 起可复用同一份加密 SQLite 存储。为每个任务设置稳定的 scope，阶段名称在任务内唯一。重启后使用同一文件和 32 字节密钥。业务方从已鉴权的服务端会话建立 scope，密钥单独保管。阶段、工具、记忆的所有查询和写入都要经过授权。
+Host 0.5.0-rc.3 起可复用同一份加密 SQLite 存储。为每个任务设置稳定的 scope，阶段名称在任务内唯一。重启后使用同一文件和 32 字节密钥。业务方从已鉴权的服务端会话建立 scope，密钥单独保管。阶段、工具、记忆的所有查询和写入都要经过授权。
 
 ```js
 import { modelStep, memoryBank } from "@shiluyuan/agent-host"

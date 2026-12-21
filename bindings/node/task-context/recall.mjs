@@ -1,3 +1,5 @@
+import { statements } from "./statements.mjs";
+
 // No model calls, implicit access to history, or process-wide content cache.
 const types = new Set([
   "user",
@@ -84,26 +86,24 @@ const cues = [
   ],
 ];
 
-export function highlight(data) {
+export function cue(text) {
+  for (const [category, re] of cues) {
+    const index = text.search(re);
+    if (index >= 0) return { category, index };
+  }
+}
+
+function highlight(data) {
   if (data.kind !== "user") return;
-  // Pick the latest matching sentence so an in-turn correction wins.
-  let found,
-    start = 0;
-  // Preserve decimal points and dotted identifiers inside sentences.
-  const boundary = /[。！？!?\r\n]|\.(?=\s|$)|$/gu;
-  for (const match of data.text.matchAll(boundary)) {
-    const end = match.index + match[0].length;
-    const sentence = data.text.slice(start, end);
-    for (const [category, re] of cues) {
-      const index = sentence.search(re);
-      if (index < 0) continue;
-      found = {
-        entry: { ...data, text: sentence.trim(), category },
-        anchor: start + index,
-      };
-      break;
-    }
-    start = end;
+  // Pick the latest matching statement so an in-turn correction wins.
+  let found;
+  for (const { offset, text } of statements(data.text)) {
+    const match = cue(text);
+    if (!match) continue;
+    found = {
+      entry: { ...data, text, category: match.category },
+      anchor: data.text.indexOf(text, offset) + match.index,
+    };
   }
   return found;
 }

@@ -7,7 +7,7 @@
 **选择下面一条路径**。以下命令在同一个 shell 中运行。`KERNEL_DIR` 指向示例、Node 客户端与引擎目录，`KERNEL_BIN` 单独指向 worker。两者可以来自不同归档。
 
 - 只需验证对话，选 GitHub Release v0.6.4 的 worker 和配套 0.6.4 客户端。
-- 需要过程计时的 0.7.0-rc.3 客户端，选[搭配源码客户端](#搭配源码客户端)，沿用预编译 worker。
+- 需要过程计时的 0.7.0-rc.4 客户端，选[搭配源码客户端](#搭配源码客户端)，沿用预编译 worker。
 - 需要修改 Rust 代码，选[从源码构建](#从源码构建)。
 
 ### 从 GitHub Release 下载
@@ -45,7 +45,7 @@ node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version
 "$KERNEL_BIN" --version
 ```
 
-当前组合应分别输出客户端源码树、`0.7.0-rc.3` 和 `agent-kernel 0.6.4`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
+当前组合应分别输出客户端源码树、`0.7.0-rc.4` 和 `agent-kernel 0.6.4`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
 
 ### 从源码构建
 

@@ -99,7 +99,7 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 ## Host orchestration
 
 Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
-The 0.7.0-rc.3 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
+The 0.7.0-rc.4 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
 
 Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection.
 
@@ -136,6 +136,18 @@ that work actually finished. An edit projects only new input text for automatic
 recall, an empty projection means skip that input. Keep the original record for
 explicit references and audit. Neither output changes a saved preference or grants
 any permission.
+
+Questions stay in raw conversation history. A sentence whose closing
+punctuation contains `?` or `？`, including `?!` and `？！`, does not update or
+withdraw a decision, suggest a preference or close a task. Other statements
+in that message retain their own source offsets. The same filter applies to
+`extractContextHighlights`, `isContextCorrection` and `userContextChanges`.
+
+Upgrading the client alone cannot recover a value that a previous parser
+already replaced. Rebuild affected summaries and clause indexes from the
+original authorized messages. Preserve dismissal history and any legacy
+visibility cutoff, then switch the index and cursor together. Never infer
+a missing prior value when its source is unavailable.
 
 ### Indexing earlier decisions
 

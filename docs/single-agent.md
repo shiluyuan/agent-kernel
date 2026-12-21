@@ -4,7 +4,7 @@
 
 ## 从空目录验证
 
-使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.5.0-rc.2` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.3` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
+使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.5.0-rc.3` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.4` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
 
 以下脚本用临时数据库模拟一次成功回复。它展示宿主如何构建上下文，执行时不需要凭据。
 
@@ -90,7 +90,7 @@ console.log(memories.length, relevance.has("seat"), isMemoryCandidate("以后请
 
 执行 `node --test test/single-agent.test.mjs` 验证重启、冲突、隔离、检索和限流逻辑，不需要外部模型。
 
-## 长会话与输入预算（Host 0.5.0-rc.2）
+## 长会话与输入预算（Host 0.5.0-rc.3）
 
 snapshot 仍提供最近 60 条记录。向前翻页用 page(scope, before, limit)，首次省略 before，每页 1 至 100 条，返回的 before 为 null 表示没有更早记录。翻页过程中若修订改变，重新读取 snapshot，避免跨分支拼接。
 

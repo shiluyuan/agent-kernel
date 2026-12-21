@@ -1,4 +1,5 @@
-import { highlight, idSet, normalize } from "./recall.mjs";
+import { cue, idSet, normalize } from "./recall.mjs";
+import { statements } from "./statements.mjs";
 
 // Only bind explicit assignments to the same named field. Never guess that
 // a bare "change it" refers to the last decision, or let a question revise it.
@@ -29,14 +30,19 @@ function englishOperation(value) {
     return { key: "field:" + assignment[1], category: "decision" };
 }
 
+const correction =
+  /改为|改成|调整为|更新为|更正为|修正为|更正[:：]|修正[:：]|\b(?:correct(?:ion)?\s*:|(?:change|update|switch) .{1,40} to |is now )/iu;
+
 export function isContextCorrection(text) {
-  return /改为|改成|调整为|更新为|更正为|修正为|更正[:：]|修正[:：]|\b(?:correct(?:ion)?\s*:|(?:change|update|switch) .{1,40} to |is now )/iu.test(
-    text,
-  );
+  if (!correction.test(text)) return false;
+  for (const part of statements(text)) {
+    if (correction.test(part.text)) return true;
+  }
+  return false;
 }
 
 function operation(text) {
-  if (text.length > 512 || /[？?]$/u.test(text)) return;
+  if (text.length > 512) return;
   const value = key(text)
     .replace(/[。.!;]+$/u, "")
     .replace(/^(?:[-*+]|\d{1,3}[.)、])\s+/u, "")
@@ -77,44 +83,11 @@ function operation(text) {
 // message links and later deletion continue to apply to the whole message.
 function sentences(data) {
   const parts = [];
-  // Preserve code samples and quoted lines in the original history, but
-  // never turn statements inside them into decisions or withdrawals.
-  let fence,
-    quoted = false;
-  const boundary = /[。！？!?；;\r\n]+|\.(?=\s|$)|$/gu;
-  let start = 0;
-  for (const match of data.text.matchAll(boundary)) {
-    const end = match.index + match[0].length;
-    const offset = start;
-    const raw = data.text.slice(start, end);
-    const lineStart = offset === 0 || /[\r\n]/u.test(data.text[offset - 1]);
-    if (
-      lineStart &&
-      /^\s*\d{1,3}\.$/u.test(raw) &&
-      /[ \t]/u.test(data.text[end] ?? "")
-    )
-      continue;
-    start = end;
-    const text = raw.trim();
-    if (!text) continue;
-    if (lineStart) {
-      quoted = text.startsWith(">");
-      const delimiter = /^(\x60{3,}|~{3,})/u.exec(text)?.[1];
-      if (delimiter && !fence) {
-        fence = delimiter;
-        continue;
-      }
-      if (fence && delimiter?.startsWith(fence)) {
-        fence = undefined;
-        continue;
-      }
-    }
-    if (fence || quoted) continue;
+  for (const { offset, end, text } of statements(data.text)) {
     const op = operation(text);
-    const category =
-      op?.close || /[？?]$/u.test(text)
-        ? undefined
-        : (op?.category ?? highlight({ ...data, text })?.entry.category);
+    const category = op?.close
+      ? undefined
+      : (op?.category ?? cue(text)?.category);
     if (op || category) parts.push({ offset, end, text, category, op });
   }
   return parts;
