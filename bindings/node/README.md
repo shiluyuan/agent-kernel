@@ -99,7 +99,7 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 ## Host orchestration
 
 Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
-The 0.7.0-rc.2 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
+The 0.7.0-rc.3 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
 
 Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection.
 
@@ -136,6 +136,20 @@ that work actually finished. An edit projects only new input text for automatic
 recall, an empty projection means skip that input. Keep the original record for
 explicit references and audit. Neither output changes a saved preference or grants
 any permission.
+
+### Indexing earlier decisions
+
+Use `userContextChanges({ sources, authorizedIds })` to maintain a host-owned
+index across pages. It uses the same rules as the rolling summary. Feed
+authorized complete messages in chronological order, including withdrawals.
+Apply each change in order within one conversation. A `set` replaces that
+key with the source ID, category and UTF-16 slice `[start, end)`. A `remove`
+erases the key. When the new source is dismissed, erase the previous value
+without indexing the dismissed content. Persist changes and the source cursor
+atomically. Keys may include verbatim user text, so keep them private and
+scope them to the conversation. Check that the original message is unchanged
+and still authorized before showing a slice. This operation performs no
+storage or model calls.
 
 ## Managed local MCP sessions
 

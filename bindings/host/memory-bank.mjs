@@ -1,4 +1,4 @@
-import { recallRanker } from "./recall.mjs";
+import { recallRanker, skipSavedMemories } from "./recall.mjs";
 import { TurnConflict } from "./agent-turns.mjs";
 
 function normalize(v) {
@@ -65,12 +65,17 @@ export function memoryBank(store, scope, { embedding, now = Date.now } = {}) {
         row.vector = normalize(await embedding.embed(content));
         row.model = model;
       }
+      if ((prior && !active([prior]).length) || !active([row]).length)
+        throw new TurnConflict("Memory expired during update");
       next.push(row);
     }
-    store.commitCheckpoint(s, key, revision, () => next);
+    store.commitCheckpoint(s, key, revision, () => active(next));
     return list();
   }
   async function recall(query, limit = 8) {
+    if (!Number.isSafeInteger(limit) || limit < 0)
+      throw new RangeError("Invalid recall limit");
+    if (!limit || skipSavedMemories(query)) return [];
     const { revision, value } = read();
     const rows = active(value);
     if (!rows.length) return [];

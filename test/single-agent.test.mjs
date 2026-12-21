@@ -100,6 +100,28 @@ test("branch before or after, correction, deletion, scope and long-history budge
     [],
   );
 });
+test("a single turn can skip pinned notes without clearing history or future recall", async (t) => {
+  const { agent } = setup(t);
+  agent.change(agent.snapshot(), {
+    type: "remember",
+    id: "seat",
+    content: "Seat setting K-915",
+  });
+  const prior = agent.begin(agent.snapshot(), "history", "first");
+  agent.finish(prior.id, "succeeded", "prior reply");
+  async function send(key, query) {
+    const view = agent.snapshot();
+    const { id } = agent.begin(view, key, query);
+    const prepared = await agent.prepare(id, spec(view, id, query));
+    agent.finish(id, "succeeded", "ok");
+    return JSON.stringify(prepared.execution.history);
+  }
+  const skipped = await send("skip", "本轮不要参考我的记忆，如何选座？");
+  assert.match(skipped, /prior reply/);
+  assert.doesNotMatch(skipped, /K-915/);
+  assert.match(await send("read", "Which seat?"), /K-915/);
+});
+
 test("language and hint ranking, tentative memories and page stability", () => {
   const rank = recallRanker("flight seat", 2);
   const entry = (id, content) => ({ id, content, createdAt: "2026-01-01" });

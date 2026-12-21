@@ -155,4 +155,8 @@ export function restrictTaskContext(context, authorizedIds) {
   );
 }
 
-export { isContextCorrection, summarizeUserContext } from "./digest.mjs";
+export {
+  isContextCorrection,
+  summarizeUserContext,
+  userContextChanges,
+} from "./digest.mjs";

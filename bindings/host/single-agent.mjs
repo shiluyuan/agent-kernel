@@ -1,7 +1,7 @@
 import { contextRows, excerpts, fitTokens } from "./long-context.mjs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { recallRanker } from "./recall.mjs";
+import { recallRanker, skipSavedMemories } from "./recall.mjs";
 
 function fail(code = "INVALID") {
   throw Object.assign(Error(code), { code });
@@ -270,7 +270,7 @@ export function openSingleAgent({ filename, identity, createSessionContext }) {
       botRef,
     });
     const rank = recallRanker(turn.input, 8);
-    rank.add(notes());
+    if (!skipSavedMemories(turn.input)) rank.add(notes());
     const selected = rank.finish().memories;
     for (const { id, content } of selected) context.remember(id, content);
     const { rows: prior, skipped } = contextRows(sql, sessionId);

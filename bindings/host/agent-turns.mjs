@@ -1,3 +1,7 @@
+import {
+  interruptible,
+  receiptPolicy as validatePolicy,
+} from "./receipt-policy.mjs";
 import { receiptReconciler } from "./receipt-lookup.mjs";
 import { isDeepStrictEqual as equal } from "node:util";
 import { DatabaseSync } from "node:sqlite";
@@ -164,6 +168,7 @@ export function openAgentTurns({
   validate,
   validateState,
   lookupReceipt,
+  receiptPolicy,
   now = Date.now,
   warn = () => {},
 }) {
@@ -175,11 +180,21 @@ export function openAgentTurns({
       typeof validateState === "function",
     "Host policy and a 32-byte key are required",
   );
+  const policy = validatePolicy(receiptPolicy);
+  const shutdown = new AbortController();
+  const cleanup = Symbol();
   const secret = Buffer.from(key);
   const db = new DatabaseSync(filename, { timeout: 3000 });
   db.exec(`CREATE TABLE IF NOT EXISTS single_agent_records(
   scope TEXT NOT NULL, name TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(scope,name)
  ) WITHOUT ROWID`);
+  const erase = db.prepare(
+    "DELETE FROM single_agent_records WHERE scope=? AND name=?",
+  );
+  function standalone() {
+    shutdown.signal.throwIfAborted();
+    check(!db.isTransaction, "Dispatch inside a transaction");
+  }
   const select = db.prepare(
     "SELECT payload FROM single_agent_records WHERE scope=? AND name=?",
   );
@@ -216,7 +231,7 @@ export function openAgentTurns({
   }
   function transaction(s, op, fn) {
     const scope = identity(s);
-    permit(s, op);
+    if (op !== cleanup) permit(s, op);
     // A stage can commit a turn, its tool result and its projection together.
     const nested = db.isTransaction;
     db.exec(nested ? "SAVEPOINT agent_stage" : "BEGIN IMMEDIATE");
@@ -265,21 +280,31 @@ export function openAgentTurns({
     return r;
   }
   const recovery = Symbol();
+  const receipts = receiptReconciler({
+    lookupReceipt,
+    policy,
+    now,
+    warn,
+    read,
+    write,
+    cleanup,
+    standalone,
+    closed: shutdown.signal,
+    remove: (scope, name) => erase.run(scope, name),
+    transaction,
+    current,
+    permit,
+    copy,
+    id,
+    check,
+    conflict: TurnConflict,
+    commit: (s, run, result) =>
+      result.kind === "tool"
+        ? api.answer(s, run, result, recovery)
+        : api.record(s, result.turn),
+  });
   const api = {
-    reconcile: receiptReconciler({
-      lookupReceipt,
-      transaction,
-      current,
-      permit,
-      copy,
-      id,
-      check,
-      conflict: TurnConflict,
-      commit: (s, run, result) =>
-        result.kind === "tool"
-          ? api.answer(s, run, result, recovery)
-          : api.record(s, result.turn),
-    }),
+    reconcile: receipts.reconcile,
     checkpoint(s, name) {
       return transaction(
         s,
@@ -310,27 +335,45 @@ export function openAgentTurns({
       });
     },
     async executeTool(s, runId, toolCallId, execute, signal) {
+      standalone();
       s = copy(s);
-      signal?.throwIfAborted();
-      const job = api
-        .pending(s, runId)
-        .pending.find((j) => j.id === toolCallId && j.kind === "tool");
-      if (!job) throw new TurnConflict("Tool not pending");
-      if (job.denied) throw Error("Access denied");
-      if (job.claimed) {
-        if (!lookupReceipt) return "unknown";
+      signal = signal
+        ? AbortSignal.any([signal, shutdown.signal])
+        : shutdown.signal;
+      signal.throwIfAborted();
+      // Read and reserve atomically so that two processes cannot both
+      // observe an unclaimed job and then race to deliver it.
+      const ticket = transaction(s, "read", (k, h) => {
+        const r = current(k, h, runId);
+        const job = r.jobs.find(
+          (j) => j.kind === "tool" && j.id === id(toolCallId),
+        );
+        if (!job) throw new TurnConflict("Tool not pending");
+        permit(s, "present", job);
+        if (job.answer) return "settled";
+        if (job.claim) return "lookup";
+        check(typeof execute === "function", "Executor required");
+        return api.claim(s, runId, toolCallId);
+      });
+      if (ticket === "settled") return "settled";
+      if (ticket === "lookup") {
+        if (!lookupReceipt) return receipts.unknown();
         return api.reconcile(s, runId, { toolCallId, signal });
       }
-      check(typeof execute === "function", "Executor required");
-      const ticket = api.claim(s, runId, toolCallId);
       // The claim doubles as an idempotency key. Never issue the write again,
       // even after abort or a lost response. Only query its receipt.
       let content;
       try {
-        content = await execute(copy(ticket), signal);
+        content = await interruptible(signal, (stop) =>
+          execute(copy(ticket), stop),
+        );
+        check(
+          typeof content === "string" || Array.isArray(content),
+          "Missing tool result",
+        );
       } catch {
         signal?.throwIfAborted();
-        if (!lookupReceipt) return "unknown";
+        if (!lookupReceipt) return receipts.unknown();
         return api.reconcile(s, runId, { toolCallId, signal });
       }
       signal?.throwIfAborted();
@@ -460,11 +503,12 @@ export function openAgentTurns({
           Object.keys(reply).every((k) => allowed.includes(k)),
           "Invalid answer fields",
         );
-        if (
-          job.kind === "tool" &&
-          ["resolved", "failed"].includes(reply.status)
-        )
-          check(job.claim && reply.claim === job.claim, "Missing tool claim");
+        if (job.kind === "tool") {
+          if (["resolved", "failed"].includes(reply.status))
+            check(job.claim && reply.claim === job.claim, "Missing tool claim");
+          else if (job.claim)
+            throw new TurnConflict("External result requires reconciliation");
+        }
         if (reply.status === "resolved") {
           permit(s, "present", job);
           permit(s, "resolve", job);
@@ -530,6 +574,7 @@ export function openAgentTurns({
               ...(a.payload !== undefined ? { payload: a.payload } : {}),
             });
         }
+        r.reservedVersion = expectedVersion;
         r.next = {
           threadId: s.threadId,
           protocolVersion: "1.0",
@@ -543,8 +588,14 @@ export function openAgentTurns({
       });
     },
     close() {
-      db.close();
-      secret.fill(0);
+      if (shutdown.signal.aborted) return;
+      shutdown.abort();
+      try {
+        receipts.close();
+      } finally {
+        db.close();
+        secret.fill(0);
+      }
     },
   };
   return api;

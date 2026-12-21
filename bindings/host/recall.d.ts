@@ -21,3 +21,13 @@ export function isMemoryCandidate(
   content: string,
   correction?: boolean,
 ): boolean;
+/** Private indexing data. Never send to the model or expose in traces. */
+export function recallTerms(raw: string): Map<string, number>;
+export type RecallMethod = "keyword" | "concept" | "hint" | "embedding";
+/** Undefined if not eligible. A pinned fact may have no matching evidence. */
+export function explainRecall<T extends RecallMemory = RecallMemory>(
+  query: string,
+  memory: T,
+  options?: { now?: number; similarity?: (memory: T) => number },
+): { score: number; method?: RecallMethod } | undefined;
+export function skipSavedMemories(query: string): boolean;

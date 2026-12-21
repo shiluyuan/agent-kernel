@@ -67,6 +67,15 @@ export type AgentReceipt =
     }
   | { kind: "continuation"; turn: RecordedTurn };
 export interface AgentTurnsOptions {
+  /** Only for read-only receipt checks. External writes are never retried. */
+  receiptPolicy?: {
+    /** Per lookup, 1..60000, default 5000. */
+    timeoutMs?: number;
+    /** Includes the first read, 1..5, default 2. */
+    maxAttempts?: number;
+    /** Exponential base, 1..5000, default 200. */
+    backoffMs?: number;
+  };
   lookupReceipt?: (
     scope: AgentTurnScope,
     query: ReceiptQuery,

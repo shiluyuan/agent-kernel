@@ -211,3 +211,31 @@ export function summarizeUserContext({
   }
   return { highlights: balance(entries, maxItems), edits };
 }
+
+// Durable hosts can replace one clause at a time without a history window.
+// Use the same parser as summarizeUserContext, including closures and
+// in-message changes. Keys can contain private text and are scoped by the host.
+export function userContextChanges({ sources, authorizedIds }) {
+  const allowed = authorizedIds === undefined ? null : idSet(authorizedIds);
+  const changes = [];
+  for (const { data } of normalize(sources)) {
+    if (data.kind !== "user" || (allowed && !allowed.has(data.id))) continue;
+    for (const { op, text, offset, end, category } of sentences(data)) {
+      const key = op?.key ?? "text:" + text;
+      if (op?.close) {
+        changes.push({ id: data.id, key, action: "remove" });
+        continue;
+      }
+      const start = offset + data.text.slice(offset, end).indexOf(text);
+      changes.push({
+        id: data.id,
+        key,
+        action: "set",
+        category,
+        start,
+        end: start + text.length,
+      });
+    }
+  }
+  return changes;
+}

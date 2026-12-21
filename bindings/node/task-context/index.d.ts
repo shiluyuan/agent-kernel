@@ -81,3 +81,23 @@ export function summarizeUserContext(options: {
   /** New user text after removing superseded sentences. Empty means skip. */
   edits: Array<{ id: string; text: string }>;
 };
+
+/** UTF-16 offsets into the original source. Keys may contain private text. */
+export type UserContextChange = { id: string; key: string } & (
+  | { action: "remove" }
+  | {
+      action: "set";
+      category: TaskContextHighlight["category"];
+      start: number;
+      end: number;
+    }
+);
+
+/**
+ * Apply in source order within one authorized conversation. Replace by key on
+ * set, erase on remove. Re-read authorized source slices before presentation.
+ */
+export function userContextChanges(options: {
+  sources: readonly TaskContextSource[];
+  authorizedIds?: readonly string[];
+}): UserContextChange[];
