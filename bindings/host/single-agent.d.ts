@@ -32,6 +32,11 @@ export function openSingleAgent(options: {
   createSessionContext: typeof createSessionContext;
 }): {
   snapshot(): SingleSnapshot;
+  page(
+    scope: SingleScope,
+    before?: string,
+    limit?: number,
+  ): { turns: SingleTurn[]; before: string | null };
   change(scope: SingleScope, action: SingleAction): SingleSnapshot;
   begin(
     scope: SingleScope,
@@ -41,8 +46,18 @@ export function openSingleAgent(options: {
   prepare(
     id: string,
     spec: Execution,
-    options?: Omit<ContextOptions, "memoryKeys">,
-  ): ReturnType<SessionContext["prepare"]>;
+    options?: Omit<ContextOptions, "memoryKeys"> & {
+      tokenBudget?: {
+        limit: number;
+        reserve?: number;
+        count: (execution: Execution) => number;
+      };
+    },
+  ): Promise<
+    Awaited<ReturnType<SessionContext["prepare"]>> & {
+      stats: { inputTokens?: number; reservedTokens?: number };
+    }
+  >;
   finish(id: string, status: "succeeded", answer: string): void;
   finish(id: string, status: Exclude<SingleOutcome, "succeeded">): void;
   deferUntil(deadline: number): void;

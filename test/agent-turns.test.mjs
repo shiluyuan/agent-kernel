@@ -257,3 +257,120 @@ test("private dispatch rechecks policy, protects routing and never calls a provi
   assert.equal(trace.at(-1).status, "cancelled");
   assert.equal(executions, 1);
 });
+
+test("lost response after external execution: only lookup can settle the original claim and run", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "receipt-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const filename = join(dir, "turns.db");
+  let reply = null,
+    ticket,
+    permit = true;
+  const open = () =>
+    openAgentTurns({
+      ...options,
+      filename,
+      authorize: (_, op) => op !== "reconcile" || permit,
+      lookupReceipt: async (s, q) => {
+        assert.deepEqual(scope, s);
+        ticket = q;
+        return reply;
+      },
+    });
+  let a = open();
+  a.record(scope, fixture(["a"]));
+  const { claim } = a.claim(scope, "r", "a");
+  const ledger = new Map([[claim, "result42"]]);
+  a.close();
+  a = open();
+  const tool = () => a.reconcile(scope, "r", { toolCallId: "a" });
+  try {
+    assert.equal(await tool(), "unknown");
+    assert.equal(ticket.claim, claim);
+    assert.equal(ticket.toolCallId, "a");
+    assert.ok(!("input" in ticket));
+    assert.throws(() => a.claim(scope, "r", "a"), TurnConflict);
+    reply = {
+      kind: "tool",
+      status: "resolved",
+      id: "a",
+      claim: "wrong",
+      content: "bad",
+    };
+    await assert.rejects(tool(), /Mismatched/);
+    reply = { ...reply, claim, content: ledger.get(claim) };
+    permit = false;
+    await assert.rejects(tool(), /denied/);
+    permit = true;
+    const b = open();
+    try {
+      assert.deepEqual(
+        await Promise.all([
+          tool(),
+          b.reconcile(scope, "r", { toolCallId: "a" }),
+        ]),
+        ["settled", "settled"],
+      );
+    } finally {
+      b.close();
+    }
+    assert.equal(
+      a.prepare(scope, "r", "r2", 0).input.messages.at(-1).content,
+      "result42",
+    );
+    a.close();
+    a = open();
+    assert.equal(a.prepare(scope, "r", "r2", 0).fresh, false);
+    reply = null;
+    assert.equal(await a.reconcile(scope, "r"), "unknown");
+    assert.deepEqual(ticket, {
+      kind: "continuation",
+      runId: "r",
+      nextRunId: "r2",
+    });
+    reply = {
+      kind: "continuation",
+      turn: { events: [start, end], messages: [] },
+    };
+    await assert.rejects(a.reconcile(scope, "r"), /Mismatched/);
+    reply.turn.events = reply.turn.events.map((e) => ({ ...e, runId: "r2" }));
+    assert.equal(await a.reconcile(scope, "r"), "settled");
+    assert.deepEqual(a.pending(scope, "r2").pending, []);
+    await assert.rejects(a.reconcile(scope, "r"), TurnConflict);
+  } finally {
+    a.close();
+  }
+});
+test("revoke or abort during a lookup preserves a pending tool", async () => {
+  let allow = true;
+  const ctrl = new AbortController();
+  const a = openAgentTurns({
+    ...options,
+    authorize: (s, op) => op !== "resolve" || allow,
+    lookupReceipt: async (s, { claim }) => {
+      allow = false;
+      return {
+        kind: "tool",
+        id: "a",
+        status: "resolved",
+        claim,
+        content: "ok",
+      };
+    },
+  });
+  try {
+    a.record(scope, fixture(["a"]));
+    a.claim(scope, "r", "a");
+    await assert.rejects(
+      a.reconcile(scope, "r", { toolCallId: "a" }),
+      /Access denied/,
+    );
+    ctrl.abort();
+    await assert.rejects(
+      a.reconcile(scope, "r", { toolCallId: "a", signal: ctrl.signal }),
+      /abort/i,
+    );
+    assert.equal(a.pending(scope, "r").pending[0].claimed, true);
+  } finally {
+    a.close();
+  }
+});

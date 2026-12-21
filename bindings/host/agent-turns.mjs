@@ -1,3 +1,4 @@
+import { receiptReconciler } from "./receipt-lookup.mjs";
 import { isDeepStrictEqual as equal } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -162,6 +163,7 @@ export function openAgentTurns({
   authorize,
   validate,
   validateState,
+  lookupReceipt,
   now = Date.now,
   warn = () => {},
 }) {
@@ -258,7 +260,22 @@ export function openAgentTurns({
     if (!r || head.active !== runId) throw new TurnConflict("Turn unavailable");
     return r;
   }
-  return {
+  const recovery = Symbol();
+  const api = {
+    reconcile: receiptReconciler({
+      lookupReceipt,
+      transaction,
+      current,
+      permit,
+      copy,
+      id,
+      check,
+      conflict: TurnConflict,
+      commit: (s, run, result) =>
+        result.kind === "tool"
+          ? api.answer(s, run, result, recovery)
+          : api.record(s, result.turn),
+    }),
     loadState(s) {
       return transaction(s, "read", (_, h) => state(h));
     },
@@ -339,12 +356,16 @@ export function openAgentTurns({
         };
       });
     },
-    answer(s, runId, answer) {
+    answer(s, runId, answer, mode) {
       const reply = copy(answer);
       return transaction(s, "answer", (k, h) => {
         const r = current(k, h, runId),
           job = r.jobs.find((j) => j.id === reply.id && j.kind === reply.kind);
         check(job, "Unknown action");
+        if (mode === recovery) {
+          permit(s, "reconcile", job);
+          permit(s, "present", job);
+        }
         if (job.answer) {
           if (!equal(job.answer, reply)) {
             if (
@@ -450,6 +471,7 @@ export function openAgentTurns({
       secret.fill(0);
     },
   };
+  return api;
 }
 
 // Extensions receive only authenticated routing metadata. Provider payloads,

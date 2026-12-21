@@ -1,6 +1,6 @@
 # 单 Agent 跨轮续接与状态
 
-适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.4.0-rc.1。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
+适用于 Node.js 24.9+ 的 @shiluyuan/agent-host 0.4.0-rc.2。宿主新增可选 SQLite 模块，与原有会话存储分开。无需更换 worker 或修改业务表。安装见 [Host 接入](host-sdk.md)，可运行场景见 [两轮演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
 ## 接入顺序
 
@@ -54,3 +54,18 @@ async function continueTurn(scope, runId, nextId, version, signal) {
 ## 验证
 
 从仓库根目录运行 `node --test test/agent-turns.test.mjs`。覆盖两个连接争用、重启、重复提交、隔离、权限撤销、过期、恢复顺序、发送前取消和中间件重复调用。跨仓验证见 [UI Kit 端到端演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
+
+## 回执丢失后的对账（Host 0.4.0-rc.2）
+
+在 openAgentTurns 中注入只读 lookupReceipt(scope, query, signal) 函数，并在 authorize 中显式授权 reconcile。工具按 claim 查询已提交的外部结果，续接按 nextRunId 查询已完成的运行。回调只接收作用域和定位字段，不能把密钥或模型历史拼入查询。调用期间不持有 SQLite 事务，返回后复核权限、作用域和操作编号。
+
+```js
+// toolCallId 由当前作用域内的可信回执选取
+const tool = await turns.reconcile(scope, runId, { toolCallId, signal })
+// 仅对已调用 prepare 的运行执行下面这一行
+const model = await turns.reconcile(scope, runId, { signal })
+```
+
+- 工具查询成功时返回 {kind:"tool", id, claim, status:"resolved", content}，外部系统明确失败时用 failed 且不带 content。续接查询成功时返回 {kind:"continuation", turn}，turn 为 SDK 验证的完整记录。
+- 查不到可靠记录时返回 null。reconcile 的返回值是 unknown 或 settled。超时、取消和权限变化会抛错。unknown 必须保留待核对状态，不能自动执行写入。供应商没有查询接口时需要业务端持久化投递日志并人工核对。
+- 使用和初次投递相同的 claim 或 nextRunId。在下游支持的情况下将它作为幂等键。已提交到外部的副作用不能通过取消本地请求撤销。

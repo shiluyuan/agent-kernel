@@ -194,3 +194,58 @@ test("memory suggestions exclude transient or sensitive text", () => {
   assert(!isMemoryCandidate("以后我喜欢中文回复？"));
   assert(!isMemoryCandidate("我偏好密码 123456789"));
 });
+test("180 turns survive restart, anchored excerpts, scoped pages and exact caller budget", async (t) => {
+  const { agent, open } = setup(t);
+  const s = agent.change(agent.snapshot(), {
+    type: "remember",
+    id: "region",
+    content: "华东",
+  });
+  for (let i = 0; i < 180; i++) {
+    const { id } = agent.begin(
+      agent.snapshot(),
+      "id-" + i,
+      i === 0 ? "冻结口径-001" : "查询" + i + "😀",
+    );
+    agent.finish(id, "succeeded", "合成结果" + i);
+  }
+  agent.close();
+  const a = open(),
+    before = a.snapshot();
+  const ids = [];
+  let cursor;
+  do {
+    const page = a.page(before, cursor, 23);
+    ids.unshift(...page.turns.map((t) => t.input));
+    cursor = page.before;
+  } while (cursor !== null);
+  assert.equal(new Set(ids).size, 180);
+  assert.equal(ids[179], "查询179😀");
+  assert.throws(() => a.page(before, "missing"), /NOT_FOUND/);
+  const { id } = a.begin(before, "more", "继续");
+  assert.throws(() => a.page(before), /STALE/);
+  const count = (x) =>
+    Buffer.byteLength(JSON.stringify(x.history)) + Buffer.byteLength(x.input);
+  const budget = { limit: 1300, reserve: 300, count };
+  const out = await a.prepare(id, spec(s, id, "继续"), { tokenBudget: budget });
+  assert.ok(out.stats.inputTokens <= 1000);
+  assert.equal(out.stats.inputTokens, count(out.execution));
+  const { messages, keptTurns, summarizedTurns, omittedTurns } = out.stats;
+  assert.equal(keptTurns + summarizedTurns + omittedTurns, 180);
+  assert.equal(messages, out.execution.history.length);
+  const text = JSON.stringify(out.execution.history);
+  assert.match(text, /华东/);
+  assert.match(text, /冻结口径-001/);
+  assert.match(text, /合成结果179/);
+  await assert.rejects(
+    a.prepare(id, spec(s, id, "继续"), { tokenBudget: { limit: 4, count } }),
+    /exceed/,
+  );
+  await assert.rejects(
+    a.prepare(id, spec(s, id, "继续"), {
+      tokenBudget: { limit: 100, count: () => -1 },
+    }),
+    /count/,
+  );
+  a.finish(id, "cancelled");
+});

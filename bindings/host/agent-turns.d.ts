@@ -14,6 +14,7 @@ export type TurnOperation =
   | "resolve"
   | "claim"
   | "execute"
+  | "reconcile"
   | "continue";
 export type TurnJob = {
   id: string;
@@ -41,7 +42,36 @@ export type TurnReply =
       status: "resolved" | "cancelled";
       payload?: unknown;
     };
+export type ReceiptQuery =
+  | {
+      kind: "tool";
+      runId: string;
+      toolCallId: string;
+      name: string;
+      claim: string;
+    }
+  | { kind: "continuation"; runId: string; nextRunId: string };
+export interface RecordedTurn {
+  events: readonly object[];
+  messages: readonly object[];
+  state?: unknown;
+  baseVersion?: number;
+}
+export type AgentReceipt =
+  | {
+      kind: "tool";
+      id: string;
+      claim: string;
+      status: "resolved" | "failed";
+      content?: string | readonly unknown[];
+    }
+  | { kind: "continuation"; turn: RecordedTurn };
 export interface AgentTurnsOptions {
+  lookupReceipt?: (
+    scope: AgentTurnScope,
+    query: ReceiptQuery,
+    signal?: AbortSignal,
+  ) => Promise<AgentReceipt | null>;
   filename: string;
   key: Uint8Array;
   now?: () => number;
@@ -64,6 +94,11 @@ export interface SharedValue {
   value: unknown;
 }
 export function openAgentTurns(options: AgentTurnsOptions): {
+  reconcile(
+    scope: AgentTurnScope,
+    runId: string,
+    options?: { toolCallId?: string; signal?: AbortSignal },
+  ): Promise<"settled" | "unknown">;
   loadState(scope: AgentTurnScope): SharedValue;
   saveState(
     scope: AgentTurnScope,

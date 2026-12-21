@@ -4,7 +4,7 @@
 
 ## 从空目录验证
 
-使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.4.0-rc.1` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.2` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
+使用 Node 24.9+，安装来自当前仓库的 `@shiluyuan/agent-host@0.4.0-rc.2` 与 `@shiluyuan/agent-kernel-client@0.7.0-rc.2` 归档。执行器协议保持 0.6.4。完整前端见 [React 和 Vue 模板](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/single-agent.md)。
 
 以下脚本用临时数据库模拟一次成功回复。它展示宿主如何构建上下文，执行时不需要凭据。
 
@@ -87,3 +87,18 @@ console.log(memories.length, relevance.has("seat"), isMemoryCandidate("以后请
 单 Agent 的 DSH 无工具聊天可用 `openGoChat`。每轮创建独立回环地址，将返回的 env 覆盖到执行器环境，传入同一个路由的 createProviderCircuit()、classifyProviderFailure、signal 及 `deferUntil: agent.deferUntil`。仅允许一个指定模型的流式 Responses 请求，不追随重定向。完成后关闭该轮路由。HTTP 429 的有效 Retry-After 会写入本地存储，最长一天，提前申请执行会收到 COOLDOWN。上游报错正文不转发给浏览器。带工具的 Ark 继续使用自己的权限检查与工具回执。
 
 执行 `node --test test/single-agent.test.mjs` 验证重启、冲突、隔离、检索和限流逻辑，不需要外部模型。
+
+## 长会话与输入预算（Host 0.4.0-rc.2）
+
+snapshot 仍提供最近 60 条记录。向前翻页用 page(scope, before, limit)，首次省略 before，每页 1 至 100 条，返回的 before 为 null 表示没有更早记录。翻页过程中若修订改变，重新读取 snapshot，避免跨分支拼接。
+
+prepare 在最近 96 轮之外保留首轮作为摘要来源。默认摘要抽取用户请求开头和近期片段，适合保留起始约束。它不会理解并合并所有中间事实。关键决定请显式 remember。stats.omittedTurns 包含未进入上下文处理的旧轮次，summarizedTurns 表示交给摘要器的轮次。需要精确预算时传入对应模型的同步分词器，计入系统提示、工具定义和消息开销。
+
+```js
+const {execution, stats} = await agent.prepare(runId, spec, {
+  tokenBudget: { limit: 8192, reserve: 1024, count: countProviderInput },
+  signal
+})
+```
+
+历史按完整问答对裁减，优先保留最新问答和选定记忆。必需输入超限时拒绝投递。未提供 tokenBudget 时继续使用字节与条数上限，不估算模型用量。统计中的 inputTokens 是接入方计数器的结果，账单以供应商为准。

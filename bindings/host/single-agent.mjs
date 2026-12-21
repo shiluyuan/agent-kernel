@@ -1,3 +1,4 @@
+import { contextRows, excerpts, fitTokens } from "./long-context.mjs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { recallRanker } from "./recall.mjs";
@@ -93,6 +94,28 @@ export function openSingleAgent({ filename, identity, createSessionContext }) {
     )
       .all(sessionId, limit)
       .reverse();
+  }
+  function page(scope, before, limit = 60) {
+    const state = meta();
+    if (
+      scope.sessionId !== state.sessionId ||
+      scope.revision !== state.revision
+    )
+      fail("STALE");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("LIMIT");
+    const cursor =
+      before === undefined
+        ? Number.MAX_SAFE_INTEGER
+        : sql("SELECT n FROM single_turn WHERE session=? AND id=?").get(
+            scope.sessionId,
+            valid(before, 64),
+          )?.n;
+    if (!cursor) fail("NOT_FOUND");
+    const rows = sql(
+      "SELECT id,input,answer,status,at FROM single_turn WHERE session=? AND n<? ORDER BY n DESC LIMIT ?",
+    ).all(scope.sessionId, cursor, limit + 1);
+    const turns = rows.slice(0, limit).reverse();
+    return { turns, before: rows.length > limit ? turns[0].id : null };
   }
   function deferUntil(deadline) {
     if (!Number.isSafeInteger(deadline) || deadline < 0) fail();
@@ -250,11 +273,8 @@ export function openSingleAgent({ filename, identity, createSessionContext }) {
     rank.add(notes());
     const selected = rank.finish().memories;
     for (const { id, content } of selected) context.remember(id, content);
-    const prior = sql(
-      "SELECT id,input,answer FROM single_turn WHERE session=? AND status='succeeded' ORDER BY n DESC LIMIT 96",
-    )
-      .all(sessionId)
-      .reverse();
+    const { rows: prior, skipped } = contextRows(sql, sessionId);
+    const { tokenBudget, ...limits } = options;
     for (const row of prior)
       context.append({
         id: row.id,
@@ -264,19 +284,19 @@ export function openSingleAgent({ filename, identity, createSessionContext }) {
     const prepared = await context.prepare(spec, {
       maxBytes: 65536,
       maxMessages: 48,
-      summarize: ({ turns }) =>
-        turns
-          .slice(-6)
-          .map((t) => cut(t.user, 80))
-          .join("\n"),
-      ...options,
+      summarize: excerpts,
+      ...limits,
       memoryKeys: selected.map((n) => n.id),
     });
     if (running()?.id !== id) fail("STALE");
-    return prepared;
+    const result = fitTokens(prepared, tokenBudget, skipped);
+    limits.signal?.throwIfAborted();
+    if (running()?.id !== id) fail("STALE");
+    return result;
   }
   return {
     snapshot,
+    page,
     change,
     begin,
     prepare,
