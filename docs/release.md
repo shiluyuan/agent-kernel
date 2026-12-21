@@ -1,10 +1,38 @@
 # 接入与发布验证
 
-**0.6.4** · [首次运行](first-run.md) · [版本说明](releases/v0.6.4.md) · [三引擎升级与验收](engines-0.6.4.md) · [源码模块](modules.md)
+[候选版 v0.7.0-rc.4](releases/v0.7.0-rc.4.md) · [稳定版 v0.6.4](releases/v0.6.4.md) · [首次运行](first-run.md) · [三引擎升级与验收](engines-0.6.4.md) · [源码模块](modules.md)
+
+## 候选版的验证范围
+
+本次候选版本号对应 Node Client。Rust worker 继续使用 v0.6.4 的 Linux x86_64 附件。按[下载与核验](releases/v0.7.0-rc.4.md#下载与核验)检查外部归档，按[部署版本核对](product-quickstart.md#核对部署版本)确认应用实际加载的客户端。
+
+| 检查 | 结果与适用范围 |
+| --- | --- |
+| [Kernel 代码基线](https://github.com/shiluyuan/agent-kernel/commit/891254c581bb1f7422d4e96a19eb6891b1498d2a) | 259 项本地 Node 测试通过。Kernel 与 UI Kit 的主分支 CI 通过 |
+| UI Kit 0.24.0-rc.3 | React、Vue 3 各六种模板，共 12 组本地回显通过。工作台、并行助手采用 Client 0.7.0-rc.4 与 Host SDK 0.5.0-rc.3 |
+| 外部模型 | 最近一次请求遭遇 HTTP 429，未完成复测。目标账号的续接、工具、取消与费用仍需单独核对 |
+
+候选附件包括 `shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz`、`shiluyuan-agent-host-0.5.0-rc.3.tgz` 和 `SHA256SUMS`。本次不发布 npm 包。若附件尚不可用，可在匹配的 Kernel 源码根目录自行打包。
+
+```bash
+set -e
+PACKS="$(mktemp -d)"
+npm pack --ignore-scripts --pack-destination "$PACKS" ./bindings/node ./bindings/host
+(cd "$PACKS" && sha256sum *.tgz > SHA256SUMS && sha256sum -c SHA256SUMS)
+```
+
+自行打包的摘要用于检查本地文件是否改变。复验 GitHub 附件时使用该版本提供的校验清单。保留源码提交与归档摘要，避免同名文件混用。
+
+## 候选版升级与回退
+
+1. **留存基线。** 记录 worker、bridge、引擎、两个 Node 包和 UI Kit 的来源及摘要。保存锁文件、服务配置和可恢复的数据库备份。涉及迁移时先在数据副本上验证旧会话可读。
+2. **在独立目录验证。** 同时更新 Host 和 Client，执行[宿主示例](host-sdk.md#独立验证后端)两次，确认第二次复用原 `runId`。检查刷新后没有重复消息、单独取消不会停止其他会话、未确认的外部写入可以查到原回执。使用已授权的测试账号单独验证真实模型。
+3. **切换新请求。** 旧实例继续处理原任务的审批、追问和取消。等活动任务结束再关闭旧实例。若数据格式不可并行兼容，切换前先停止接单并排空任务。
+4. **回退。** 暂停接单，先对[未确认操作](operations.md)和切换后的新写入对账。恢复上一套服务、依赖、配置和兼容的数据版本。需要恢复备份时先保存并核对备份之后的变更。用原锁文件运行 `npm ci`，复验历史、回显和新请求后恢复流量。
 
 ## GitHub Release v0.6.4 的验收范围
 
-表中数据来自 v0.6.4 发行归档，对应 0.6.4 worker 和同版 Node 客户端。当前 main 仍使用 0.6.4 worker，Node 客户端已进入 0.7.0-rc.4。使用源码或混合部署时，按[部署版本核对](product-quickstart.md#核对部署版本)分别验证二者。
+表中数据来自 v0.6.4 发行归档，对应 0.6.4 worker 和同版 Node 客户端。本轮候选版仍使用 0.6.4 worker，Node 客户端已进入 0.7.0-rc.4。使用源码或混合部署时，按[部署版本核对](product-quickstart.md#核对部署版本)分别验证二者。
 
 | 检查 | 0.6.4 实测 |
 | --- | --- |
@@ -13,7 +41,7 @@
 | Linux 原生编辑 | [独立工作树测试](https://github.com/shiluyuan/agent-kernel/actions/runs/49759971156/job/153292174847)通过。使用真实 Codex CLI 和可重复的本地模型响应。目标部署仍须完成[分项探针](deployment-probe.md) |
 | 升级与回退 | 旧任务在原 worker 上完成审批，新任务可切换到 0.6.4 并退回 0.6.2 |
 
-## 发布物与安装
+## 稳定版发布物与安装
 
 - Linux 归档提供 worker、宿主客户端、引擎安装清单、SDK bridge、协议和示例。单独的客户端 `.tgz` 供 Node 服务安装，不含 Rust worker。
 - 下载整组 GitHub 附件时校验 `sha256sum -c SHA256SUMS`。本地脚本仅生成 Linux 归档和配套的 `.sha256` 文件。在源码根目录运行 `npm pack ./bindings/node --ignore-scripts` 可另行打出客户端。
@@ -23,9 +51,9 @@
 
 ## 历史基线
 
-以下表格记录早期引擎版本的结果。当前安装请使用上面的 0.6.4 版本组合。
+以下表格记录早期引擎版本的结果。复现稳定版请使用上面的 0.6.4 版本组合。
 
-| 路径 | 本次验证 |
+| 路径 | 历史结果 |
 | --- | --- |
 | Codex CLI 0.147.0，gpt-5.6-luna | 真实账号推理，19 + 23 返回 42；第二次执行恢复同一原生会话，取回第一轮随机生成的标识；模型调用宿主工具并正确读回随机令牌 |
 | DSH SDK / CLI 0.2.2-rc.5 | 正式 SDK 启动真实 CLI，向本机 HTTP 模型服务发送 Messages 请求；验证原生正文、最终状态、可选 ask_user_question 及宿主回执、同一会话续接 |
@@ -91,7 +119,7 @@ SDK 和 Codex CLI 分别使用 `bridges/sdk-node`、`bridges/codex-cli` 的 npm 
 
 ## 部署与回退
 
-执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
+以下步骤适用于自行构建完整 Linux 发行包。候选版仅升级 Node 组件时无需重建 worker。执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
 
 每个版本解包到独立目录，宿主启动新 worker 时从 `current` 选择版本。切版前用测试工作区完成一次握手、真实回答与清理，再原子更新 `current` 链接。原有 worker 完成本轮后退出。保留上一版本及其 bridge 和引擎版本，回退时将新请求路由回上一版本。两版共享的租约、游标及外部操作回执继续由宿主持久化。
 

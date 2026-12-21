@@ -1,40 +1,61 @@
 # 用 Host SDK 搭建多会话应用
 
-[配置分层、版本冲突与回滚](https://github.com/shiluyuan/agent-kernel/blob/main/docs/preference-store.md)
-
-先做界面可按[产品快速接入](product-quickstart.md#生成独立应用)生成 React 或 Vue 3 项目。六种模板中，`workspace` 提供多会话工作台，`multi-agent` 支持三位助手并行回复，这两种模板都使用 Host SDK。已有登录系统和 API 时，可以单独使用下面的 Node.js 模块。
+在已有 Node.js 服务里接入 `createAgentHost`，每个账号可拥有多个会话。每个会话同时处理一次执行，其他会话可以并行。下面用同一请求启动两次程序，验证历史落盘和重复请求的处理。想直接操作界面，可先[生成工作台或多助手项目](product-quickstart.md#生成独立应用)。
 
 ## 选对组件
 
-| 组件 | 当前组合 | 来源和职责 |
+| 组件 | 版本 | 在哪里运行 |
 | --- | --- | --- |
-| Rust worker | 0.6.4 | [正式 Linux 发行包](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)中的 `bin/agent-kernel`，执行一轮请求 |
-| Node 客户端 | 0.7.0-rc.4 | 当前源码的 `bindings/node`，管理协议、事件确认与进程生命周期 |
-| Host SDK | 0.5.0-rc.3 | 当前源码的 `bindings/host`，管理持久化会话、命令和工具回执 |
-| UI Kit | 0.22.0-rc.2 | [候选组合清单](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json)，前端可选 |
+| [Linux x86_64 worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) | 0.6.4 | 每轮一个进程，启动与清理引擎 |
+| [Node Client](../bindings/node/package.json) | 0.7.0-rc.4 | 宿主侧控制协议和事件确认 |
+| [Host SDK](../bindings/host/package.json) | 0.5.0-rc.3 | 宿主侧处理会话、去重、公开历史、控制和工具回执 |
+| [UI Kit 与 CLI](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json) | 0.24.0-rc.3 | 可选的 React 和 Vue 3 界面及示例服务 |
 
-Linux v0.6.4 发行包自带的 0.6.4 Node 客户端可以运行原有单机示例。工作台和多助手模板从 npm 依赖加载表中独立的候选客户端。候选包尚未发布，以下步骤直接使用源码归档。
+Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。Linux 归档内的 0.6.4 客户端仅供原有示例使用。下文从本地 tgz 安装候选包，不需要 npm 注册表提供这两个版本。
 
 ## 独立验证后端
 
-使用 Linux x86_64、Node.js 24.9+、npm、GitHub CLI 和 Bash。在 Kernel 源码根目录执行。已有发行包时可直接将 `KERNEL_DIR` 指向已解压的目录。
+使用 Linux x86_64、Node.js 24.9+、npm、GitHub CLI、tar、sha256sum 和 Bash。在空目录中依次执行。先取得稳定 worker。
 
-```sh
+```bash
 set -e
-APP="$(mktemp -d)"
-mkdir -p "$APP/vendor"
-gh release download v0.6.4 --repo shiluyuan/agent-kernel --dir "$APP/vendor"
-(cd "$APP/vendor" && sha256sum -c SHA256SUMS)
-tar -xzf "$APP/vendor/agent-kernel-0.6.4-linux-x86_64.tar.gz" -C "$APP"
-export KERNEL_DIR="$APP/agent-kernel-0.6.4-linux-x86_64"
-npm pack ./bindings/node --ignore-scripts --pack-destination "$APP/vendor"
-npm pack ./bindings/host --ignore-scripts --pack-destination "$APP/vendor"
-cd "$APP"
-npm init -y >/dev/null
-npm install ./vendor/shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz ./vendor/shiluyuan-agent-host-0.5.0-rc.3.tgz
+WORKER=agent-kernel-0.6.4-linux-x86_64.tar.gz
+gh release download v0.6.4 --repo shiluyuan/agent-kernel \
+  --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
+(cd worker && sha256sum -c "$WORKER.sha256")
+tar -xzf "worker/$WORKER" -C worker
+export KERNEL_DIR="$PWD/worker/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
-在新项目中将下列代码保存为 `main.mjs`，再执行 `node main.mjs`。第一次会看到用户消息和本地回显。第二次运行会复用同一请求编号，读取已保存结果，执行次数保持一次。
+再从下面两种方式中任选一种获取候选包。[候选版](releases/v0.7.0-rc.4.md)附件可见后可直接下载。
+
+```bash
+gh release download v0.7.0-rc.4 --repo shiluyuan/agent-kernel \
+  --pattern '*.tgz' --pattern SHA256SUMS --dir packages
+(cd packages && sha256sum -c SHA256SUMS)
+```
+
+若附件尚不可用，在空的 `packages` 目录中从匹配的源码打包。下面固定到本候选版本的代码基线。
+
+```bash
+git clone https://github.com/shiluyuan/agent-kernel.git source
+git -C source checkout --detach 891254c581bb1f7422d4e96a19eb6891b1498d2a
+mkdir -p packages
+npm pack --ignore-scripts --pack-destination "$PWD/packages" ./source/bindings/node ./source/bindings/host
+(cd packages && sha256sum *.tgz > SHA256SUMS)
+```
+
+在同一目录安装两个包。自行生成的摘要仅用于复核本次打包的字节。请保留来源提交、包文件和锁文件。
+
+```bash
+npm init -y >/dev/null
+npm install ./packages/shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz \
+  ./packages/shiluyuan-agent-host-0.5.0-rc.3.tgz
+npm ls @shiluyuan/agent-kernel-client @shiluyuan/agent-host --depth=0
+```
+
+将下列代码保存为 `main.mjs`。它会在当前目录创建 `echo.json` 和 `sessions.sqlite`，只授权本地回显进程。
 
 ```js
 import { resolve } from "node:path";
@@ -81,6 +102,15 @@ try {
   await store.close();
 }
 ```
+
+```bash
+node main.mjs
+node main.mjs
+```
+
+第一次输出 `created: true`、一条用户消息、一条同文回复和 `run.status` 的 `succeeded`。第二次输出相同的 `runId`、`created: false` 和同一组历史。示例每次从序号 0 读取，所以两次都会打印历史。真实应用应记录已处理的公开序号，在重连时传入 `after`。
+
+若未看到终态，先检查 `KERNEL_DIR` 是否仍指向解压目录，运行 `"$KERNEL_BIN" --version`，再核对数据库写权限。示例中的 15 秒限制只停止订阅。`host.close()` 会请求停止尚未结束的本机任务，正常部署应先停止接单，等任务完成后再关闭宿主和存储。
 
 ## 同一房间里并行运行三位助手
 
@@ -152,13 +182,19 @@ await Promise.all(results.map(async (result, i) => {
 - [存储和 PostgreSQL 示例](host-store.md)说明事务、游标与过期处理。正常关闭帧、可见终态和续接标识在同一事务提交后才确认。未收到终态的进程失联后，租约过期才标为中断，不会擅自重发任务。默认租约 60 秒，每 20 秒检查一次。多实例部署时请将审批、追问和停止请求路由到实际运行任务的实例。
 - SDK 不创建公网服务。产品需要配置访问控制、限流、超时、日志脱敏和数据保留策略。回滚前停止接收新请求，排空活动执行，备份数据库和归档，整体恢复匹配的旧版本。
 
+## 需要跨轮续接时
+
+- 单人侧栏可使用 [`openSingleAgent`](single-agent.md) 存储分支和显式记忆。用户要求本轮跳过记忆时，按[召回规则](memory-recall.md)处理。
+- 对接 AG-UI 时，使用 [`openAgentTurns`](agent-turns.md) 保存工具和人工问题。工具写入丢失响应后，先[按原操作编号查询回执](tool-receipts.md)。`modelStep` 处理模型步骤的失败和重试，不负责执行写工具。
+- 显示偏好使用独立的[配置分层、版本冲突与回滚](preference-store.md)接口。服务端独立判断权限。
+
 ## 回归
 
-在源码根目录执行以下命令。`test/host-team.test.mjs` 使用三个实际 worker 和本地 ACP 测试进程，覆盖同账号跨会话的同号重试、不同审批结果和单独取消。将 `CANDIDATE_DIR` 指向解压后的候选发行目录。跨版本测试让旧 worker 保留待决审批，切换新执行，最后回到旧版本。
+在 Kernel 源码根目录执行以下命令，沿用前文的 `KERNEL_BIN`。`test/host-team.test.mjs` 使用三个实际 worker 和本地 ACP 测试进程，覆盖跨会话的同号重试、不同审批结果和单独取消。
 
-```sh
-KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel" node --test test/host*.test.mjs test/capabilities.test.mjs
-node test/upgrade.mjs "$KERNEL_DIR" "$CANDIDATE_DIR"
+```bash
+KERNEL_BIN="$KERNEL_BIN" node --test test/host*.test.mjs test/capabilities.test.mjs
+node --test test/agent-turns.test.mjs test/receipt-recovery.test.mjs test/recovery-p0.test.mjs
 ```
 
-[单 Agent 持久会话与记忆](single-agent.md)提供 SQLite 历史、断线恢复、分支和按版本修改偏好的接入示例。
+若另有两个完整的 Linux 解压目录，可执行 `node test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。仅升级 Node 包时按[候选版升级与回退](release.md#候选版升级与回退)验收。

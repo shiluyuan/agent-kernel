@@ -20,23 +20,20 @@ jobs:
         run: |
           version=$(node -p 'require("./bindings/node/package.json").version')
           gh release download "v$version" --dir assets
-          (cd assets && sha256sum -c SHA256SUMS)
-      - name: Publish the exact verified package
-        working-directory: assets
+          node scripts/check-release.mjs assets
+      - name: Publish verified archives to their matching channel
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$NODE_AUTH_TOKEN" || { echo "Configure the repository NPM_TOKEN first"; exit 1; }
-          files=(shiluyuan-agent-kernel-client-*.tgz)
-          test "${#files[@]}" -eq 1
-          archive="${files[0]}"
-          tar -xzOf "$archive" package/package.json > "$RUNNER_TEMP/package.json"
-          version=$(node -p 'require(process.env.RUNNER_TEMP+"/package.json").version')
-          name=$(node -p 'require(process.env.RUNNER_TEMP+"/package.json").name')
-          test "$name" = "@shiluyuan/agent-kernel-client"
-          expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
-          if ! npm publish "./$archive" --access public --ignore-scripts; then
-            echo "Checking whether the same archive was previously published"
-          fi
-          test "$(npm view "$name@$version" dist.integrity)" = "$expected"
+          channel=latest
+          if [[ "$(node -p 'require("./bindings/node/package.json").version')" == *-rc.* ]]; then channel=rc; fi
+          for archive in assets/shiluyuan-agent-kernel-client-*.tgz assets/shiluyuan-agent-host-*.tgz; do
+            spec=$(tar -xzOf "$archive" package/package.json | jq -r '.name+"@"+.version')
+            expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+            if ! npm publish "./$archive" --access public --ignore-scripts --tag "$channel"; then
+              echo "Checking for an identical published version of $spec"
+            fi
+            test "$(npm view "$spec" dist.integrity)" = "$expected"
+          done

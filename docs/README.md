@@ -2,7 +2,7 @@
 
 [事件选择与过程计时](process-recorder.md) · 按产品选取事件、重放工具耗时和公开摘要时间。
 
-**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。候选包需从当前源码构建。
+**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。[v0.7.0-rc.4 安装说明](releases/v0.7.0-rc.4.md)包括两个独立的服务端安装包及其校验步骤。
 
 想在浏览器里试用，先打开[产品快速接入](product-quickstart.md)。只接后端时，先完成[本地回显](first-run.md)，再选择一个真实引擎。需要修改代码时，按[源码模块目录](modules.md)找到处理这项能力的文件。
 

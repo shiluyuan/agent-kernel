@@ -37,7 +37,22 @@ jobs:
           tar -xzf agent-kernel-*-linux-*.tar.gz -C "$RUNNER_TEMP"
           node ../../test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
           node ../../test/deployment-probe.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
-          npm pack ../../bindings/node
+          npm pack ../../bindings/node --ignore-scripts
+          npm pack ../../bindings/host --ignore-scripts
+          sha256sum *.tgz > SHA256SUMS
+          (cd ../.. && node scripts/check-release.mjs target/packages)
+          consumer=$(mktemp -d)
+          npm install --prefix "$consumer" --offline --no-audit --no-fund --ignore-scripts "$PWD"/*.tgz
+          cd "$consumer"
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { summarizeUserContext } from "@shiluyuan/agent-kernel-client";
+          import { openAgentTurns } from "@shiluyuan/agent-host";
+          assert.equal(typeof openAgentTurns, "function");
+          const sources = ["验收编号必须为 A。", "验收编号改为 B？！"]
+            .map((text, i) => ({ id: String(i), kind: "user", text }));
+          assert.deepEqual(summarizeUserContext({ sources }).highlights.map(x => x.id), ["0"]);
+          JS
       - uses: actions/checkout@v4
         with:
           ref: f4612212865bdf9f545aef76e03b5b22bb7185b9
@@ -68,21 +83,41 @@ jobs:
         with:
           name: agent-kernel-linux
           path: release-assets
-      - name: Publish verified archives at this commit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Publish the tested archives without moving the stable release for RCs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="v$(node -p 'require("./bindings/node/package.json").version')"
+          test "$(git log -1 --format=%s)" = "Release $tag"
           notes="$GITHUB_WORKSPACE/docs/releases/$tag.md"
           test -s "$notes"
+          node scripts/check-release.mjs release-assets
+          flags=()
+          case "$tag" in
+            *-rc.*) flags+=(--prerelease --latest=false) ;;
+          esac
           cd release-assets
-          sha256sum -c *.sha256
-          sha256sum *.tar.gz *.tgz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          files=(*.tgz SHA256SUMS)
+          # A client/Host RC keeps the existing worker. Ship a new binary
+          # only for a matching stable worker release.
+          if [[ -f "agent-kernel-${tag#v}-linux-x86_64.tar.gz" ]]; then
+            sha256sum -c *.sha256
+            sha256sum *.tar.gz >> SHA256SUMS
+            files+=(*.tar.gz *.sha256)
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/existing"
-            (cd "$RUNNER_TEMP/existing" && sha256sum -c "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
           else
-            gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
+            gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes" "${flags[@]}"
           fi
+          if [[ "$tag" == *-rc.* ]]; then
+            test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
+          for file in "${files[@]}"; do cmp -- "$file" "$RUNNER_TEMP/published/$file"; done

@@ -1,32 +1,71 @@
-# Agent Kernel host client
+# Agent Kernel Node Client
 
-[Process timing and event selection](https://github.com/shiluyuan/agent-kernel/blob/main/docs/process-recorder.md) · `createProcessRecorder`, `runtimeEventTypes`, `runtimeEventFilter`.
+Use `@shiluyuan/agent-kernel-client` on a Node.js 22+ backend to start a Linux worker, persist events, invoke approved tools and control one execution. The ESM package includes TypeScript declarations. For these SQLite examples and the optional [Host SDK](https://github.com/shiluyuan/agent-kernel/blob/main/bindings/host/README.md), use Node.js 24.9+.
 
-Use this ESM package on a Node.js 22+ backend to start the Linux worker, store execution events, invoke approved host tools and control a run. The client ships separately from the worker binary. Use Node.js 24 for the bundled SQLite examples.
+[English quickstart](https://github.com/shiluyuan/agent-kernel/blob/main/README.en.md) · [Process timing and event selection](https://github.com/shiluyuan/agent-kernel/blob/main/docs/process-recorder.md) · [Release notes](https://github.com/shiluyuan/agent-kernel/blob/main/docs/releases/v0.7.0-rc.4.md)
 
 ## Try it in an empty backend
 
-Set `KERNEL_DIR` to the absolute path of the extracted 0.6.4 Linux distribution. The following commands build the client archive locally from that distribution and install it into an empty directory. If you already have `shiluyuan-agent-kernel-client-0.6.4.tgz`, skip the pack step and install that file instead.
+Use a compatible Linux x86_64 machine with Bash, GitHub CLI, tar, sha256sum, sed and npm. Download the [stable worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) into an empty directory. Its own quickstart uses the bundled **0.6.4** client.
 
-```sh
-export KERNEL_DIR=/absolute/path/to/agent-kernel-0.6.4-linux-x86_64
-mkdir kernel-host
-cd kernel-host
-npm init -y
-npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts
-npm install ./shiluyuan-agent-kernel-client-0.6.4.tgz
-"$KERNEL_DIR/bin/agent-kernel" --version
-KERNEL_JOURNAL="$PWD/demo.sqlite" node "$KERNEL_DIR/examples/quickstart.mjs"
+```bash
+set -e
+WORKER=agent-kernel-0.6.4-linux-x86_64.tar.gz
+gh release download v0.6.4 --repo shiluyuan/agent-kernel \
+  --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
+(cd worker && sha256sum -c "$WORKER.sha256")
+tar -xzf "worker/$WORKER" -C worker
+export KERNEL_DIR="$PWD/worker/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
+"$KERNEL_BIN" --version
+node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
-Expect `agent-kernel 0.6.4`, `Hello from Agent Kernel`, and a final event with `outcome: succeeded` and `cleanup: confirmed`. This checks the worker with an isolated echo agent and requires no model account.
+Expect `agent-kernel 0.6.4`, `Hello from Agent Kernel`, `"outcome":"succeeded"` and `"cleanup":"confirmed"`. This local echo requires no model account.
+
+## Install Client 0.7.0-rc.4
+
+Stay in the same shell and choose one source for the packages. This candidate uses GitHub assets or source builds. There is no npm registry release for this candidate.
+
+**GitHub assets.** Once the [candidate downloads](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0-rc.4) are available, fetch both archives so the entire checksum manifest can be verified.
+
+```bash
+gh release download v0.7.0-rc.4 --repo shiluyuan/agent-kernel \
+  --pattern '*.tgz' --pattern SHA256SUMS --dir packages
+(cd packages && sha256sum -c SHA256SUMS)
+```
+
+**Source build.** Alternatively, use the matching code revision and an empty `packages` directory. The generated checksums identify your local build. Packing the stable distribution's `bindings/node` would give you the older 0.6.4 client.
+
+```bash
+git clone https://github.com/shiluyuan/agent-kernel.git source
+git -C source checkout --detach 891254c581bb1f7422d4e96a19eb6891b1498d2a
+mkdir -p packages
+npm pack --ignore-scripts --pack-destination "$PWD/packages" ./source/bindings/node ./source/bindings/host
+(cd packages && sha256sum *.tgz > SHA256SUMS)
+```
+
+Install the client from the selected directory. If you also need Host SDK 0.5.0-rc.3, pass `./packages/shiluyuan-agent-host-0.5.0-rc.3.tgz` to the same install command. Keep the archives with your lockfile for reproducible installs.
+
+```bash
+npm init -y >/dev/null
+npm install ./packages/shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz
+npm ls @shiluyuan/agent-kernel-client --depth=0
+node --input-type=module <<'JS'
+import { createKernelClient, createProcessRecorder } from "@shiluyuan/agent-kernel-client"
+console.log(typeof createKernelClient, typeof createProcessRecorder)
+JS
+```
+
+Expect `0.7.0-rc.4` and `function function`. Now run a turn using this installed package.
 
 ## Use your installed package
 
 The distribution includes a Node host that stores events in SQLite. Copy it into the directory above and switch the import to the package you just installed. The following example points it at a local echo bridge. It creates no interactive permissions.
 
 ```sh
-sed 's|../bindings/node/index.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
+unset KERNEL_MODEL KERNEL_RESUME KERNEL_JOURNAL
+sed 's|\.\./bindings/node/index\.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
 mkdir -p workspace
 node --input-type=module <<'JS'
 import { writeFile } from "node:fs/promises";
@@ -94,7 +133,8 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 | Save and fork conversation state | `createSessionContext`, `createContextStore` | `context.mjs` |
 | Select task sources and summarize updates | `buildTaskContext`, `summarizeUserContext` | `task-context/` |
 | Run approved read-only tools | `openReadOnlyMcp`, `runReadOnlyMcp` | `local-mcp/` |
-| Measure execution | `createKernelTelemetry` | `telemetry.mjs` |
+| Measure execution | `createKernelTelemetry`, `createProcessRecorder` | `telemetry.mjs`, `process-recorder.mjs` |
+| Select events | `runtimeEventTypes`, `runtimeEventFilter` | `process-recorder.mjs` |
 
 ## Host orchestration
 
