@@ -1,10 +1,10 @@
 # Agent Kernel
 
-[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![RC](https://img.shields.io/badge/RC-v0.7.0-rc.4-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0-rc.4) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
+[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![Release](https://img.shields.io/badge/release-v0.7.0-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
 
 [English](README.en.md) · [本地运行](#先跑通一次对话) · [接入 Node 服务](docs/host-sdk.md) · [创建 React 或 Vue 应用](docs/product-quickstart.md) · [文档索引](docs/README.md) · [MIT](LICENSE)
 
-[分组会话、回执与单轮分享（当前源码）](docs/workspace-service.md) · [上下文和个人记忆](docs/workspace-context.md) · [版本与分支](docs/answer-versions.md) · [工具对账与交付验收](docs/workspace-supervisor.md)
+[分组会话、回执与单轮分享](docs/workspace-service.md) · [上下文和个人记忆](docs/workspace-context.md) · [版本与分支](docs/answer-versions.md) · [工具对账与交付验收](docs/workspace-supervisor.md)
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
@@ -14,23 +14,23 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 ## 先跑通一次对话
 
-在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.6.4 稳定版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
+在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.7.0 稳定版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
 
 ```bash
 set -e
-WORKER=agent-kernel-0.6.4-linux-x86_64.tar.gz
-gh release download v0.6.4 --repo shiluyuan/agent-kernel \
+WORKER=agent-kernel-0.7.0-linux-x86_64.tar.gz
+gh release download v0.7.0 --repo shiluyuan/agent-kernel \
   --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
 (cd worker && sha256sum -c "$WORKER.sha256")
 tar -xzf "worker/$WORKER" -C worker
-export KERNEL_DIR="$PWD/worker/agent-kernel-0.6.4-linux-x86_64"
+export KERNEL_DIR="$PWD/worker/agent-kernel-0.7.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
 node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
 ```text
-agent-kernel 0.6.4
+agent-kernel 0.7.0
 Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
@@ -51,14 +51,14 @@ Hello from Agent Kernel
 
 | 用途 | Linux worker | Node Client | 其他组件 |
 | --- | --- | --- | --- |
-| [稳定版 v0.6.4](docs/releases/v0.6.4.md) | 0.6.4 | 0.6.4，随 Linux 归档提供 | 适合回显、对话、工具和固定工作流 |
-| [候选版 v0.7.0-rc.4](docs/releases/v0.7.0-rc.4.md) | 复用 0.6.4 | 0.7.0-rc.4，单独安装 | Host SDK 0.5.0-rc.3，配套 UI Kit 0.24.0-rc.3 |
+| [稳定版 v0.7.0](docs/releases/v0.7.0.md) | 0.7.0 | 0.7.0 | Host SDK 0.5.0，配套 UI Kit 0.24.0 |
+| [上一稳定版 v0.6.4](docs/releases/v0.6.4.md) | 0.6.4 | 0.6.4 | 保留原部署和锁文件用于回退 |
 
-候选版的版本号来自 Node Client。两个服务端包通过 GitHub 附件或源码打包安装，本次不发布到 npm。Host SDK 精确依赖表中的候选客户端。[下载与核验](docs/releases/v0.7.0-rc.4.md) · [核对实际加载的客户端](docs/product-quickstart.md#核对部署版本) · [升级与回退](docs/release.md#候选版升级与回退)
+通过 GitHub Release 下载 Linux 归档和两个服务端包。Host SDK 精确依赖同一版本的客户端。[下载与核验](docs/releases/v0.7.0.md#下载与核验) · [核对实际加载的客户端](docs/product-quickstart.md#核对部署版本) · [升级与回退](docs/releases/v0.7.0.md#升级与回退)
 
 ## 选择执行引擎
 
-| 后端 | v0.6.4 的引擎基线 | 适用能力 |
+| 后端 | v0.7.0 的引擎基线 | 适用能力 |
 | --- | --- | --- |
 | `codex` | Codex CLI 0.178.0 | app-server、原生续接、审批、宿主工具、MCP、代码差异 |
 | `claude` | Claude Agent SDK 0.3.348，CLI 2.1.348 | 流式回复、用量、工作区会话续接、受限 MCP 工具与审批 |
@@ -69,7 +69,7 @@ Hello from Agent Kernel
 
 [配置真实引擎](docs/first-run.md#配置真实引擎) · [后端与模型网关](docs/backends.md) · [逐引擎能力矩阵](docs/external-apps.md) · [Codex 部署探针](docs/deployment-probe.md)
 
-上表版本对应[稳定版三引擎验收](docs/engines-0.6.4.md)。候选版的外部模型复测遇到 HTTP 429，仍需在目标账号下验收。
+引擎版本沿用 [v0.6.4 的三引擎基线](docs/engines-0.6.4.md)。请在目标环境验证模型权限、原生续接与取消。
 
 ## 从示例扩展到产品
 

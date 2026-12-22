@@ -1,58 +1,64 @@
 # 从空目录运行第一个 Agent
 
-准备 Linux、Node.js 24 和 npm。先用本地回显 Agent 验证进程通信与事件落盘，之后再接入模型。完成本页前两节不需要模型密钥。
+准备 Linux、Node.js 24.9+ 和 npm。先用本地回显 Agent 验证进程通信与事件落盘，之后再接入模型。完成本页前两节不需要模型密钥。
 
 ## 1. 获取 Kernel
 
-**选择下面一条路径**。以下命令在同一个 shell 中运行。`KERNEL_DIR` 指向示例、Node 客户端与引擎目录，`KERNEL_BIN` 单独指向 worker。两者可以来自不同归档。
+**选择下面一条路径**。以下命令在同一个 shell 中运行。`KERNEL_DIR` 指向示例、Node 客户端与引擎目录，`KERNEL_BIN` 单独指向 worker。本例使用同一版本的 worker 和客户端。
 
-- 只需验证对话，选 GitHub Release v0.6.4 的 worker 和配套 0.6.4 客户端。
-- 需要过程计时的 0.7.0-rc.4 客户端，可[下载并校验候选包](releases/v0.7.0-rc.4.md#下载与核验)，或[搭配源码客户端](#搭配源码客户端)，沿用预编译 worker。
+- 只需验证对话与过程计时，使用 Linux 归档自带的 0.7.0 客户端即可。
+- 需要在已有服务中使用独立安装包，参考[下载与核验](releases/v0.7.0.md#下载与核验)。切换版本前先阅读[升级与回退](releases/v0.7.0.md#升级与回退)。
 - 需要修改 Rust 代码，选[从源码构建](#从源码构建)。
 
 ### 从 GitHub Release 下载
 
-在 [v0.6.4 发布页](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4)确认附件可见后，使用 GitHub CLI 在空目录执行以下命令。GitHub Release 与 npm 注册表分别发布，安装时可直接使用下载的文件。
+使用 GitHub CLI 在空目录下载 [v0.7.0 全部附件](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0)。校验清单包含 Linux 归档和两个 Node 安装包。
 
 ```sh
-gh release download v0.6.4 --repo shiluyuan/agent-kernel
-sha256sum -c SHA256SUMS &&
-  tar -xzf agent-kernel-0.6.4-linux-x86_64.tar.gz
-export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
+set -e
+gh release download v0.7.0 --repo shiluyuan/agent-kernel
+sha256sum -c SHA256SUMS
+export KERNEL_CLIENT_ARCHIVE="$PWD/shiluyuan-agent-kernel-client-0.7.0.tgz"
+sha256sum -c agent-kernel-0.7.0-linux-x86_64.tar.gz.sha256
+tar -xzf agent-kernel-0.7.0-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.7.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
 ### 已有 Linux 归档
 
-将 `agent-kernel-0.6.4-linux-x86_64.tar.gz` 与同名的 `.sha256` 校验文件放在一个空目录中，在该目录运行以下命令。预编译文件适用于兼容的 Linux x86_64 环境。
+将 `agent-kernel-0.7.0-linux-x86_64.tar.gz` 与同名的 `.sha256` 校验文件放在一个空目录中，在该目录运行以下命令。预编译文件适用于兼容的 Linux x86_64 环境。
 
 ```sh
-sha256sum -c agent-kernel-0.6.4-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf agent-kernel-0.6.4-linux-x86_64.tar.gz
-export KERNEL_DIR="$PWD/agent-kernel-0.6.4-linux-x86_64"
+unset KERNEL_CLIENT_ARCHIVE
+sha256sum -c agent-kernel-0.7.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf agent-kernel-0.7.0-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.7.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
 ### 搭配源码客户端
 
-先完成上面任一下载或解压路径，保留 `KERNEL_BIN`。在解压目录的上一级执行以下命令。已有 main 源码时，跳过克隆，将 `KERNEL_DIR` 改成源码仓库的绝对路径。
+先完成上面任一下载或解压路径，保留 `KERNEL_BIN`。在解压目录的上一级执行以下命令。已有 v0.7.0 源码时，跳过克隆，将 `KERNEL_DIR` 改成源码仓库的绝对路径。
 
 ```sh
-git clone --depth 1 --branch main https://github.com/shiluyuan/agent-kernel.git
+unset KERNEL_CLIENT_ARCHIVE
+git clone --depth 1 --branch v0.7.0 https://github.com/shiluyuan/agent-kernel.git
 export KERNEL_DIR="$PWD/agent-kernel"
 git -C "$KERNEL_DIR" rev-parse HEAD:bindings/node
 node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version'
 "$KERNEL_BIN" --version
 ```
 
-当前组合应分别输出客户端源码树、`0.7.0-rc.4` 和 `agent-kernel 0.6.4`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
+当前组合应分别输出客户端源码树、`0.7.0` 和 `agent-kernel 0.7.0`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
 
 ### 从源码构建
 
-需要 Git 和 Rust 工具链。0.6.4 的 Linux 验收使用 Rust 1.100.1。下面构建 v0.6.4 标签。构建当前开发版时把 `--branch v0.6.4` 换为 `--branch main`。已有源码时跳过克隆，直接进入源码根目录并分别确认 `Cargo.toml` 和 `bindings/node/package.json` 的版本。
+需要 Git 和稳定版 Rust 工具链。下面构建 v0.7.0 标签。构建当前开发版时把 `--branch v0.7.0` 换为 `--branch main`。已有源码时跳过克隆，直接进入源码根目录并分别确认 `Cargo.toml` 和 `bindings/node/package.json` 的版本。
 
 ```sh
-git clone --branch v0.6.4 --depth 1 https://github.com/shiluyuan/agent-kernel.git
+unset KERNEL_CLIENT_ARCHIVE
+git clone --branch v0.7.0 --depth 1 https://github.com/shiluyuan/agent-kernel.git
 cd agent-kernel
 cargo build --locked --release
 export KERNEL_DIR="$PWD"
@@ -74,7 +80,7 @@ node "$KERNEL_DIR/examples/quickstart.mjs"
 预期看到版本、回显字符串以及最后的执行结果。
 
 ```text
-agent-kernel 0.6.4
+agent-kernel 0.7.0
 Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
@@ -95,13 +101,18 @@ JS
 
 ## 安装 Node 客户端
 
-客户端是服务端进程控制库。新建一个独立的应用目录，直接从已选版本打出客户端包并安装，无需依赖 npm 注册表是否已有该版本。
+客户端是服务端进程控制库。新建一个独立的应用目录，安装刚才校验过的客户端包。仅有 Linux 归档或源码时，以下脚本从所选版本打包后安装。
 
 ```sh
 mkdir "$DEMO_DIR/host"
 cd "$DEMO_DIR/host"
 npm init -y
-CLIENT_ARCHIVE="$(npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts --silent)"
+if [ -n "${KERNEL_CLIENT_ARCHIVE:-}" ]; then
+  CLIENT_ARCHIVE=shiluyuan-agent-kernel-client-0.7.0.tgz
+  cp "$KERNEL_CLIENT_ARCHIVE" "$CLIENT_ARCHIVE"
+else
+  CLIENT_ARCHIVE="$(npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts --silent)"
+fi
 sha256sum "$CLIENT_ARCHIVE"
 npm install --ignore-scripts --no-audit --no-fund "./$CLIENT_ARCHIVE"
 npm ls @shiluyuan/agent-kernel-client --depth=0
@@ -221,4 +232,4 @@ KERNEL_MODEL=your-model node run.mjs kernel.json "$ENGINE" "只回答 19 加 23 
 | 文件修改失败 | 在实际账号和挂载条件下运行[部署探针](deployment-probe.md)。只开放已验证的能力，不要关闭沙箱 |
 | 续接失败 | 核查账号、工作区、原生会话和引擎版本。仅在确认归属后使用 `KERNEL_RESUME`，跨引擎移交用[授权上下文](context.md) |
 
-临时目录 `$DEMO_DIR` 含本例的宿主代码、运行日志和测试工作区。需要保留日志时请移入受控存储。更多示例见[模块目录](modules.md)和[三引擎复验](engines-0.6.4.md)。
+临时目录 `$DEMO_DIR` 含本例的宿主代码、运行日志和测试工作区。需要保留日志时请移入受控存储。更多示例见[模块目录](modules.md)和[0.6.4 三引擎复验记录](engines-0.6.4.md)。

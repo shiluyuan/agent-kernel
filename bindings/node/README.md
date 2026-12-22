@@ -1,55 +1,34 @@
 # Agent Kernel Node Client
 
-Use `@shiluyuan/agent-kernel-client` on a Node.js 22+ backend to start a Linux worker, persist events, invoke approved tools and control one execution. The ESM package includes TypeScript declarations. For these SQLite examples and the optional [Host SDK](https://github.com/shiluyuan/agent-kernel/blob/main/bindings/host/README.md), use Node.js 24.9+.
+Use `@shiluyuan/agent-kernel-client` on a Node.js 22+ backend to start a Linux worker, persist events, invoke approved tools and control one execution. The ESM package includes TypeScript declarations. For these SQLite examples and the optional [Host SDK](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/bindings/host/README.md), use Node.js 24.9+.
 
-[English quickstart](https://github.com/shiluyuan/agent-kernel/blob/main/README.en.md) · [Process timing and event selection](https://github.com/shiluyuan/agent-kernel/blob/main/docs/process-recorder.md) · [Release notes](https://github.com/shiluyuan/agent-kernel/blob/main/docs/releases/v0.7.0-rc.4.md)
+[English quickstart](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/README.en.md) · [Process timing and event selection](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/process-recorder.md) · [Release notes](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/releases/v0.7.0.md)
 
 ## Try it in an empty backend
 
-Use a compatible Linux x86_64 machine with Bash, GitHub CLI, tar, sha256sum, sed and npm. Download the [stable worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) into an empty directory. Its own quickstart uses the bundled **0.6.4** client.
+Use a compatible Linux x86_64 machine with Bash, GitHub CLI, tar, sha256sum, sed and npm. Download all [Kernel v0.7.0 assets](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) into an empty directory. Verify the Linux archive and both Node packages before running the bundled client. See [archive verification](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/releases/v0.7.0.md#下载与核验) and [upgrade and rollback](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/releases/v0.7.0.md#升级与回退).
 
 ```bash
 set -e
-WORKER=agent-kernel-0.6.4-linux-x86_64.tar.gz
-gh release download v0.6.4 --repo shiluyuan/agent-kernel \
-  --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
-(cd worker && sha256sum -c "$WORKER.sha256")
-tar -xzf "worker/$WORKER" -C worker
-export KERNEL_DIR="$PWD/worker/agent-kernel-0.6.4-linux-x86_64"
+WORKER=agent-kernel-0.7.0-linux-x86_64.tar.gz
+gh release download v0.7.0 --repo shiluyuan/agent-kernel --dir packages
+(cd packages && sha256sum -c SHA256SUMS && sha256sum -c "$WORKER.sha256")
+tar -xzf "packages/$WORKER" -C packages
+export KERNEL_DIR="$PWD/packages/agent-kernel-0.7.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
 node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
-Expect `agent-kernel 0.6.4`, `Hello from Agent Kernel`, `"outcome":"succeeded"` and `"cleanup":"confirmed"`. This local echo requires no model account.
+Expect `agent-kernel 0.7.0`, `Hello from Agent Kernel`, `"outcome":"succeeded"` and `"cleanup":"confirmed"`. This local echo requires no model account.
 
-## Install Client 0.7.0-rc.4
+## Install Client 0.7.0
 
-Stay in the same shell and choose one source for the packages. This candidate uses GitHub assets or source builds. There is no npm registry release for this candidate.
-
-**GitHub assets.** Once the [candidate downloads](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0-rc.4) are available, fetch both archives so the entire checksum manifest can be verified.
-
-```bash
-gh release download v0.7.0-rc.4 --repo shiluyuan/agent-kernel \
-  --pattern '*.tgz' --pattern SHA256SUMS --dir packages
-(cd packages && sha256sum -c SHA256SUMS)
-```
-
-**Source build.** Alternatively, use the matching code revision and an empty `packages` directory. The generated checksums identify your local build. Packing the stable distribution's `bindings/node` would give you the older 0.6.4 client.
-
-```bash
-git clone https://github.com/shiluyuan/agent-kernel.git source
-git -C source checkout --detach 891254c581bb1f7422d4e96a19eb6891b1498d2a
-mkdir -p packages
-npm pack --ignore-scripts --pack-destination "$PWD/packages" ./source/bindings/node ./source/bindings/host
-(cd packages && sha256sum *.tgz > SHA256SUMS)
-```
-
-Install the client from the selected directory. If you also need Host SDK 0.5.0-rc.3, pass `./packages/shiluyuan-agent-host-0.5.0-rc.3.tgz` to the same install command. Keep the archives with your lockfile for reproducible installs.
+In the same shell, install the verified client archive. If you also need Host SDK 0.5.0, pass `./packages/shiluyuan-agent-host-0.5.0.tgz` to the same install command. Keep the archives with your lockfile for reproducible installs.
 
 ```bash
 npm init -y >/dev/null
-npm install ./packages/shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz
+npm install ./packages/shiluyuan-agent-kernel-client-0.7.0.tgz
 npm ls @shiluyuan/agent-kernel-client --depth=0
 node --input-type=module <<'JS'
 import { createKernelClient, createProcessRecorder } from "@shiluyuan/agent-kernel-client"
@@ -57,7 +36,7 @@ console.log(typeof createKernelClient, typeof createProcessRecorder)
 JS
 ```
 
-Expect `0.7.0-rc.4` and `function function`. Now run a turn using this installed package.
+Expect `0.7.0` and `function function`. Now run a turn using this installed package.
 
 ## Use your installed package
 
@@ -95,7 +74,7 @@ export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 node run.mjs kernel.json bridge-v1 "Hello from my host" echo
 ```
 
-The reply includes `Hello from my host`. The new host writes `kernel-events.sqlite` in the current directory. For a model-backed agent, follow [the engine configuration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) and run `node run.mjs kernel.json codex "Summarize this workspace"` with your own approved configuration. The echo configuration only allows the echo bridge.
+The reply includes `Hello from my host`. The new host writes `kernel-events.sqlite` in the current directory. For a model-backed agent, follow [the engine configuration guide](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/first-run.md) and run `node run.mjs kernel.json codex "Summarize this workspace"` with your own approved configuration. The echo configuration only allows the echo bridge.
 
 ## Client lifecycle
 
@@ -120,7 +99,7 @@ try {
 
 Return from `commitEvent` after the database commits. Preserve executionId, epoch and runtimeSequence for idempotent replay. One worker owns one execution. Use independent workers for concurrent jobs. The package includes TypeScript declarations for control methods, runtime events and shutdown errors.
 
-[Runnable installation guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/first-run.md) · [Host protocol](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-protocol.md) · [Operating the worker](https://github.com/shiluyuan/agent-kernel/blob/main/docs/operations.md)
+[Runnable installation guide](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/first-run.md) · [Host protocol](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/host-protocol.md) · [Operating the worker](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/operations.md)
 
 ## Module map
 
@@ -139,17 +118,17 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 ## Host orchestration
 
 Use `createWorkflow` with a durable compare-and-swap save callback. Start each step with a fresh worker and call `runWorkflowWorker` to await shutdown. Reconcile interrupted operations against the host ledger before permitting any repeat effects.
-The 0.7.0-rc.4 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/main/docs/dynamic-workflows.md).
+The 0.7.0 client can extend a completed v2 DAG in the same execution. Pass the original steps followed by new dependent steps, set `extendFrom` to the last trusted successful snapshot, and retain the same version, maxSteps, maxCost and deadlineMs. The first new admission saves against the prior revision. Use the existing resultRef to find the original receipt. Operation IDs are scoped to the expanded plan. Use `resume` with the expanded definition after a crash. See [dynamic workflows](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/dynamic-workflows.md).
 
 Use `createSessionContext` and `createContextStore` for scoped, byte-limited history and explicit memory selection.
 
-Use `buildTaskContext` with pre-authorized sources and a UTF-16 budget. Set `required: true, whole: true` for text that must fit in full. Recheck access before calling `restrictTaskContext` on a saved snapshot. Review `extractContextHighlights` suggestions before saving them. See [task context](https://github.com/shiluyuan/agent-kernel/blob/main/docs/context.md).
+Use `buildTaskContext` with pre-authorized sources and a UTF-16 budget. Set `required: true, whole: true` for text that must fit in full. Recheck access before calling `restrictTaskContext` on a saved snapshot. Review `extractContextHighlights` suggestions before saving them. See [task context](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/context.md).
 
-Use `localMcpInputSchema` and `runReadOnlyMcp` only with trusted local programs and an installed Kernel SDK bridge. The host must enforce authorization and isolate the process as appropriate. See [local MCP](https://github.com/shiluyuan/agent-kernel/blob/main/docs/extensions.md).
+Use `localMcpInputSchema` and `runReadOnlyMcp` only with trusted local programs and an installed Kernel SDK bridge. The host must enforce authorization and isolate the process as appropriate. See [local MCP](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/extensions.md).
 
-Create one `trace = createKernelTelemetry({ startedAtMs: performance.now() })` at the start of each execution and pass `...trace.wrap({ commitEvent, invokeTool })` to the client. After completion, `trace.snapshot().timings` reports millisecond offsets from that host start, including process and session binding, input acceptance, first delta, first assistant body text and closure. Missing observations remain `null`. The top-level `firstDeltaMs` measures the interval from input acceptance. See [execution telemetry](https://github.com/shiluyuan/agent-kernel/blob/main/docs/telemetry.md) for replay and cost estimation.
+Create one `trace = createKernelTelemetry({ startedAtMs: performance.now() })` at the start of each execution and pass `...trace.wrap({ commitEvent, invokeTool })` to the client. After completion, `trace.snapshot().timings` reports millisecond offsets from that host start, including process and session binding, input acceptance, first delta, first assistant body text and closure. Missing observations remain `null`. The top-level `firstDeltaMs` measures the interval from input acceptance. See [execution telemetry](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/docs/telemetry.md) for replay and cost estimation.
 
-[Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/main/examples/workflow.mjs)
+[Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/examples/workflow.mjs)
 
 ### Event ownership
 

@@ -1,6 +1,6 @@
 # 把单 Agent 接入分组会话工作台
 
-用户在项目里提问，排下一轮任务，离开页面后再回来处理审批。Rust worker 负责执行与事实事件。可选的 Node Host 负责接入产品身份、持久化回执、管理会话及交付。React 与 Vue 可以共用同一个 HTTP 接口。这里的功能随两仓当前源码提供，先前的发布包不包含新接口。
+用户在项目里提问，排下一轮任务，离开页面后再回来处理审批。Rust worker 负责执行与事实事件。可选的 Node Host 负责接入产品身份、持久化回执、管理会话及交付。React 与 Vue 可以共用同一个 HTTP 接口。配套版本见[组件清单](host-sdk.md#选对组件)。
 
 ## 本机跑通
 
@@ -107,7 +107,7 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 
 ## 给工作台增加单 Agent 能力
 
-以下接口随当前源码提供。历史版本的安装包没有这些接口。接入时同时锁定两个仓库的提交和构建产物校验值。Rust worker、Node Client、Host 的版本号沿用 0.6.4、0.7.0-rc.4、0.5.0-rc.3。配套 UI Kit 的源码版本号为 0.24.0-rc.3。已发布的同名附件不包含本次工作台改动。
+从 [Kernel v0.7.0](releases/v0.7.0.md#下载与核验) 获取 Rust worker 0.7.0、Node Client 0.7.0 和 Host SDK 0.5.0。配套前端使用 [UI Kit v0.24.0](https://github.com/shiluyuan/agent-ui-kit/releases/tag/v0.24.0)。记录两套附件的校验值，并在升级前演练[恢复和回退](releases/v0.7.0.md#升级与回退)。
 
 | 使用场景 | 启用方式 | 应用需要实现的部分 |
 | --- | --- | --- |

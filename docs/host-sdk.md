@@ -6,52 +6,28 @@
 
 | 组件 | 版本 | 在哪里运行 |
 | --- | --- | --- |
-| [Linux x86_64 worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.6.4) | 0.6.4 | 每轮一个进程，启动与清理引擎 |
-| [Node Client](../bindings/node/package.json) | 0.7.0-rc.4 | 宿主侧控制协议和事件确认 |
-| [Host SDK](../bindings/host/package.json) | 0.5.0-rc.3 | 宿主侧处理会话、去重、公开历史、控制和工具回执 |
-| [UI Kit 与 CLI](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json) | 0.24.0-rc.3 | 可选的 React 和 Vue 3 界面及示例服务 |
+| [Linux x86_64 worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) | 0.7.0 | 每轮一个进程，启动与清理引擎 |
+| [Node Client](../bindings/node/package.json) | 0.7.0 | 宿主侧控制协议和事件确认 |
+| [Host SDK](../bindings/host/package.json) | 0.5.0 | 宿主侧处理会话、去重、公开历史、控制和工具回执 |
+| [UI Kit 与 CLI](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json) | 0.24.0 | 可选的 React 和 Vue 3 界面及示例服务 |
 
-Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。Linux 归档内的 0.6.4 客户端仅供原有示例使用。下文从本地 tgz 安装候选包，不需要 npm 注册表提供这两个版本。
+Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。从 [Kernel v0.7.0](releases/v0.7.0.md#下载与核验) 下载全部附件，校验后从本地安装两个 Node 包。
 
 ## 独立验证后端
 
-使用 Linux x86_64、Node.js 24.9+、npm、GitHub CLI、tar、sha256sum 和 Bash。在空目录中依次执行。先取得稳定 worker。
+使用 Linux x86_64、Node.js 24.9+、npm、GitHub CLI、tar、sha256sum 和 Bash。在空目录中依次执行。
 
 ```bash
 set -e
-WORKER=agent-kernel-0.6.4-linux-x86_64.tar.gz
-gh release download v0.6.4 --repo shiluyuan/agent-kernel \
-  --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
-(cd worker && sha256sum -c "$WORKER.sha256")
-tar -xzf "worker/$WORKER" -C worker
-export KERNEL_DIR="$PWD/worker/agent-kernel-0.6.4-linux-x86_64"
+WORKER=agent-kernel-0.7.0-linux-x86_64.tar.gz
+gh release download v0.7.0 --repo shiluyuan/agent-kernel --dir packages
+(cd packages && sha256sum -c SHA256SUMS && sha256sum -c "$WORKER.sha256")
+tar -xzf "packages/$WORKER" -C packages
+export KERNEL_DIR="$PWD/packages/agent-kernel-0.7.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
-```
-
-再从下面两种方式中任选一种获取候选包。[候选版](releases/v0.7.0-rc.4.md)附件可见后可直接下载。
-
-```bash
-gh release download v0.7.0-rc.4 --repo shiluyuan/agent-kernel \
-  --pattern '*.tgz' --pattern SHA256SUMS --dir packages
-(cd packages && sha256sum -c SHA256SUMS)
-```
-
-若附件尚不可用，在空的 `packages` 目录中从匹配的源码打包。下面固定到本候选版本的代码基线。
-
-```bash
-git clone https://github.com/shiluyuan/agent-kernel.git source
-git -C source checkout --detach 891254c581bb1f7422d4e96a19eb6891b1498d2a
-mkdir -p packages
-npm pack --ignore-scripts --pack-destination "$PWD/packages" ./source/bindings/node ./source/bindings/host
-(cd packages && sha256sum *.tgz > SHA256SUMS)
-```
-
-在同一目录安装两个包。自行生成的摘要仅用于复核本次打包的字节。请保留来源提交、包文件和锁文件。
-
-```bash
 npm init -y >/dev/null
-npm install ./packages/shiluyuan-agent-kernel-client-0.7.0-rc.4.tgz \
-  ./packages/shiluyuan-agent-host-0.5.0-rc.3.tgz
+npm install ./packages/shiluyuan-agent-kernel-client-0.7.0.tgz \
+  ./packages/shiluyuan-agent-host-0.5.0.tgz
 npm ls @shiluyuan/agent-kernel-client @shiluyuan/agent-host --depth=0
 ```
 
@@ -197,4 +173,4 @@ KERNEL_BIN="$KERNEL_BIN" node --test test/host*.test.mjs test/capabilities.test.
 node --test test/agent-turns.test.mjs test/receipt-recovery.test.mjs test/recovery-p0.test.mjs
 ```
 
-若另有两个完整的 Linux 解压目录，可执行 `node test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。仅升级 Node 包时按[候选版升级与回退](release.md#候选版升级与回退)验收。
+若另有两个完整的 Linux 解压目录，可执行 `node test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。发布前按[升级与回退](releases/v0.7.0.md#升级与回退)验证整套组件。

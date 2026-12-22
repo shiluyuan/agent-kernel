@@ -49,11 +49,25 @@ assert.deepEqual(
   readdirSync(dest).filter((file) => file.endsWith(".tgz")).sort(),
   expected.map((line) => line.slice(66)).sort(),
 );
-// A stable joint release may add the worker to the downloadable checksums.
-const worker = "agent-kernel-" + packages[0].version + "-linux-x86_64.tar.gz";
+// Stable releases pair the Worker and the SDK archives. The CI candidate
+// initially lists the SDKs in SHA256SUMS and the worker in its own sidecar.
+// Publication appends the same worker digest to the shared list.
+const { version } = packages[0];
 const checksums = readFileSync(join(dest, "SHA256SUMS"), "utf8").trimEnd().split("\n");
-if (!packages[0].version.includes("-rc.") && checksums.some((line) => line.endsWith("  " + worker))) {
-  const digest = createHash("sha256").update(readFileSync(join(dest, worker))).digest("hex");
-  expected.push(digest + "  " + worker);
+if (!version.includes("-rc.")) {
+  const prefix = "agent-kernel-" + version + "-linux-x86_64";
+  const worker = prefix + ".tar.gz";
+  const path = join(dest, worker);
+  const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
+  const line = digest + "  " + worker;
+  assert.equal(readFileSync(path + ".sha256", "utf8").trimEnd(), line);
+  if (checksums.some((entry) => entry.endsWith("  " + worker))) expected.push(line);
+  const read = (file) => JSON.parse(
+    execFileSync("tar", ["-xOzf", path, prefix + "/" + file], { encoding: "utf8" }),
+  );
+  assert.equal(read("scripts/components.json").worker, version);
+  assert.deepEqual(read("bindings/node/package.json"), packages[0]);
+  assert.deepEqual(read("bindings/host/package.json"), packages[1]);
+  console.log("Linux worker", version, digest);
 }
 assert.deepEqual(checksums.sort(), expected.sort());
