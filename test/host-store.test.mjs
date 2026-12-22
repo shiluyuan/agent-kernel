@@ -241,3 +241,41 @@ test("SQLite survives SIGKILL after commit and before acknowledgement", async (t
     await store.close();
   }
 });
+
+if (process.env.AGENT_HOST_TEST_PG_URL) {
+  test("PostgreSQL reopening a live store never requests index DDL locks on active tables", async () => {
+    const { Pool } = await import(process.env.AGENT_HOST_TEST_PG_MODULE || "pg");
+    const connectionString = process.env.AGENT_HOST_TEST_PG_URL;
+    const schema = "host_live_" + randomUUID().replaceAll("-", "");
+    const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
+    await pool.query("CREATE SCHEMA " + schema);
+    try {
+      await openPostgresStore(pool);
+      // A real writer keeps this lock until its transaction commits. Reopening
+      // must proceed without either waiting for it or blocking a later write.
+      const writer = await pool.connect();
+      try {
+        await writer.query("BEGIN");
+        await writer.query("LOCK TABLE ak_host_v1_turns IN ROW EXCLUSIVE MODE");
+        const newHost = new Pool({
+          connectionString,
+          options: "-c search_path=" + schema + " -c lock_timeout=1200",
+        });
+        try {
+          await openPostgresStore(newHost);
+        } finally {
+          await newHost.end();
+        }
+      } finally {
+        await writer.query("ROLLBACK");
+        writer.release();
+      }
+      await pool.query("DROP INDEX ak_host_v1_turn_lookup");
+      await openPostgresStore(pool);
+      assert.ok((await pool.query("SELECT to_regclass('ak_host_v1_turn_lookup') AS name")).rows[0].name);
+    } finally {
+      await pool.query("DROP SCHEMA " + schema + " CASCADE");
+      await pool.end();
+    }
+  });
+}

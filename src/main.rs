@@ -10,7 +10,7 @@ async fn main() -> Result<()> {
     }
     if args.is_empty() || args.iter().any(|x| x == "--help") {
         println!(
-            "agent-kernel serve --stdio --config FILE\nagent-kernel doctor --json --config FILE"
+            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel doctor --json --config FILE"
         );
         return Ok(());
     }
@@ -34,6 +34,27 @@ async fn main() -> Result<()> {
                 #[cfg(not(unix))]
                 let _ = tokio::signal::ctrl_c().await;
             };
+            if let Some(pos) = args.iter().position(|s| s == "--pool") {
+                let shared = match args.get(pos + 1).map(String::as_str) {
+                    Some("shared") => true,
+                    Some("session") => false,
+                    _ => bail!("unknown runtime mode"),
+                };
+                let limit = args
+                    .windows(2)
+                    .find(|w| w[0] == "--capacity")
+                    .context("--capacity required")?[1]
+                    .parse()?;
+                return host::serve_pool_until(
+                    cfg,
+                    tokio::io::BufReader::new(tokio::io::stdin()),
+                    tokio::io::stdout(),
+                    shutdown,
+                    shared,
+                    limit,
+                )
+                .await;
+            }
             host::serve_until(
                 cfg,
                 tokio::io::BufReader::new(tokio::io::stdin()),

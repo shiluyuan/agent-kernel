@@ -7,6 +7,7 @@ import { projectWorkspace } from "./store-workspace-index.mjs";
 import { createWorkspaceStore } from "./workspace-store.mjs";
 import { createSupervisorStore } from "./supervisor-store.mjs";
 import { tools } from "./store-tools.mjs";
+import { reserveNative, settleNative } from "./native-resume.mjs";
 import { digest, fail, id, identity, json, key, number, scope } from "./store-values.mjs";
 
 export async function openSqliteStore(filename = ":memory:") {
@@ -78,7 +79,7 @@ async function append(q, row, events) {
   return next;
 }
 
-async function closeRun(db, q, lease, row, status, events, native = null) {
+async function closeRun(db, q, lease, row, status, events, native = null, confirmed = false) {
   const token = key(lease);
   const next = await append(q, row, events);
   await projectWorkspace(q, row, lease, events, { status });
@@ -88,11 +89,12 @@ async function closeRun(db, q, lease, row, status, events, native = null) {
     token,
   );
   await q("UPDATE ak_host_v1_runs SET status=? WHERE lease_key=?", status, token);
+  const legacy = await settleNative(q, lease, status, native, next, confirmed);
   await q(
     `UPDATE ak_host_v1_sessions SET active_lease=NULL, cursor_seq=?,
            touched=${db.now}, native_id=?` + match,
     next,
-    native,
+    legacy,
     ...scope(lease),
   );
 }
@@ -122,6 +124,7 @@ function create(db) {
   }
 
   return {
+    scopedNativeResume: true,
     ...tools(tx, lockSession),
     ...createOperations(tx, lockSession, db.now, db.lock),
     workspace: createWorkspaceStore(tx, db.lock),
@@ -173,6 +176,7 @@ function create(db) {
           };
         }
         if (row.active_lease) fail("BUSY");
+        const nativeSessionId = await reserveNative(q, lease, row, request.nativeResume);
         const [reused] = await q("SELECT 1 FROM ak_host_v1_runs WHERE lease_key=?", token);
         if (reused) fail("CONFLICT");
         await q(
@@ -201,7 +205,7 @@ function create(db) {
         return {
           created: true,
           lease,
-          nativeSessionId: row.native_id,
+          nativeSessionId,
           status: "running",
         };
       });
@@ -246,7 +250,12 @@ function create(db) {
         // ACK of run.closed must imply a visible terminal event, a released
         // lease and the matching resume binding even if the process dies now.
         if (close) {
-          await closeRun(db, q, lease, row, close.status, payloads, native);
+          const confirmed =
+            fact.data?.cleanup === "confirmed" &&
+            (fact.data.outcome === close.status ||
+              (fact.data.outcome === "succeeded" && close.status === "interrupted")) &&
+            ["succeeded", "failed", "cancelled", "interrupted"].includes(close.status);
+          await closeRun(db, q, lease, row, close.status, payloads, native, confirmed);
           return true;
         }
         const next = await append(q, row, payloads);
@@ -263,7 +272,7 @@ function create(db) {
       });
     },
 
-    async finish(ref, status, events = [], nativeSessionId) {
+    async finish(ref, status, events = [], nativeSessionId, { notStarted = false } = {}) {
       const lease = identity(ref);
       if (!terminal.has(status)) fail();
       const native =
@@ -273,7 +282,14 @@ function create(db) {
         const row = await lockSession(q, lease, false);
         if (row.prior === status) return false;
         if (row.prior) fail("STALE_LEASE");
-        await closeRun(db, q, lease, row, status, payloads, native);
+        if (notStarted) {
+          const [run] = await q(
+            "SELECT through_seq FROM ak_host_v1_runs WHERE lease_key=?",
+            key(lease),
+          );
+          if (run.through_seq !== "0" || status === "succeeded") fail("CONFLICT");
+        }
+        await closeRun(db, q, lease, row, status, payloads, native, notStarted === true);
         return true;
       });
     },

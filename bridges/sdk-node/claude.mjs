@@ -23,7 +23,8 @@ export async function reportClaudeResult(packet, out) {
     : "failed";
 }
 
-export async function prepare(config, out) {
+async function openQuery(config) {
+  let output;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
   const allowed = new Map(
@@ -36,23 +37,20 @@ export async function prepare(config, out) {
     if (info?.sessionId !== sessionId || info.cwd !== config.cwd)
       throw Error("Claude session is unavailable in requested workspace");
   }
-  let deliver, finishInput;
-  const first = new Promise((r) => {
-      deliver = r;
-    }),
-    ended = new Promise((r) => {
-      finishInput = r;
-    });
+
+  let inbox = Promise.withResolvers();
   async function* prompts() {
-    const text = await first;
-    if (text === undefined) return;
-    yield {
-      type: "user",
-      session_id: sessionId,
-      message: { role: "user", content: text },
-      parent_tool_use_id: null,
-    };
-    await ended;
+    while (true) {
+      const text = await inbox.promise;
+      if (text === undefined) return;
+      inbox = Promise.withResolvers();
+      yield {
+        type: "user",
+        session_id: sessionId,
+        message: { role: "user", content: text },
+        parent_tool_use_id: null,
+      };
+    }
   }
   const options = {
     cwd: config.cwd,
@@ -70,6 +68,8 @@ export async function prepare(config, out) {
     persistSession: true,
     ...(config.systemPrompt ? { systemPrompt: config.systemPrompt } : {}),
     async canUseTool(name, input, ctx) {
+      const out = output;
+      if (!out) return { behavior: "deny", message: "No active execution" };
       const deny = (message) => {
         denied.add(ctx.toolUseID);
         return { behavior: "deny", message };
@@ -113,8 +113,7 @@ export async function prepare(config, out) {
   };
   const queryHandle = query({ prompt: prompts(), options });
   function close() {
-    deliver(undefined);
-    finishInput();
+    inbox.resolve(undefined);
     abortController.abort();
     queryHandle.close();
   }
@@ -129,7 +128,15 @@ export async function prepare(config, out) {
   return {
     sessionId,
     close,
+    async cancel() {
+      await queryHandle.interrupt();
+    },
+    bind(out) {
+      output = out;
+      denied.clear();
+    },
     async run(prompt, attachments = []) {
+      const out = output;
       const blocks = attachments.map((b) =>
         b.type === "text"
           ? b
@@ -138,7 +145,7 @@ export async function prepare(config, out) {
               source: { type: "base64", media_type: b.mimeType, data: b.data },
             },
       );
-      deliver(
+      inbox.resolve(
         blocks.length
           ? [...(prompt ? [{ type: "text", text: prompt }] : []), ...blocks]
           : prompt,
@@ -148,7 +155,10 @@ export async function prepare(config, out) {
       const names = new Map();
       const complete = (messageId, text) =>
         out.event("message.completed", { messageId, role: "assistant", text });
-      for await (const packet of queryHandle) {
+      // Returning from for-await would close the query after the first turn.
+      while (true) {
+        const { value: packet, done } = await queryHandle.next();
+        if (done) throw Error("Claude ended without a result");
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
         if (packet.type === "system" || packet.parent_tool_use_id) continue;
@@ -250,7 +260,57 @@ export async function prepare(config, out) {
           return reportClaudeResult(packet, out);
         }
       }
-      throw Error("Claude ended without a result");
     },
   };
+}
+
+// A CLI belongs to exactly one native session. Even on a warm worker a fresh
+// logical conversation must start a fresh CLI with no prompt history.
+export async function openRuntime() {
+  let current,
+    busy = false,
+    closed = false;
+  return {
+    close() {
+      closed = true;
+      current?.close();
+    },
+    async acquire(config, out) {
+      if (busy || closed) throw Error("Claude runtime not available");
+      busy = true;
+      try {
+        if (
+          !current ||
+          !config.nativeSessionId ||
+          current.sessionId !== config.nativeSessionId
+        ) {
+          current?.close();
+          current = await openQuery(config);
+          if (closed) {
+            current.close();
+            throw Error("Claude runtime closed");
+          }
+        }
+        current.bind(out);
+        return {
+          sessionId: current.sessionId,
+          run: current.run,
+          cancel: current.cancel,
+          release() {
+            current.bind(undefined);
+            busy = false;
+          },
+        };
+      } catch (error) {
+        busy = false;
+        throw error;
+      }
+    },
+  };
+}
+
+export async function prepare(config, out) {
+  const query = await openQuery(config);
+  query.bind(out);
+  return query;
 }

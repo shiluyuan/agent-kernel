@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-const pending = new Map();
-let state = "initial",
-  driver,
-  executing;
+import { createChannel } from "./bridge-channel.mjs";
+import { createPool } from "./pool.mjs";
+
 let flushing = Promise.resolve();
 function send(packet) {
   const line = JSON.stringify(packet) + "\n";
@@ -14,62 +12,45 @@ function send(packet) {
   });
   return flushing;
 }
-const out = {
-  event(type, data) {
-    return send({ op: "event", type, data });
-  },
-  accepted() {
-    return send({ op: "accepted" });
-  },
-  expire(kind, id) {
-    return send({ op: "expire", kind, id });
-  },
-  ask(kind, data) {
-    const id = data.requestId ?? randomUUID();
-    if (pending.size >= 64 || pending.has(id))
-      throw Error("Invalid pending SDK request");
-    return new Promise((res, rej) => {
-      pending.set(id, { res, rej });
-      send({ op: "ask", kind, data: { ...data, requestId: id } }).catch(rej);
-    });
-  },
-};
-async function dispatch(p) {
-  if (p.op === "reply") {
-    const waiter = pending.get(p.id);
-    if (!waiter) return;
-    pending.delete(p.id);
-    if (p.error) waiter.rej(Error("Request denied"));
-    else waiter.res(p.data);
-    return;
-  }
-  if (p.op === "prepare" && state === "initial" && p.version === 1) {
-    state = "preparing";
-    if (!["claude", "dsh"].includes(p.backend)) throw Error("Unsupported SDK");
-    const { prepare } =
-      p.backend === "claude"
-        ? await import("./claude.mjs")
-        : await import("./dsh.mjs");
-    driver = await prepare(p, out);
-    state = "ready";
-    await send({ op: "ready", version: 1, sessionId: driver.sessionId });
-    return;
-  }
-  if (p.op === "run" && state === "ready") {
-    state = "running";
-    executing = (async () => {
-      try {
-        const outcome = await driver.run(p.input, p.attachments ?? []);
-        await driver.close();
-        await send({ op: "end", outcome });
-      } catch {
-        await send({ op: "error", message: "Native SDK execution failed" });
+
+function single() {
+  const { reply, out, close } = createChannel(send);
+  let driver, executing;
+  return {
+    async dispatch(p) {
+      if (p.op === "reply") return reply(p);
+      if (p.op === "prepare" && !driver && p.version === 1) {
+        if (!["claude", "dsh"].includes(p.backend))
+          throw Error("Unsupported SDK");
+        const { prepare } =
+          p.backend === "claude"
+            ? await import("./claude.mjs")
+            : await import("./dsh.mjs");
+        driver = await prepare(p, out);
+        return send({ op: "ready", version: 1, sessionId: driver.sessionId });
       }
-    })();
-    return;
-  }
-  throw Error("Invalid SDK bridge state");
+      if (p.op !== "run" || !driver || executing)
+        throw Error("Invalid SDK bridge state");
+      executing = (async () => {
+        try {
+          const outcome = await driver.run(p.input, p.attachments ?? []);
+          await driver.close();
+          await send({ op: "end", outcome });
+        } catch {
+          await send({ op: "error", message: "Native SDK execution failed" });
+        }
+      })();
+    },
+    async close() {
+      close();
+      await driver?.close();
+      await executing;
+    },
+  };
 }
+
+const pooled = process.env.AGENT_KERNEL_RUNTIME_POOL === "1";
+const bridge = pooled ? createPool(send) : single();
 try {
   let tail = Buffer.alloc(0);
   for await (const bytes of process.stdin) {
@@ -78,20 +59,20 @@ try {
       at;
     while ((at = all.indexOf(10, from)) >= 0) {
       if (at - from > 2 * 1024 * 1024) throw Error("Input frame exceeds limit");
-      await dispatch(JSON.parse(all.toString("utf8", from, at)));
+      await bridge.dispatch(JSON.parse(all.toString("utf8", from, at)));
       from = at + 1;
     }
     tail = all.subarray(from);
     if (tail.length > 2 * 1024 * 1024) throw Error("Input frame exceeds limit");
   }
 } catch {
-  await send({
-    op: "error",
-    message: "SDK bridge could not initialize or parse request",
-  });
+  if (!pooled)
+    await send({
+      op: "error",
+      message: "SDK bridge could not initialize or parse request",
+    });
+  else process.exitCode = 1;
 } finally {
-  for (const waiter of pending.values()) waiter.rej(Error("Worker closed"));
-  await driver?.close();
-  await executing;
+  await bridge.close();
   await flushing;
 }

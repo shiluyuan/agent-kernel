@@ -28,6 +28,10 @@ jobs:
         run: |
           npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
           KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
+      - name: Exercise pooled Codex, DSH and Claude against loopback responses
+        env:
+          KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
+        run: node test/runtime-pool-native.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - name: Verify the extracted distribution as a new consumer

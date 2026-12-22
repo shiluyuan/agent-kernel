@@ -22,11 +22,11 @@ flowchart TB
 | 工具 | 协商 MCP transport，转发原生工具状态与权限请求 | 提供工具实现、访问控制和幂等回执 |
 | 事件 | 在一个执行代次内分配稳定序号，产生规范化事实 | 事务落库、投影、分配应用顺序、持久确认与网络补读 |
 | 任务、产物与费用 | 转交原生输出、引用、用量观察 | 判断任务完成、确认文件已保存、定价、交付 |
-| 并发 | 隔离当前执行的进程、环境、请求表与缓冲 | 决定不同账号和工作区的并发额度，串行化共享原生会话的写入 |
+| 并发 | 按可信配置隔离进程与环境，按执行隔离请求表与缓冲 | 决定不同账号和工作区的并发额度，串行化共享原生会话的写入 |
 
 ## Rust 交付结构
 
-`agent-kernel` crate 提供类型、能力模型、事件和执行协调；`agent-kernel-cli` 负责 stdio、进程监督、版本和诊断。协议、适配器和序列化可以独立测试。`bindings/node` 提供与 TypeScript 宿主对接的薄客户端。`bridges/sdk-node` 只负责需要官方 Node SDK 的后端。适配器是库内模块，首版每个执行代次一个 worker，一个 bridge 绑定一个 worker。
+`agent-kernel` crate 提供类型、能力模型、事件和执行协调；`agent-kernel-cli` 负责 stdio、进程监督、版本和诊断。协议、适配器和序列化可以独立测试。`bindings/node` 提供与 TypeScript 宿主对接的薄客户端。`bridges/sdk-node` 只负责需要官方 Node SDK 的后端。默认每次执行启动一个 worker。开启[多会话进程复用](runtime-pool.md)后，每个 worker 绑定一个引擎进程，每次执行分配独立协议通道。Host 独立维护[原生会话绑定](host-native-resume.md)，进程退出后也可从持久化历史续接。
 
 Rust 侧优先使用 Tokio 处理 IO、取消和有界通道，Serde 在协议入口校验结构。按原生连接的线程约束选择 task 或 LocalSet。命令读取、事件写入、原生请求关联、进程退出分别可唤醒；等待一个审批时仍能读到 `run.cancel`。stdout 专供协议，日志与子进程 stderr 经过脱敏后走独立通道。
 
@@ -36,7 +36,7 @@ Rust 侧优先使用 Tokio 处理 IO、取消和有界通道，Serde 在协议�
 | --- | --- | --- |
 | `sessionId` | 宿主 | 用户看到的逻辑会话，可跨多轮或更换引擎 |
 | `runId` | 宿主 | 一次执行尝试，重试创建新 Run |
-| `executionId / epoch` | 宿主在启动前分配 | 一个 worker 的唯一身份与代次；命令、回调、事件均校验 |
+| `executionId / epoch` | 宿主在启动前分配 | 一次执行的唯一身份与代次。命令、回调、事件均校验 |
 | `nativeSessionId / nativeTurnId` | 引擎 | 只在引擎、工作区、账号和适配版本匹配时用于续接 |
 | `requestId / callId` | 适配层在当前执行内确定 | 分别关联待处理请求和工具调用；原生标识缺失时使用稳定内部 ID |
 | `clientRequestId / operationId` | 宿主或调用方 | 前者消除客户端操作重试，后者关联一次真实工具副作用和回执 |

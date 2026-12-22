@@ -48,6 +48,7 @@ async fn busy_replay_accepts_ack_and_preserves_its_snapshot() {
     let mut host = Host {
         config,
         writer: tokio::sync::mpsc::channel(1).0,
+        pool: None,
         session: Some(s.clone()),
         started: None,
         initialized: true,

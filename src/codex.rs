@@ -2,7 +2,7 @@ mod events;
 mod mcp_approval;
 mod requests;
 
-use crate::{native::Native, process::Pipes, session::Session};
+use crate::{native::Native, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use events::{item, message_phase};
 use requests::reverse;
@@ -10,8 +10,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio::time::{Duration, Instant, sleep_until};
 
-pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
-    let mut rpc = Native::new(p);
+pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     rpc.request(1,"initialize",json!({"clientInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.write(json!({"method":"initialized","params":{}}))
         .await?;
@@ -80,6 +79,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         resume.is_none_or(|id| id == &thread),
         "native session identity drift"
     );
+    rpc.bind(&thread)?;
     s.barrier("runtime.session_bound", json!({"nativeSessionId":thread}))
         .await?;
     let r = rpc

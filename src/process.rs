@@ -32,7 +32,7 @@ pub struct Managed {
     pid: u32,
 }
 impl Managed {
-    pub fn spawn(s: &Session) -> Result<(Self, Pipes)> {
+    pub fn spawn(s: &Session, pooled: bool) -> Result<(Self, Pipes)> {
         let c = s.launch();
         let p = &c.program;
         let mut command = Command::new(&p.command);
@@ -44,6 +44,13 @@ impl Managed {
         for key in &p.inherit_env {
             if let Some(v) = std::env::var_os(key) {
                 command.env(key, v);
+            }
+        }
+        // This transport control flag is never inherited from user configuration.
+        if matches!(c.spec.backend.as_str(), "claude" | "dsh") {
+            command.env_remove("AGENT_KERNEL_RUNTIME_POOL");
+            if pooled {
+                command.env("AGENT_KERNEL_RUNTIME_POOL", "1");
             }
         }
         command
@@ -62,6 +69,18 @@ impl Managed {
             output: BufReader::new(child.stdout.take().unwrap()),
         };
         Ok((Self { child, pid }, pipes))
+    }
+    // Dropping the router closes stdin. Give a healthy SDK a short window to
+    // flush durable writes and release session locks before group teardown.
+    pub async fn drain(&mut self) -> bool {
+        #[cfg(unix)]
+        if let Ok(Ok(_)) = timeout(Duration::from_millis(1400), self.child.wait()).await
+            && unsafe { libc::kill(-(self.pid as i32), 0) } == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+        {
+            return true;
+        }
+        self.stop().await
     }
     pub fn identity(&self) -> Result<Value> {
         #[cfg(target_os = "linux")]
@@ -132,6 +151,10 @@ pub fn subreaper() -> Result<()> {
     Ok(())
 }
 pub async fn run(s: Session) {
+    run_in(s, None).await
+}
+pub(crate) async fn run_in(s: Session, pool: Option<crate::runtime::Pool>) {
+    let mut lease = None;
     let mut process = None;
     let work = async {
         let _relay = s
@@ -145,7 +168,22 @@ pub async fn run(s: Session) {
             json!({"backend":s.launch().spec.backend}),
         )
         .await?;
-        let (child, pipes) = Managed::spawn(&s)?;
+        if let Some(pool) = pool {
+            let (ticket, rpc) = pool.open(&s)?;
+            let identity = ticket.identity.clone();
+            lease = Some(ticket);
+            s.barrier("runtime.process_bound", identity).await?;
+            s.emit(
+                "capabilities.updated",
+                json!({"enabled":s.launch().features}),
+            )
+            .await?;
+            return match s.launch().spec.backend.as_str() {
+                "codex" => crate::codex::run(&s, rpc).await,
+                _ => crate::bridge::run(&s, rpc).await,
+            };
+        }
+        let (child, pipes) = Managed::spawn(&s, false)?;
         process = Some(child);
         let id = process.as_ref().unwrap().identity()?;
         s.barrier("runtime.process_bound", id).await?;
@@ -157,8 +195,10 @@ pub async fn run(s: Session) {
             .await?;
         }
         match s.launch().spec.backend.as_str() {
-            "codex" => crate::codex::run(&s, pipes).await,
-            "dsh" | "claude" | "bridge-v1" => crate::bridge::run(&s, pipes).await,
+            "codex" => crate::codex::run(&s, crate::native::Native::new(pipes)).await,
+            "dsh" | "claude" | "bridge-v1" => {
+                crate::bridge::run(&s, crate::native::Native::new(pipes)).await
+            }
             "acp-v1" => crate::acp::run(&s, pipes).await,
             #[cfg(feature = "acp-v2")]
             "acp-v2" => crate::acp2::run(&s, pipes).await,
@@ -199,7 +239,10 @@ pub async fn run(s: Session) {
     s.expire().await;
     let clean = match process {
         Some(mut child) => child.stop().await,
-        None => true,
+        None => match lease {
+            Some(l) => l.release(reason.is_some() || outcome == "cancelled").await,
+            None => true,
+        },
     };
     let mut result = json!({"outcome":if clean{outcome}else{"interrupted"},"cleanup":if clean{"confirmed"}else{"unconfirmed"}});
     if let Some(why) = reason {

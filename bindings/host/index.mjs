@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { recordDecision, resolveDecision } from "./decisions.mjs";
 import { createToolHandler } from "./tools.mjs";
+import { bindRuntime } from "./native-resume.mjs";
 export { openSqliteStore, openPostgresStore } from "./store.mjs";
 export { createToolHandler };
 export {
@@ -90,6 +91,7 @@ export async function createAgentHost({
   }
   async function stop(t) {
     t.stopping = true;
+    t.admission?.abort();
     if (t.started && !t.settled) await (t.cancel ??= t.client.cancel());
   }
   async function sweep() {
@@ -135,6 +137,9 @@ export async function createAgentHost({
       }
       const clientOptions = {
         ...settings.clientOptions,
+        ...(t.admission
+          ? { runtimeOwnerId: lease.ownerId, runtimeSignal: t.admission.signal }
+          : {}),
         invokeTool: createToolHandler(store, lease, invokeTool),
         async commitEvent(fact) {
           // Projection must be pure. Only the store can publish, and only a
@@ -164,8 +169,11 @@ export async function createAgentHost({
             t.nativeTurnId = fact.data.nativeTurnId;
           if (fresh && fact.type === "capabilities.updated")
             t.features = new Set(fact.data.enabled);
-          if (fresh && fact.type === "runtime.session_bound")
+          if (fresh && fact.type === "runtime.session_bound") {
+            const expected = previous ?? bound;
+            if (settings.resume && expected && expected !== fact.data.nativeSessionId) fail("CONFLICT");
             bound = fact.data.nativeSessionId;
+          }
         },
       };
       t.client = await createClient(
@@ -177,6 +185,9 @@ export async function createAgentHost({
         status = "cancelled";
         return;
       }
+      // After handing off the input, lack of a start receipt no longer proves
+      // that nothing was executed. Only the worker can confirm that terminal.
+      t.dispatched = true;
       await client.start({
         ...settings.execution,
         sessionId,
@@ -191,7 +202,13 @@ export async function createAgentHost({
       status = outcome(await client.completion);
     } catch (err) {
       if (t.stopping && !t.started) status = "cancelled";
-      else onError(err);
+      else {
+        if (t.admission && !t.dispatched) {
+          if (err?.code === "RUNTIME_CANCELLED") status = "cancelled";
+          if (["RUNTIME_BUSY", "RUNTIME_CLOSED"].includes(err?.code)) status = "failed";
+        }
+        onError(err);
+      }
     } finally {
       try {
         await t.client?.close();
@@ -205,6 +222,7 @@ export async function createAgentHost({
           status,
           [terminal(runId, status, t.incomplete)],
           status === "succeeded" && settings.resume ? bound : undefined,
+          !t.dispatched && settings.resume ? { notStarted: true } : undefined,
         );
     }
   }
@@ -222,8 +240,10 @@ export async function createAgentHost({
     )
       fail("INVALID");
     const scope = { ownerId, sessionId };
-    const settings = trusted?.settings ?? (await configure(scope));
-    if (!settings?.execution?.backend) fail("DENIED");
+    const configured = trusted?.settings ?? (await configure(scope));
+    if (!configured?.execution?.backend) fail("DENIED");
+    const { settings, nativeResume } = await bindRuntime(configured, sessionId, trusted);
+    if (nativeResume && store.scopedNativeResume !== true) fail("UNSUPPORTED");
     const runId = randomUUID();
     const admission = await store.begin({
       ...scope,
@@ -232,6 +252,7 @@ export async function createAgentHost({
       epoch: "1",
       clientRequestId,
       input,
+      ...(nativeResume && { nativeResume }),
       ...(trusted
         ? {
             actorId: trusted.actorId,
@@ -252,6 +273,7 @@ export async function createAgentHost({
     if (admission.created) {
       const t = {
         lease: admission.lease,
+        admission: settings.clientOptions?.runtimePool ? new AbortController() : null,
         controls: new Map(),
         offers: new Map(),
         stopping: closed,
@@ -290,7 +312,10 @@ export async function createAgentHost({
         return draining || closed;
       },
       running() {
-        return [...tasks.values()].filter((t) => t.started && !t.settled).map((t) => t.lease);
+        // Cancel requests must be delivered even while a pool slot is pending.
+        return [...tasks.values()]
+          .filter((t) => (t.started || t.admission) && !t.settled)
+          .map((t) => t.lease);
       },
       local,
       async admit(scope, req, trusted) {

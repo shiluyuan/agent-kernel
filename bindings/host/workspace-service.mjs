@@ -183,6 +183,9 @@ export function createWorkspaceService({
       JSON.parse(JSON.stringify(resolved.settings.execution)),
       scoped?.memoryBinding ?? null,
       !!bound.resume,
+      ...(bound.resumeRevision !== undefined || bound.resetNativeSession
+        ? [bound.resumeRevision ?? null, !!bound.resetNativeSession]
+        : []),
     ]);
     return {
       settings: bound,
@@ -320,7 +323,7 @@ export function createWorkspaceService({
         // A cancel acknowledgement is only a request. The run journal proves the outcome.
         return;
       } else if (p.type === "steer") {
-        if (!t.client.steerAndWait || !t.features?.has("steer")) fail("UNSUPPORTED");
+        if (!t.client?.steerAndWait || !t.features?.has("steer")) fail("UNSUPPORTED");
         if (t.nativeTurnId !== p.expectedTurnId) fail("STALE_LEASE");
         started = true;
         const r = await t.client.steerAndWait(p.expectedTurnId, p.text, opId);

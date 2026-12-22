@@ -14,6 +14,7 @@
 
 | 需求 | 目录或文件 | 入口 |
 | --- | --- | --- |
+| 多会话进程调度、原生会话绑定 | `bindings/node/runtime-pool.mjs`、`bindings/host/native-resume.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md) |
 | 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
 | 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
 | 动态追加任务 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
@@ -29,6 +30,7 @@
 | 责任 | 实现 | 回归入口 |
 | --- | --- | --- |
 | CLI、配置与可用能力 | `src/main.rs`、`src/config.rs`、`src/catalog.rs` | `test/worker.test.mjs` |
+| 多路连接、原生引擎与回收 | `src/host/pooled.rs`、`src/runtime/`、`bridges/sdk-node/pool.mjs` | `test/runtime-pool.test.mjs`、`test/runtime-pool-native.mjs`、`test/sdk-pool.test.mjs` |
 | 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mjs`、`test/client-scope.test.mjs`、`test/worker-frames.test.mjs` |
 | 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs` |
 | Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mjs`、`test/native-worktree.mjs` |

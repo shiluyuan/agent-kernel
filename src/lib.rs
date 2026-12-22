@@ -1,4 +1,4 @@
-//! A single-execution Rust worker for authorized hosts. See docs/host-protocol.md.
+//! Rust execution workers for authorized hosts. See docs/host-protocol.md.
 mod acp;
 #[cfg(feature = "acp-v2")]
 mod acp2;
@@ -15,6 +15,7 @@ mod mcp;
 mod native;
 pub mod process;
 mod prompt;
+mod runtime;
 mod session;
 mod steering;
 mod wire;

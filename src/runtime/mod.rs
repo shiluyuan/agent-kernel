@@ -1,0 +1,270 @@
+//! A worker owns one immutable trust partition. Each execution retains its own
+//! journal, ACK window, prompts, callbacks, cancellation and native RPC inbox.
+mod codex;
+mod inbox;
+mod sdk;
+
+use crate::{config::Launch, native::Native, process::Managed, session::Session};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::JoinHandle,
+    time::timeout,
+};
+
+pub(crate) enum Command {
+    Open {
+        channel: String,
+        sink: mpsc::Sender<Result<Value>>,
+    },
+    Write {
+        channel: String,
+        frame: Value,
+    },
+    Release {
+        channel: String,
+        cancel: bool,
+        done: oneshot::Sender<bool>,
+    },
+}
+
+#[derive(Clone)]
+pub(crate) struct Pool {
+    state: Arc<Mutex<State>>,
+    pub retired: watch::Sender<bool>,
+    capacity: usize,
+    shared: bool,
+}
+#[derive(Default)]
+struct State {
+    driver: Option<Driver>,
+    active: HashSet<String>,
+    owners: HashMap<String, String>,
+    admitted: usize,
+}
+
+struct Driver {
+    key: Value,
+    identity: Value,
+    tx: mpsc::Sender<Command>,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<bool>,
+}
+
+pub(crate) struct Lane {
+    pool: Pool,
+    tx: mpsc::Sender<Command>,
+    session: String,
+    channel: String,
+}
+pub(crate) struct Lease {
+    pub identity: Value,
+    lane: Arc<Lane>,
+}
+
+// Config, program environment and account are fixed at worker creation. Check
+// resolved policy inputs again here: an extension can change after admission.
+fn profile(c: &Launch, shared: bool) -> Result<Value> {
+    let s = &c.spec;
+    ensure!(
+        matches!(s.backend.as_str(), "codex" | "dsh") || (!shared && s.backend == "claude"),
+        "unsupported pooled backend"
+    );
+    ensure!(
+        c.relay.is_none(),
+        "per-execution relay requires ephemeral mode"
+    );
+    if s.backend == "dsh" {
+        for key in [
+            "AGENT_KERNEL_DSH_STEER_PORT",
+            "AGENT_KERNEL_DSH_STEER_TOKEN",
+        ] {
+            ensure!(
+                !c.program.env.contains_key(key) && !c.program.inherit_env.iter().any(|v| v == key),
+                "per-execution steering requires ephemeral mode"
+            );
+        }
+    }
+    let tools = s
+        .tools
+        .iter()
+        .map(|t| (&t.name, &t.transport))
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "session": (!shared).then_some(&s.session_id),
+        "backend":s.backend, "workspace":s.workspace_ref, "dir":c.dir, "policy":s.policy_ref,
+        "credential":s.credential_ref, "agent":s.agent_ref, "bot":s.bot_ref, "model":s.model,
+        "mode":s.mode_id, "system":s.system_prompt, "features":c.features,
+        "tools":tools, "skills":c.skills, "extensions":s.extensions, "revision":c.registry_revision
+    }))
+}
+
+impl Pool {
+    pub fn new(shared: bool, capacity: usize) -> Result<Self> {
+        ensure!(
+            (1..=32).contains(&capacity) && (shared || capacity == 1),
+            "invalid runtime concurrency"
+        );
+        Ok(Self {
+            state: Arc::default(),
+            retired: watch::channel(false).0,
+            capacity,
+            shared,
+        })
+    }
+    pub fn open(&self, s: &Session) -> Result<(Lease, Native)> {
+        let c = s.launch();
+        let key = profile(c, self.shared)?;
+        let id = &c.spec.session_id;
+        let mut state = self.state.lock().unwrap();
+        ensure!(
+            !*self.retired.borrow() && state.admitted < 4096,
+            "runtime draining"
+        );
+        ensure!(
+            state.active.len() < self.capacity && !state.active.contains(id),
+            "backpressure"
+        );
+        if let Some(prev) = &c.spec.native_session_id {
+            ensure!(
+                state.owners.get(prev).is_none_or(|owner| owner == id),
+                "identity_conflict"
+            );
+        }
+        if state.driver.is_none() {
+            let (mut child, pipes) = Managed::spawn(s, true)?;
+            let identity = child.identity();
+            let (tx, rx) = mpsc::channel(256);
+            let (stop, stopping) = oneshot::channel();
+            let retired = self.retired.clone();
+            let is_codex = c.spec.backend == "codex";
+            let task = tokio::spawn(async move {
+                let driver = async move {
+                    let rpc = Native::new(pipes);
+                    if is_codex {
+                        codex::serve(rpc, rx).await
+                    } else {
+                        sdk::serve(rpc, rx).await
+                    }
+                };
+                tokio::select! {_ = stopping=>{}, _ = driver=>{}}
+                retired.send_replace(true);
+                child.drain().await
+            });
+            state.driver = Some(Driver {
+                key: key.clone(),
+                identity: identity?,
+                tx,
+                stop,
+                task,
+            });
+        }
+        let d = state.driver.as_ref().unwrap();
+        ensure!(d.key == key, "runtime profile mismatch");
+        let identity = d.identity.clone();
+        let channel = uuid::Uuid::new_v4().to_string();
+        let (sink, rx) = mpsc::channel(64);
+        d.tx.try_send(Command::Open {
+            channel: channel.clone(),
+            sink,
+        })
+        .map_err(|_| anyhow::anyhow!("backpressure"))?;
+        let lane = Arc::new(Lane {
+            pool: self.clone(),
+            channel,
+            tx: d.tx.clone(),
+            session: id.clone(),
+        });
+        state.active.insert(id.clone());
+        state.admitted += 1;
+        if state.admitted == 4096 {
+            self.retired.send_replace(true);
+        }
+        Ok((
+            Lease {
+                identity,
+                lane: lane.clone(),
+            },
+            Native::pooled(lane, rx),
+        ))
+    }
+    pub async fn shutdown(&self) -> bool {
+        self.retired.send_replace(true);
+        let driver = self.state.lock().unwrap().driver.take();
+        if let Some(d) = driver {
+            let _ = d.stop.send(());
+            return d.task.await.unwrap_or(false);
+        }
+        true
+    }
+}
+
+impl Lane {
+    pub async fn write(&self, frame: Value) -> Result<()> {
+        // Bound the request before it reaches the shared writer. Leave space
+        // for the SDK UUID envelope or a rewritten Codex RPC request id.
+        ensure!(
+            serde_json::to_vec(&frame)?.len() + 128 <= crate::wire::FRAME_LIMIT,
+            "oversized engine request"
+        );
+        self.tx
+            .send(Command::Write {
+                channel: self.channel.clone(),
+                frame,
+            })
+            .await
+            .context("runtime stopped")
+    }
+    pub fn bind(&self, native: &str) -> Result<()> {
+        let mut state = self.pool.state.lock().unwrap();
+        let owner = state
+            .owners
+            .entry(native.to_owned())
+            .or_insert_with(|| self.session.clone());
+        ensure!(owner == &self.session, "identity_conflict");
+        Ok(())
+    }
+}
+
+impl Lease {
+    pub async fn release(self, cancel: bool) -> bool {
+        let lane = &self.lane;
+        let (done, rx) = oneshot::channel();
+        let released = timeout(Duration::from_secs(7), async {
+            if lane
+                .tx
+                .send(Command::Release {
+                    channel: lane.channel.clone(),
+                    cancel,
+                    done,
+                })
+                .await
+                .is_err()
+            {
+                return false;
+            }
+            rx.await.unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false);
+        if !released {
+            lane.pool.retired.send_replace(true);
+        }
+        let empty = {
+            let mut state = lane.pool.state.lock().unwrap();
+            state.active.remove(&lane.session);
+            state.active.is_empty()
+        };
+        if empty && *lane.pool.retired.borrow() {
+            // Killing this process group is safe only after every sibling has drained.
+            return lane.pool.shutdown().await;
+        }
+        released
+    }
+}

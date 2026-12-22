@@ -13,6 +13,11 @@ const schema = [
      PRIMARY KEY (owner_id, session_id))`,
   `CREATE INDEX IF NOT EXISTS ak_host_v1_expiry
      ON ak_host_v1_sessions(touched) WHERE active_lease IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS ak_host_v1_native_resume (
+     owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
+     binding_hash TEXT NOT NULL, native_id TEXT,
+     lease_key TEXT, through_seq BIGINT NOT NULL,
+     PRIMARY KEY (owner_id, session_id))`,
   `CREATE TABLE IF NOT EXISTS ak_host_v1_runs (
      lease_key TEXT PRIMARY KEY, owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
      run_id TEXT NOT NULL, execution_id TEXT NOT NULL, epoch TEXT NOT NULL,
@@ -111,7 +116,20 @@ export async function postgres(pool) {
   await transaction(async (query) => {
     // CREATE ... IF NOT EXISTS alone can race on a fresh PostgreSQL catalog.
     await query("SELECT pg_advisory_xact_lock(1634424947, 1)");
-    for (const sql of schema) await query(sql);
+    // Even CREATE INDEX IF NOT EXISTS takes a ShareLock on the table.
+    // A second host opening while a turn was being saved could deadlock
+    // against existing writers. Only create missing objects under this lock.
+    const existing = new Set(
+      (await query(
+        `SELECT c.relname FROM pg_catalog.pg_class c
+           JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname=current_schema() AND left(c.relname,11)='ak_host_v1_'`,
+      )).map((row) => row.relname),
+    );
+    for (const sql of schema) {
+      const name = /^CREATE (?:TABLE|INDEX) IF NOT EXISTS (ak_host_v1_[a-z0-9_]+)\b/.exec(sql)?.[1];
+      if (!name || !existing.has(name)) await query(sql);
+    }
   });
   return {
     lock: " FOR UPDATE",

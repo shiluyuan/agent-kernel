@@ -2,10 +2,14 @@ use crate::{process::Pipes, wire};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use tokio::{io::AsyncWriteExt, process::ChildStdin, sync::mpsc, task::JoinHandle};
+enum Writer {
+    Direct(ChildStdin),
+    Pooled(std::sync::Arc<crate::runtime::Lane>),
+}
 pub struct Native {
-    input: ChildStdin,
+    input: Writer,
     rx: mpsc::Receiver<Result<Value>>,
-    reader: JoinHandle<()>,
+    reader: Option<JoinHandle<()>>,
     buffer: Vec<Value>,
 }
 impl Native {
@@ -28,18 +32,39 @@ impl Native {
             }
         });
         Self {
-            input: p.input,
+            input: Writer::Direct(p.input),
             rx,
-            reader,
+            reader: Some(reader),
             buffer: Vec::new(),
         }
     }
+    pub fn pooled(
+        lane: std::sync::Arc<crate::runtime::Lane>,
+        rx: mpsc::Receiver<Result<Value>>,
+    ) -> Self {
+        Self {
+            input: Writer::Pooled(lane),
+            rx,
+            reader: None,
+            buffer: Vec::new(),
+        }
+    }
+    pub fn bind(&self, id: &str) -> Result<()> {
+        if let Writer::Pooled(lane) = &self.input {
+            lane.bind(id)?;
+        }
+        Ok(())
+    }
     pub async fn write(&mut self, v: Value) -> Result<()> {
+        let input = match &mut self.input {
+            Writer::Pooled(lane) => return lane.write(v).await,
+            Writer::Direct(input) => input,
+        };
         let mut b = serde_json::to_vec(&v)?;
         ensure!(b.len() <= wire::FRAME_LIMIT, "oversized engine request");
         b.push(b'\n');
-        self.input.write_all(&b).await?;
-        self.input.flush().await?;
+        input.write_all(&b).await?;
+        input.flush().await?;
         Ok(())
     }
     pub async fn recv(&mut self) -> Result<Value> {
@@ -72,6 +97,8 @@ impl Native {
 }
 impl Drop for Native {
     fn drop(&mut self) {
-        self.reader.abort();
+        if let Some(task) = self.reader.take() {
+            task.abort();
+        }
     }
 }

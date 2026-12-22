@@ -19,50 +19,21 @@ export async function apply(ctx) {
     if (!res.ok) throw Error("Kernel host request failed");
     return res.json();
   }
-  const { tools, stream } = await post("catalog", {});
+  const { tools, stream, pooled } = await post("catalog", {});
+  const binding = pooled ? installCancellation(ctx, post) : () => undefined;
   if (stream) {
-    // Coalesce only adjacent chunks from the same attempt. End markers retain wire order.
-    let queue = [],
-      draining,
-      failed;
-    async function drain() {
-      while (queue.length)
-        await post("frames", { frames: queue.splice(0, 64) });
-    }
-    function flush() {
-      if (draining || failed || !queue.length) return;
-      draining = drain()
-        .catch(() => {
-          failed = true;
-          queue = [];
-        })
-        .finally(() => {
-          draining = undefined;
-          flush();
-        });
-    }
+    const queues = new WeakMap();
     ctx.on("agent/assistant-stream", ({ agent, frame }) => {
-      if (failed) return;
-      const { attemptId } = frame;
-      const sessionId = agent.session.id;
-      if (frame.type === "chunk" && frame.chunk.type === "text-delta") {
-        const last = queue.at(-1);
-        if (
-          last?.text !== undefined &&
-          last.attemptId === attemptId &&
-          last.sessionId === sessionId &&
-          last.text.length < 8192
-        ) {
-          last.text += frame.chunk.text;
-        } else queue.push({ sessionId, attemptId, text: frame.chunk.text });
-      } else if (frame.type === "end") {
-        queue.push({ sessionId, attemptId, outcome: frame.outcome });
-      } else return;
-      flush();
+      const key = binding(agent);
+      let current = queues.get(agent);
+      if (!current || current.key !== key) {
+        current = createStream(post, agent.session.id, key);
+        queues.set(agent, current);
+      }
+      current.push(frame);
     });
-    ctx.on("agent/turn-stopping", async () => {
-      while (draining) await draining;
-      if (failed) throw Error("Kernel stream delivery failed");
+    ctx.on("agent/turn-stopping", async ({ agent }) => {
+      await queues.get(agent)?.settle();
     });
   }
   if (process.env.AGENT_KERNEL_DSH_STEER_PORT) {
@@ -80,7 +51,13 @@ export async function apply(ctx) {
       async execute(input, exec) {
         const result = await post(
           "call",
-          { callId: exec.callId, tool: tool.name, input },
+          {
+            sessionId: exec.agent?.session.id,
+            key: binding(exec.agent),
+            callId: exec.callId,
+            tool: tool.name,
+            input,
+          },
           exec.signal,
         );
         if (result.status !== "succeeded")
@@ -134,4 +111,94 @@ export function installSteering(ctx, env) {
     if (agent !== root) return;
     for (const message of await pull("stop", signal)) agent.steer(message);
   });
+}
+
+// SDK RPC cancellation only abandons a request. Inside the native process a
+// per-agent cancel stops the actual model/tool work without closing peer lanes.
+function installCancellation(ctx, post) {
+  const bindings = new WeakMap();
+  ctx.on("agent/status", ({ agent, status }) => {
+    if (status !== "idle") return;
+    bindings.get(agent)?.controller.abort();
+    bindings.delete(agent);
+  });
+  ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
+    if (!bindings.has(agent)) {
+      const sessionId = agent.session.id;
+      const { key, cancel } = await post("bind", { sessionId }, signal);
+      signal.throwIfAborted();
+      const controller = new AbortController();
+      bindings.set(agent, { controller, key });
+      async function watch() {
+        if (cancel) return;
+        while (!controller.signal.aborted) {
+          const reply = await post(
+            "monitor",
+            { sessionId, key },
+            controller.signal,
+          );
+          if (reply.cancel) return;
+        }
+      }
+      // A detached control link must fail closed, never affect a later turn.
+      function stop() {
+        if (!controller.signal.aborted && agent.status === "running")
+          agent.cancel({ kind: "user" });
+      }
+      void watch()
+        .then(stop, stop)
+        .catch(() => {});
+    }
+    return next();
+  });
+  return (agent) => bindings.get(agent)?.key;
+}
+
+// One slow stream should not block another session's turn boundary. A fresh
+// generation also fences end markers still in flight after a cancellation.
+function createStream(post, sessionId, key) {
+  const queue = [];
+  let draining,
+    failed = false;
+  async function drain() {
+    while (queue.length) {
+      await post("frames", { frames: queue.splice(0, 64) });
+    }
+  }
+  function flush() {
+    if (draining || failed || !queue.length) return;
+    draining = drain()
+      .catch(() => {
+        failed = true;
+        queue.length = 0;
+      })
+      .finally(() => {
+        draining = undefined;
+        flush();
+      });
+  }
+  return {
+    key,
+    push(frame) {
+      if (failed) return;
+      const { attemptId } = frame;
+      if (frame.type === "chunk" && frame.chunk.type === "text-delta") {
+        const last = queue.at(-1);
+        if (
+          last?.text !== undefined &&
+          last.attemptId === attemptId &&
+          last.text.length < 8192
+        )
+          last.text += frame.chunk.text;
+        else queue.push({ sessionId, key, attemptId, text: frame.chunk.text });
+      } else if (frame.type === "end") {
+        queue.push({ sessionId, key, attemptId, outcome: frame.outcome });
+      } else return;
+      flush();
+    },
+    async settle() {
+      while (draining) await draining;
+      if (failed) throw Error("Kernel stream delivery failed");
+    },
+  };
 }

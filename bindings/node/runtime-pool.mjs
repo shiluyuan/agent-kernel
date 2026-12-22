@@ -1,0 +1,458 @@
+// A pool belongs to a trusted server, never the browser. Rust validates the
+// resolved launch profile again and owns native child groups and cancellation.
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { PassThrough, Writable } from "node:stream";
+import { FRAME_LIMIT, readWorkerFrames } from "./worker-frames.mjs";
+
+function error(code) {
+  return Object.assign(new Error(code), { code });
+}
+function integer(n, min, max) {
+  if (!Number.isSafeInteger(n) || n < min || n > max)
+    throw new RangeError("Invalid runtime pool limit");
+  return n;
+}
+function identity(s) {
+  if (typeof s !== "string" || !s.trim() || s.length > 512)
+    throw new TypeError("Missing runtime identity");
+  return s;
+}
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const digest = (value) => hash(JSON.stringify(value));
+const entries = (obj) =>
+  Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+const defaults = Object.freeze({
+  codex: "shared",
+  dsh: "shared",
+  claude: "session",
+});
+
+function projection(spec, share) {
+  const {
+    executionId,
+    runId,
+    epoch,
+    input,
+    attachments,
+    history,
+    nativeSessionId,
+    sessionId,
+    requiredCapabilities,
+    ...route
+  } = spec;
+  // Negotiated capabilities are fixed by the policy. Per-turn requirements
+  // remain checked by Rust, a resume can additionally require native-resume.
+  return digest([share ? null : identity(sessionId), entries(route)]);
+}
+
+async function describe(request, modes, width) {
+  const {
+    binary,
+    config,
+    runtimeOwnerId: owner,
+    runtimeActorId: actor,
+    runtimeRevision: revision,
+    runtimeSpec,
+    runtimeSignal: signal,
+  } = request;
+  identity(owner);
+  if (actor != null) identity(actor);
+  if (revision != null) identity(revision);
+  const spec = structuredClone(runtimeSpec);
+  const session = identity(spec?.sessionId);
+  const engine = identity(spec.backend);
+  const env = { ...(request.env ?? process.env) };
+  const path = resolve(config);
+  const bin = resolve(binary);
+  const raw = await readFile(path);
+  let cfg;
+  try {
+    cfg = JSON.parse(raw);
+  } catch {
+    throw Error("Invalid kernel configuration");
+  }
+  const program = cfg.backends?.[engine];
+  const steering =
+    engine === "dsh" &&
+    ["AGENT_KERNEL_DSH_STEER_PORT", "AGENT_KERNEL_DSH_STEER_TOKEN"].some(
+      (k) =>
+        program?.env?.[k] !== undefined ||
+        program?.inheritEnv?.includes(k) ||
+        cfg.credentials?.[spec.credentialRef]?.includes(k),
+    );
+  // Extension registries can synthesize per-run MCP relay endpoints. Keep
+  // these short lived so another lease cannot inherit a one-use token.
+  const dynamic = cfg.policies?.[spec.policyRef]?.extensionRegistry != null;
+  const mode =
+    steering || dynamic || !Object.hasOwn(modes, engine)
+      ? "ephemeral"
+      : modes[engine];
+  const share = mode === "shared";
+  const full = projection(spec, false);
+  const key = digest([
+    owner,
+    actor,
+    revision,
+    bin,
+    path,
+    hash(raw),
+    entries(env),
+    projection(spec, share),
+  ]);
+  return {
+    owner,
+    key,
+    mode,
+    signal,
+    engine,
+    env,
+    path,
+    bin,
+    session: digest([owner, session]),
+    capacity: share ? width : 1,
+    check(spec) {
+      if (projection(spec, false) !== full)
+        throw error("RUNTIME_SCOPE_MISMATCH");
+    },
+  };
+}
+
+// One virtual child per v1 client. No session ever owns the physical worker's
+// kill switch. Only the pool can stop it, after all leases have drained.
+function worker(route, onChange, onExit) {
+  const child = spawn(
+    route.bin,
+    [
+      "serve",
+      "--stdio",
+      "--config",
+      route.path,
+      "--pool",
+      route.mode,
+      "--capacity",
+      String(route.capacity),
+    ],
+    { env: route.env, stdio: ["pipe", "pipe", "ignore"] },
+  );
+  const channels = new Map();
+  let stopping = false,
+    retired = false,
+    deadline,
+    killTimer;
+  function stop() {
+    if (stopping) return;
+    stopping = true;
+    child.stdin.end();
+    deadline = setTimeout(() => {
+      child.kill("SIGTERM");
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
+      killTimer.unref();
+    }, 12000);
+    deadline.unref();
+  }
+  function retire() {
+    retired = true;
+    if (!channels.size) stop();
+  }
+  function disconnect(channel) {
+    const lane = channels.get(channel);
+    if (!lane) return;
+    channels.delete(channel);
+    lane.stdout.end();
+    lane.exitCode = 0;
+    lane.emit("close");
+    if (!channels.size && retired) stop();
+    onChange();
+  }
+  child.on("error", retire);
+  child.stdin.on("error", retire);
+  child.once("close", () => {
+    stopping = retired = true;
+    clearTimeout(deadline);
+    clearTimeout(killTimer);
+    for (const channel of channels.keys()) disconnect(channel);
+    onExit();
+  });
+  readWorkerFrames(child.stdout, (packet) => {
+    if (packet.retire === true) retire();
+    if (typeof packet.channel !== "string" && packet.retire !== true)
+      throw Error("A pooled worker with the matching protocol is required");
+    const lane = channels.get(packet.channel);
+    if (!lane) return;
+    if (packet.closed === true) return disconnect(packet.channel);
+    if (!packet.frame) throw Error("Invalid channel response");
+    lane.stdout.write(JSON.stringify(packet.frame) + "\n");
+  }).then(retire, () => {
+    retire();
+    child.kill("SIGTERM");
+  });
+  return {
+    retire,
+    get retired() {
+      return retired;
+    },
+    get size() {
+      return channels.size;
+    },
+    open(request) {
+      const channel = randomUUID();
+      const lane = new EventEmitter();
+      const send = (packet, done) => {
+        const line = JSON.stringify(packet);
+        if (Buffer.byteLength(line) > FRAME_LIMIT)
+          return done(Error("Runtime envelope too large"));
+        child.stdin.write(line + "\n", done);
+      };
+      let sent = false,
+        ending = false;
+      function end() {
+        if (!channels.has(channel) || ending) return;
+        ending = true;
+        if (!sent) return disconnect(channel);
+        send({ channel, close: true }, (e) => {
+          if (e) retire();
+        });
+      }
+      Object.assign(lane, {
+        pid: child.pid,
+        exitCode: null,
+        signalCode: null,
+        kill: end,
+        check: request.check,
+        stdout: new PassThrough(),
+        stdin: new Writable({
+          write(bytes, enc, done) {
+            if (ending || !channels.has(channel))
+              return done(Error("Runtime channel closed"));
+            let frame;
+            try {
+              frame = JSON.parse(bytes.toString());
+            } catch {
+              return done(Error("Invalid channel request"));
+            }
+            sent = true;
+            send({ channel, frame }, done);
+          },
+          final(done) {
+            end();
+            done();
+          },
+        }),
+      });
+      lane.stdin.on("error", end);
+      channels.set(channel, lane);
+      return lane;
+    },
+  };
+}
+
+const connect = Symbol("kernel pool admission");
+export function openRuntime(pool, request) {
+  if (!pool?.[connect]) throw TypeError("Expected a Kernel runtime pool");
+  return pool[connect](request);
+}
+
+export function createRuntimePool({
+  modes: overrides = {},
+  maxWorkers = 8,
+  maxActive = 8,
+  maxPerOwner = maxActive,
+  maxPerRuntime = 4,
+  maxPending = 64,
+  waitMs = 15000,
+  idleMs = 60000,
+  maxUses = 256,
+} = {}) {
+  integer(maxWorkers, 1, 256);
+  integer(maxActive, 1, 1024);
+  integer(maxPerOwner, 1, maxActive);
+  integer(maxPerRuntime, 1, 32);
+  integer(maxPending, 0, 4096);
+  integer(waitMs, 1, 3600000);
+  integer(idleMs, 1, 86400000);
+  integer(maxUses, 1, 4096);
+  const modes = { ...defaults, ...overrides };
+  for (const [key, mode] of Object.entries(modes)) {
+    if (
+      !Object.hasOwn(defaults, key) ||
+      !["ephemeral", "session", "shared"].includes(mode) ||
+      (key === "claude" && mode === "shared")
+    )
+      throw TypeError("Unsupported engine runtime mode");
+  }
+  const slots = new Set(),
+    active = new Map(),
+    queue = [];
+  let closed = false,
+    launched = 0,
+    reused = 0;
+  const drained = Promise.withResolvers();
+  function changed() {
+    if (closed && slots.size === 0) drained.resolve();
+    else queueMicrotask(schedule);
+  }
+  function launch(route) {
+    const slot = {
+      key: route.key,
+      used: 0,
+      affinity: new Set(),
+      engine: route.engine,
+      mode: route.mode,
+      capacity: route.capacity,
+    };
+    slots.add(slot);
+    const exit = () => {
+      clearTimeout(slot.timer);
+      slots.delete(slot);
+      changed();
+    };
+    try {
+      if (route.mode === "ephemeral") {
+        const child = spawn(
+          route.bin,
+          ["serve", "--stdio", "--config", route.path],
+          { env: route.env, stdio: ["pipe", "pipe", "ignore"] },
+        );
+        child.once("close", exit);
+        slot.worker = {
+          retired: true,
+          size: 1,
+          open: () => Object.assign(child, { check: route.check }),
+          retire() {},
+        };
+      } else slot.worker = worker(route, changed, exit);
+      launched++;
+      return slot;
+    } catch (e) {
+      exit();
+      throw e;
+    }
+  }
+  function acquire(route) {
+    if (active.size >= maxActive || active.has(route.session)) return;
+    let count = 0;
+    for (const owner of active.values()) if (owner === route.owner) count++;
+    if (count >= maxPerOwner) return;
+    // A warm DSH runtime still owns its session write handle. Wait for
+    // that slot or its complete exit, even when another worker is idle.
+    let slot = [...slots].find((s) => s.affinity.has(route.session));
+    if (slot && slot.key !== route.key) {
+      // A new environment or config can select a different worker without
+      // changing the native session directory. Wait for the old lock to go.
+      slot.worker.retire();
+      return;
+    }
+    if (slot && (slot.worker.retired || slot.worker.size >= slot.capacity))
+      return;
+    if (!slot)
+      for (const s of slots)
+        if (
+          s.key === route.key &&
+          !s.worker.retired &&
+          s.worker.size < s.capacity
+        ) {
+          slot = s;
+          break;
+        }
+    if (!slot) {
+      if (slots.size >= maxWorkers) {
+        // Evict an idle partition, never an active session. Wait for actual exit.
+        if (![...slots].some((s) => s.worker.retired && !s.worker.size)) {
+          const idle = [...slots]
+            .filter((s) => !s.worker.size)
+            .sort((a, b) => a.last - b.last)[0];
+          idle?.worker.retire();
+        }
+        return;
+      }
+      slot = launch(route);
+    } else reused++;
+    clearTimeout(slot.timer);
+    const lane = slot.worker.open(route);
+    slot.affinity.add(route.session);
+    active.set(route.session, route.owner);
+    if (++slot.used >= maxUses) slot.worker.retire();
+    lane.once("close", () => {
+      active.delete(route.session);
+      if (!slot.worker.size && !slot.worker.retired) {
+        slot.last = Date.now();
+        slot.timer = setTimeout(() => slot.worker.retire(), idleMs);
+        slot.timer.unref();
+      }
+      changed();
+    });
+    return lane;
+  }
+  function schedule() {
+    if (closed) return;
+    for (const job of [...queue]) {
+      if (job.route.signal?.aborted) {
+        job.abort();
+        continue;
+      }
+      try {
+        const lane = acquire(job.route);
+        if (lane) job.settle(null, lane);
+      } catch (err) {
+        job.settle(err);
+      }
+    }
+  }
+  return Object.freeze({
+    async [connect](request) {
+      if (closed) throw error("RUNTIME_CLOSED");
+      const route = await describe(request, modes, maxPerRuntime);
+      if (closed) throw error("RUNTIME_CLOSED");
+      if (route.signal?.aborted) throw error("RUNTIME_CANCELLED");
+      return new Promise((resolve, reject) => {
+        let timer;
+        const job = {
+          route,
+          abort: () => job.settle(error("RUNTIME_CANCELLED")),
+          settle(e, lane) {
+            const i = queue.indexOf(job);
+            if (i === -1) return;
+            queue.splice(i, 1);
+            clearTimeout(timer);
+            route.signal?.removeEventListener("abort", job.abort);
+            if (e) reject(e);
+            else resolve(lane);
+          },
+        };
+        route.signal?.addEventListener("abort", job.abort, { once: true });
+        queue.push(job);
+        timer = setTimeout(() => job.settle(error("RUNTIME_BUSY")), waitMs);
+        schedule();
+        if (queue.length > maxPending) job.settle(error("RUNTIME_BUSY"));
+      });
+    },
+    stats() {
+      return {
+        active: active.size,
+        pending: queue.length,
+        workers: slots.size,
+        launched,
+        reused,
+        closed,
+        runtimes: [...slots].map((s) => ({
+          engine: s.engine,
+          mode: s.mode,
+          active: s.worker.size,
+          uses: s.used,
+          retiring: s.worker.retired,
+        })),
+      };
+    },
+    close() {
+      closed = true;
+      for (const job of [...queue]) job.settle(error("RUNTIME_CLOSED"));
+      for (const slot of slots) slot.worker.retire();
+      changed();
+      return drained.promise;
+    },
+  });
+}

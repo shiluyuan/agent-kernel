@@ -1,5 +1,7 @@
 # Agent Kernel 开发文档
 
+**源码预览**　[进程复用与多会话限额](runtime-pool.md) · [原生续接、取消恢复与升级迁移](host-native-resume.md)
+
 [分组会话、回执与单轮分享](workspace-service.md)
 
 [事件选择与过程计时](process-recorder.md) · 按产品选取事件、重放工具耗时和公开摘要时间。

@@ -174,7 +174,53 @@ export interface KernelClient {
   ): Promise<{ accepted: true }>;
   close(): Promise<void>;
 }
+export type RuntimeMode = "ephemeral" | "session" | "shared";
+export interface RuntimePoolOptions {
+  modes?: {
+    codex?: RuntimeMode;
+    dsh?: RuntimeMode;
+    claude?: Exclude<RuntimeMode, "shared">;
+  };
+  maxWorkers?: number;
+  maxActive?: number;
+  maxPerOwner?: number;
+  maxPerRuntime?: number;
+  maxPending?: number;
+  waitMs?: number;
+  idleMs?: number;
+  maxUses?: number;
+}
+export interface RuntimePool {
+  stats(): {
+    active: number;
+    pending: number;
+    workers: number;
+    launched: number;
+    reused: number;
+    closed: boolean;
+    runtimes: Array<{
+      engine: Backend;
+      mode: RuntimeMode;
+      active: number;
+      uses: number;
+      retiring: boolean;
+    }>;
+  };
+  /** Stop accepting clients, reject waiting requests, drain active clients. */
+  close(): Promise<void>;
+}
+export function createRuntimePool(options?: RuntimePoolOptions): RuntimePool;
 export interface KernelClientOptions {
+  /** The trusted Agent Host fills in the runtime scope and spec for each lease. */
+  runtimePool?: RuntimePool;
+  runtimeOwnerId?: string;
+  runtimeActorId?: string;
+  runtimeRevision?: string;
+  runtimeSignal?: AbortSignal;
+  runtimeSpec?: Omit<
+    Execution,
+    "executionId" | "runId" | "epoch" | "input" | "nativeSessionId"
+  >;
   binary: string;
   config: string;
   commitEvent: (event: RuntimeEvent, signal: AbortSignal) => unknown;

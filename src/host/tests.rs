@@ -7,6 +7,7 @@ async fn float_encoded_revision_gets_an_error_without_stopping_the_host() {
     let mut host = Host {
         config,
         writer,
+        pool: None,
         session: None,
         started: None,
         initialized: true,

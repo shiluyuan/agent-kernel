@@ -1,4 +1,4 @@
-use crate::{native::Native, process::Pipes, session::Session};
+use crate::{native::Native, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
@@ -25,8 +25,7 @@ fn incomplete_answer(kind: &str, data: &mut Value) -> bool {
     true
 }
 
-pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
-    let mut rpc = Native::new(p);
+pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     let c = s.launch();
     let spec = &c.spec;
     let callbacks: Vec<_> = spec
@@ -50,6 +49,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         spec.native_session_id.as_deref().is_none_or(|v| v == id),
         "SDK resume identity mismatch"
     );
+    rpc.bind(id)?;
     s.barrier("runtime.session_bound", json!({"nativeSessionId":id}))
         .await?;
     rpc.write(json!({"op":"run","input":spec.input,"attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()})).await?;

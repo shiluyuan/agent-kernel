@@ -1,4 +1,6 @@
 import { bindSource, validateSource } from "./event-scope.mjs";
+import { openRuntime } from "./runtime-pool.mjs";
+export { createRuntimePool } from "./runtime-pool.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -16,10 +18,11 @@ export class KernelCloseTimeoutError extends Error {
   }
 }
 
-/** One OS worker owns one execution lease. commitEvent must return only after durable commit. */
+/** One client owns one execution lease. commitEvent must return only after durable commit. */
 export async function createKernelClient({
   binary,
   config,
+  runtimePool, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
   commitEvent,
   invokeTool,
   env = process.env,
@@ -45,7 +48,9 @@ export async function createKernelClient({
     throw RangeError("toolTimeoutMs must be between 1 and 86400000");
   const lifetime = new AbortController();
   const tools = new AbortController();
-  const child = spawn(binary, ["serve", "--stdio", "--config", config], {
+  const child = runtimePool ? await openRuntime(runtimePool, {
+    binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+  }) : spawn(binary, ["serve", "--stdio", "--config", config], {
     stdio: ["pipe", "pipe", "ignore"],
     env,
   });
@@ -223,6 +228,7 @@ export async function createKernelClient({
       request("extensions.apply", { ...scope, expectedRevision, change }),
     async start(spec) {
       if (closing) throw Error("Kernel client is closing");
+      child.check?.(spec);
       binding = bindSource(binding, spec);
       lease = { executionId: binding.executionId, epoch: binding.epoch };
       starting = request("run.start", spec);

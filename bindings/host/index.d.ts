@@ -130,6 +130,8 @@ export interface WorkspaceHostStore extends HostStore {
   readonly workspace: import("./workspace-store.js").WorkspaceStore;
 }
 export interface HostStore extends ToolStore {
+  /** Durable, lease-fenced native identity verification. Required for native resume. */
+  readonly scopedNativeResume?: true;
   begin(
     request: RunLease & {
       clientRequestId: string;
@@ -137,6 +139,7 @@ export interface HostStore extends ToolStore {
       title?: string;
       actorId?: string;
       questionId?: string;
+      nativeResume?: { fingerprint: string; reset: boolean };
       events?: readonly StoreEvent[];
     },
   ): Promise<{
@@ -157,6 +160,8 @@ export interface HostStore extends ToolStore {
     status: TerminalStatus,
     events?: readonly StoreEvent[],
     nativeSessionId?: string | null,
+    /** Safe only before invoking client.start, including pool admission cancellation. */
+    options?: { notStarted: boolean },
   ): Promise<boolean>;
   heartbeat(lease: RunLease): Promise<boolean>;
   recover(
@@ -188,12 +193,21 @@ export function openSqliteStore(filename?: string): Promise<WorkspaceHostStore>;
 export function openPostgresStore(pool: PostgresPool): Promise<WorkspaceHostStore>;
 
 export interface HostConfiguration {
-  clientOptions: Omit<KernelClientOptions, "commitEvent" | "invokeTool">;
+  clientOptions: Omit<
+    KernelClientOptions,
+    "commitEvent" | "invokeTool" | "runtimeOwnerId" | "runtimeActorId" |
+      "runtimeRevision" | "runtimeSpec" | "runtimeSignal"
+  >;
   execution: Omit<
     Execution,
     "executionId" | "epoch" | "sessionId" | "runId" | "input" | "nativeSessionId"
   >;
+  /** Resume the last successful, scope-verified native session. */
   resume?: boolean;
+  /** Server-issued account or policy generation. Change on external identity changes. */
+  resumeRevision?: string;
+  /** Discard the native binding for this admission only. Requires resume: true. */
+  resetNativeSession?: boolean;
 }
 export interface AgentHostOptions {
   store: HostStore;

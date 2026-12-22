@@ -1,6 +1,6 @@
 [package]
 name = "agent-kernel"
-version = "0.7.0"
+version = "0.8.0-rc.1"
 license = "MIT"
 edition = "2024"
 rust-version = "1.88"

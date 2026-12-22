@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import {
+  createKernelClient,
+  createRuntimePool,
+} from "../bindings/node/index.mjs";
+
+async function until(f) {
+  for (let i = 0; i < 600; i++) {
+    if (f()) return;
+    await wait(10);
+  }
+  assert.fail("pool did not settle");
+}
+async function fixture(t, options = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "kernel-pool-test-")),
+    config = join(dir, "pool.json");
+  const runtimePool = createRuntimePool(options);
+  const clients = [];
+  const program = {
+    command: process.execPath,
+    args: [resolve(import.meta.dirname, "fixtures/pool-peer.mjs")],
+  };
+  await writeFile(
+    config,
+    JSON.stringify({
+      workspaces: { w: dir },
+      backends: { dsh: program, claude: program },
+      policies: {
+        p: {
+          workspaces: ["w"],
+          backends: ["dsh", "claude"],
+          capabilities: ["stream", "native-resume"],
+        },
+      },
+      timeoutSeconds: 15,
+    }),
+  );
+  t.after(async () => {
+    await Promise.allSettled(clients.map((c) => c.close()));
+    await runtimePool.close();
+    assert.equal(runtimePool.stats().workers, 0);
+    await rm(dir, { recursive: true, force: true });
+  });
+  async function client(
+    sessionId,
+    owner = "owner",
+    backend = "dsh",
+    options = {},
+  ) {
+    const spec = {
+      backend,
+      sessionId,
+      policyRef: "p",
+      workspaceRef: "w",
+      requiredCapabilities: ["stream"],
+    };
+    const events = [];
+    const c = await createKernelClient({
+      binary:
+        process.env.KERNEL_BIN ??
+        resolve(import.meta.dirname, "../target/release/agent-kernel"),
+      config,
+      runtimePool,
+      runtimeSpec: spec,
+      runtimeOwnerId: owner,
+      env: {},
+      commitEvent: (e) => {
+        events.push(e);
+      },
+      ...options,
+    });
+    clients.push(c);
+    const run = (input, params = {}) =>
+      c.start({
+        ...spec,
+        epoch: "1",
+        runId: randomUUID(),
+        executionId: randomUUID(),
+        input,
+        ...params,
+      });
+    return Object.assign(c, { run, events });
+  }
+  return { client, pool: runtimePool };
+}
+test("pool validates limits and prevents unsupported sharing", () => {
+  for (const options of [
+    { maxWorkers: 0 },
+    { maxActive: 1, maxPerOwner: 2 },
+    { maxPending: -1 },
+    { maxPerRuntime: 33 },
+    { modes: { claude: "shared" } },
+    { modes: { bad: "session" } },
+  ])
+    assert.throws(() => createRuntimePool(options));
+});
+test("one inbox can burst while a sibling waits, replays, and cancels", async (t) => {
+  const { client, pool } = await fixture(t);
+  const [a, b] = await Promise.all([client("a"), client("b")]);
+  assert.equal(a.pid, b.pid);
+  await Promise.all([a.run("burst"), b.run("hold")]);
+  assert.equal((await a.completion).data.outcome, "succeeded");
+  const deltas = a.events.filter((e) => e.type === "message.delta");
+  assert.deepEqual(
+    deltas.map((e) => e.data.text),
+    Array.from({ length: 512 }, (_, i) => String(i)),
+  );
+  assert.ok(a.events.every((e) => e.sessionId === "a"));
+  await a.close();
+  assert.equal(pool.stats().active, 1);
+  await until(() => b.events.some((e) => e.type === "run.input_accepted"));
+  await b.replay("0");
+  await b.cancel();
+  assert.equal((await b.completion).data.outcome, "cancelled");
+  assert.ok(b.events.every((e) => e.sessionId === "b"));
+});
+test("affinity survives overflow and blocks migration while a session is resident", async (t) => {
+  const { client, pool } = await fixture(t, {
+    maxWorkers: 2,
+    maxPerRuntime: 2,
+  });
+  const a = await client("a"),
+    b = await client("b"),
+    c = await client("c");
+  assert.equal(a.pid, b.pid);
+  assert.notEqual(a.pid, c.pid);
+  await Promise.all([a.run("a"), b.run("b"), c.run("c")]);
+  await Promise.all([a.completion, b.completion, c.completion]);
+  await Promise.all([a.close(), b.close(), c.close()]);
+  const d = await client("d");
+  const e = await client("e");
+  assert.equal(d.pid, e.pid);
+  const pending = client("a");
+  await until(() => pool.stats().pending === 1);
+  await d.close();
+  const continued = await pending;
+  assert.equal(continued.pid, a.pid);
+  const native = c.events.find((e) => e.type === "runtime.session_bound").data
+    .nativeSessionId;
+  const again = await client("c");
+  assert.equal(again.pid, c.pid);
+  await again.run("next", { nativeSessionId: native });
+  assert.equal((await again.completion).data.outcome, "succeeded");
+});
+test("a route change drains the resident process before moving a session", async (t) => {
+  const { client, pool } = await fixture(t);
+  const a = await client("a");
+  const b = await client("b");
+  assert.equal(a.pid, b.pid);
+  await a.run("first");
+  await a.completion;
+  await a.close();
+  const moved = client("a", "owner", "dsh", { env: { LANG: "C" } });
+  await until(() => pool.stats().pending === 1);
+  assert.equal(pool.stats().launched, 1);
+  assert.equal(pool.stats().runtimes[0].retiring, true);
+  await b.run("sibling");
+  assert.equal((await b.completion).data.outcome, "succeeded");
+  await b.close();
+  const c = await moved;
+  assert.notEqual(a.pid, c.pid);
+  assert.equal(pool.stats().workers, 1);
+  await c.run("next");
+  assert.equal((await c.completion).data.outcome, "succeeded");
+});
+test("actor, owner, settings and native ID fence execution identities", async (t) => {
+  const { client } = await fixture(t);
+  const a = await client("a"),
+    b = await client("b"),
+    c = await client("a", "another"),
+    d = await client("d", "owner", "dsh", { runtimeActorId: "alice" }),
+    e = await client("e", "owner", "dsh", { runtimeRevision: "new" });
+  assert.equal(new Set([a.pid, c.pid, d.pid, e.pid]).size, 4);
+  await assert.rejects(a.run("bad", { workspaceRef: "unknown" }), {
+    code: "RUNTIME_SCOPE_MISMATCH",
+  });
+  await a.run("safe");
+  await a.completion;
+  const nativeSessionId = a.events.find(
+    (e) => e.type === "runtime.session_bound",
+  ).data.nativeSessionId;
+  await b.run("no", { nativeSessionId });
+  assert.equal((await b.completion).data.outcome, "failed");
+  assert.equal(
+    b.events.some((e) => e.type === "run.input_accepted"),
+    false,
+  );
+});
+test("owner quota, abortable admission, bounded wait queue, graceful drain", async (t) => {
+  const { client, pool } = await fixture(t, { maxPerOwner: 1, maxPending: 1 });
+  const a = await client("a");
+  const ac = new AbortController();
+  const denied = assert.rejects(
+    client("second", "owner", "dsh", { runtimeSignal: ac.signal }),
+    { code: "RUNTIME_CANCELLED" },
+  );
+  await until(() => pool.stats().pending === 1);
+  await assert.rejects(client("third"), { code: "RUNTIME_BUSY" });
+  const other = await client("b", "other");
+  ac.abort();
+  await denied;
+  await other.close();
+  const waiting = assert.rejects(client("waiting"), { code: "RUNTIME_CLOSED" });
+  await until(() => pool.stats().pending === 1);
+  const closing = pool.close();
+  await waiting;
+  await assert.rejects(client("last"), { code: "RUNTIME_CLOSED" });
+  await a.run("ok");
+  assert.equal((await a.completion).data.outcome, "succeeded");
+  await a.close();
+  await closing;
+  assert.equal(pool.stats().active, 0);
+});
+test("ephemeral, session, idle eviction, rotation and admission deadline", async (t) => {
+  const { client, pool } = await fixture(t, {
+    maxActive: 2,
+    maxWorkers: 2,
+    maxUses: 2,
+    waitMs: 120,
+    idleMs: 110,
+    modes: { dsh: "ephemeral" },
+  });
+  const a = await client("one"),
+    b = await client("two");
+  assert.notEqual(a.pid, b.pid);
+  await assert.rejects(client("three"), { code: "RUNTIME_BUSY" });
+  await a.run("hello");
+  assert.equal((await a.completion).data.outcome, "succeeded");
+  await Promise.all([a.close(), b.close()]);
+  const x = await client("x", "owner", "claude");
+  await x.close();
+  const y = await client("x", "owner", "claude");
+  assert.equal(y.pid, x.pid);
+  await y.close();
+  const z = await client("x", "owner", "claude");
+  assert.notEqual(z.pid, x.pid);
+  await z.close();
+  await until(() => pool.stats().workers === 0);
+});
+test("crash retires the broken engine without replaying the request", async (t) => {
+  const { client, pool } = await fixture(t);
+  const a = await client("x");
+  await a.run("exit");
+  assert.ok(
+    ["interrupted", "failed"].includes((await a.completion).data.outcome),
+  );
+  await a.close();
+  await until(() => pool.stats().workers === 0);
+  const b = await client("x");
+  assert.notEqual(b.pid, a.pid);
+  await b.run("fresh");
+  assert.equal((await b.completion).data.outcome, "succeeded");
+  assert.equal(pool.stats().launched, 2);
+});

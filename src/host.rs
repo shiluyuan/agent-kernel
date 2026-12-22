@@ -1,4 +1,6 @@
+mod pooled;
 mod replay;
+pub use pooled::serve_pool_until;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +53,7 @@ where
     let mut host = Host {
         config,
         writer: writer.clone(),
+        pool: None,
         session: None,
         started: None,
         initialized: false,
@@ -97,6 +100,7 @@ where
     result
 }
 struct Host {
+    pool: Option<crate::runtime::Pool>,
     config: Config,
     writer: mpsc::Sender<Value>,
     session: Option<Session>,
@@ -288,7 +292,7 @@ impl Host {
             }
             let spec: Input = serde_json::from_value(p.clone())?;
             let s = Session::new(self.config.prepare(spec)?, self.writer.clone());
-            self.job = Some(tokio::spawn(process::run(s.clone())));
+            self.job = Some(tokio::spawn(process::run_in(s.clone(), self.pool.clone())));
             self.started = Some(p.clone());
             self.session = Some(s);
             return Ok(json!({"accepted":true}));

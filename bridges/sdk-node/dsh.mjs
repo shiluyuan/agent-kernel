@@ -8,7 +8,9 @@ const visible = (blocks) =>
     .filter((b) => b.type === "text")
     .map((b) => b.text)
     .join("");
-export async function prepare(config, out) {
+export async function openRuntime(config, pooled = false) {
+  if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
+    throw Error("Steering requires an ephemeral execution");
   const patches = [patch("./dsh-policy.yml")];
   const responses = Boolean(process.env.DSH_OPENAI_BASE_URL);
   if (responses) {
@@ -24,12 +26,13 @@ export async function prepare(config, out) {
   } else if (process.env.DSH_BASE_URL) {
     patches.push(patch("./dsh-endpoint.yml"));
   }
-  let session;
+  const sessions = new Map(),
+    active = new Map();
   const interaction = config.capabilities.includes("interaction");
   if (interaction) patches.push(patch("./dsh-questions.yml"));
   async function onUserQuestion(r, { signal }) {
-    if (!session || r.sessionId !== session.id || signal.aborted)
-      return { cancelled: true };
+    const out = active.get(r.sessionId);
+    if (!out || signal.aborted) return { cancelled: true };
     const questions = r.questions.map((q) => ({
       id: q.id,
       prompt: q.question,
@@ -73,11 +76,12 @@ export async function prepare(config, out) {
     }
   }
   const hosted =
+    pooled ||
     config.capabilities.includes("stream") ||
     config.callbackTools?.length ||
     config.tools.length;
-  const host = hosted ? await openHost(config, out) : undefined;
-  if (host) patches.push(patch("./dsh-host.yml"));
+  const bridge = hosted ? await openHost(config, undefined, pooled) : undefined;
+  if (bridge) patches.push(patch("./dsh-host.yml"));
   if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
   const harness = new DeepSeekHarness({
     ...(interaction ? { onUserQuestion } : {}),
@@ -90,7 +94,7 @@ export async function prepare(config, out) {
     model: config.model ?? undefined,
     env: {
       ...process.env,
-      ...host?.env,
+      ...bridge?.env,
       AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
         ? "1"
         : "0",
@@ -102,105 +106,131 @@ export async function prepare(config, out) {
   });
   try {
     await harness.start();
-    session = config.nativeSessionId
-      ? await harness.resumeSession(config.nativeSessionId)
-      : harness.session();
-    const cwd = await session.getWorkingDirectory();
-    if (resolve(cwd) !== resolve(config.cwd))
-      throw Error("DSH workspace mismatch");
-    host?.bind(session.id);
-    return {
-      sessionId: session.id,
-      async close() {
-        await host?.close();
-        await harness.close();
-      },
-      async run(input, attachments = []) {
-        // The high-level SDK routes leading slashes to native commands even inside text blocks.
-        const firstText =
-          input ||
-          attachments.find((block) => block.type === "text")?.text ||
-          "";
-        if (firstText.trimStart().startsWith("/"))
-          throw Error("Native commands are unavailable");
-        let accepted = false;
-        const tools = new Map();
-        const content = attachments.length
-          ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
-          : input;
-        const result = await session.run(content, {
-          onNotification({ method, params }) {
-            if (method !== "session.event" || params.sessionId !== session.id)
-              return;
-            const { type, data, seq } = params.event;
-            if (
-              !accepted &&
-              (type === "user/message" || type === "turn/start")
-            ) {
-              accepted = true;
-              out.accepted();
-            }
-            if (type === "assistant/message") {
-              const text = visible(data.message.content);
-              if (host) host.completed(seq, text);
-              else if (text)
-                out.event("message.completed", {
-                  messageId: "dsh-" + seq,
-                  role: "assistant",
-                  text,
-                });
-            } else if (type === "tool/call") {
-              tools.set(data.callId, data.name);
-              let value;
-              try {
-                value = JSON.parse(data.arguments);
-              } catch {
-                return;
-              }
-              out.event("tool.input.ready", {
-                callId: data.callId,
-                name: data.name,
-                input: value,
-              });
-            } else if (type === "tool/result") {
-              const msg = data.message;
-              out.event("tool.completed", {
-                callId: msg.toolCallId,
-                name: tools.get(msg.toolCallId) ?? "tool",
-                status:
-                  host?.toolStatus(msg.toolCallId, msg.isError) ??
-                  (msg.isError ? "failed" : "succeeded"),
-                output: visible(msg.content),
-              });
-            }
-          },
-        });
-        if (result.sessionId !== session.id) throw Error("DSH session changed");
-        if (!accepted && result.events.length) {
-          out.accepted();
-        }
-        if (result.finishReason === "completed") {
-          host?.verify();
-          return "succeeded";
-        }
-        if (result.finishReason === "aborted") return "cancelled";
-        if (
-          result.finishReason === "max_tokens" ||
-          result.finishReason === "length"
-        ) {
-          await out.event("diagnostic", {
-            code: "answer.incomplete.length",
-            severity: "warning",
-            message: "The answer stopped at an execution limit.",
-          });
-          return "interrupted";
-        }
-        return "failed";
-      },
-    };
-  } catch (e) {
-    await host?.close();
+  } catch (error) {
+    await bridge?.close();
     await harness.close();
-    throw e;
+    throw error;
   }
+  return {
+    async close() {
+      await bridge?.close();
+      await harness.close();
+    },
+    async acquire(request, out) {
+      const id = request.nativeSessionId;
+      const session = id
+        ? (sessions.get(id) ?? (await harness.resumeSession(id)))
+        : harness.session();
+      if (active.has(session.id)) throw Error("DSH session is busy");
+      active.set(session.id, out);
+      try {
+        const cwd = await session.getWorkingDirectory();
+        if (resolve(cwd) !== resolve(config.cwd))
+          throw Error("DSH workspace mismatch");
+        const host = await bridge?.bind(session.id, out);
+        sessions.set(session.id, session);
+        return {
+          sessionId: session.id,
+          cancel: () => host.cancel(),
+          async release() {
+            await host?.release();
+            active.delete(session.id);
+          },
+          run: (input, attachments) =>
+            runTurn(session, host, out, input, attachments),
+        };
+      } catch (error) {
+        active.delete(session.id);
+        throw error;
+      }
+    },
+  };
+}
+
+export async function prepare(config, out) {
+  const runtime = await openRuntime(config);
+  try {
+    const driver = await runtime.acquire(config, out);
+    return { ...driver, close: runtime.close };
+  } catch (error) {
+    await runtime.close();
+    throw error;
+  }
+}
+
+async function runTurn(session, host, out, input, attachments = []) {
+  // The high-level SDK routes leading slashes to native commands even inside text blocks.
+  const firstText =
+    input || attachments.find((block) => block.type === "text")?.text || "";
+  if (firstText.trimStart().startsWith("/"))
+    throw Error("Native commands are unavailable");
+  let accepted = false;
+  const tools = new Map();
+  const content = attachments.length
+    ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
+    : input;
+  const result = await session.run(content, {
+    onNotification({ method, params }) {
+      if (method !== "session.event" || params.sessionId !== session.id) return;
+      const { type, data, seq } = params.event;
+      if (!accepted && (type === "user/message" || type === "turn/start")) {
+        accepted = true;
+        out.accepted();
+      }
+      if (type === "assistant/message") {
+        const text = visible(data.message.content);
+        if (host) host.completed(seq, text);
+        else if (text)
+          out.event("message.completed", {
+            messageId: "dsh-" + seq,
+            role: "assistant",
+            text,
+          });
+      } else if (type === "tool/call") {
+        tools.set(data.callId, data.name);
+        let value;
+        try {
+          value = JSON.parse(data.arguments);
+        } catch {
+          return;
+        }
+        out.event("tool.input.ready", {
+          callId: data.callId,
+          name: data.name,
+          input: value,
+        });
+      } else if (type === "tool/result") {
+        const msg = data.message;
+        out.event("tool.completed", {
+          callId: msg.toolCallId,
+          name: tools.get(msg.toolCallId) ?? "tool",
+          status:
+            host?.toolStatus(msg.toolCallId, msg.isError) ??
+            (msg.isError ? "failed" : "succeeded"),
+          output: visible(msg.content),
+        });
+      }
+    },
+  });
+  if (result.sessionId !== session.id) throw Error("DSH session changed");
+  if (!accepted && result.events.length) {
+    out.accepted();
+  }
+  if (result.finishReason === "completed") {
+    host?.verify();
+    return "succeeded";
+  }
+  if (result.finishReason === "aborted") return "cancelled";
+  if (
+    result.finishReason === "max_tokens" ||
+    result.finishReason === "length"
+  ) {
+    await out.event("diagnostic", {
+      code: "answer.incomplete.length",
+      severity: "warning",
+      message: "The answer stopped at an execution limit.",
+    });
+    return "interrupted";
+  }
+  return "failed";
 }

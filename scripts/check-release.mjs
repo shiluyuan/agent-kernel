@@ -38,6 +38,7 @@ for (const [i, manifest] of packages.entries()) {
       typeof value === "string" ? [value] : Object.values(value),
     ),
     ...Object.values(packed.bin ?? {}),
+    i === 0 ? "runtime-pool.mjs" : "native-resume.mjs",
   ]) {
     assert(files.has("package/" + entry.replace(/^\.\//, "")), "Missing " + entry);
   }
@@ -54,7 +55,9 @@ assert.deepEqual(
 // Publication appends the same worker digest to the shared list.
 const { version } = packages[0];
 const checksums = readFileSync(join(dest, "SHA256SUMS"), "utf8").trimEnd().split("\n");
-if (!version.includes("-rc.")) {
+if (!version.includes("-rc.") || readdirSync(dest).includes(
+  "agent-kernel-" + version + "-linux-x86_64.tar.gz",
+)) {
   const prefix = "agent-kernel-" + version + "-linux-x86_64";
   const worker = prefix + ".tar.gz";
   const path = join(dest, worker);
