@@ -21,7 +21,7 @@ export function recordDecision(t, fact, frames) {
   if (offer) t.offers.set(fact.data.requestId, structuredClone(offer));
 }
 
-function checkAnswers(questions, answers) {
+export function checkAnswers(questions, answers) {
   if (
     !Array.isArray(questions) ||
     !answers ||

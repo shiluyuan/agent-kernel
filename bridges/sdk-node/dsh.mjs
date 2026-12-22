@@ -187,8 +187,14 @@ export async function prepare(config, out) {
         if (
           result.finishReason === "max_tokens" ||
           result.finishReason === "length"
-        )
+        ) {
+          await out.event("diagnostic", {
+            code: "answer.incomplete.length",
+            severity: "warning",
+            message: "The answer stopped at an execution limit.",
+          });
           return "interrupted";
+        }
         return "failed";
       },
     };

@@ -4,6 +4,8 @@
 
 [中文](README.md) · [Node Client](bindings/node/README.md) · [Host SDK](bindings/host/README.md) · [React and Vue templates](docs/product-quickstart.md) · [MIT](LICENSE)
 
+[Conversation workspaces, receipts and sharing (source build)](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
+
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.

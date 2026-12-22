@@ -1,5 +1,28 @@
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
+
+// Only the final SDK result carries the turn's stop reason. A partial
+// assistant block or a transient provider error may be followed by a retry.
+export async function reportClaudeResult(packet, out) {
+  const stop = packet.stop_reason;
+  let reason;
+  if (packet.subtype === "error_max_budget_usd") reason = "budget";
+  else if (packet.subtype === "error_max_turns") reason = "turns";
+  else if (stop === "length" || stop === "max_tokens") reason = "length";
+  else if (stop === "model_context_window_exceeded") reason = "context";
+  if (reason) {
+    await out.event("diagnostic", {
+      code: "answer.incomplete." + reason,
+      severity: "warning",
+      message: "The answer stopped at an execution limit.",
+    });
+    return "interrupted";
+  }
+  return packet.subtype === "success" && !packet.is_error
+    ? "succeeded"
+    : "failed";
+}
+
 export async function prepare(config, out) {
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
@@ -224,11 +247,7 @@ export async function prepare(config, out) {
               mode: "snapshot",
               counts,
             });
-          return packet.subtype === "success" && !packet.is_error
-            ? "succeeded"
-            : packet.subtype === "error_max_turns"
-              ? "interrupted"
-              : "failed";
+          return reportClaudeResult(packet, out);
         }
       }
       throw Error("Claude ended without a result");

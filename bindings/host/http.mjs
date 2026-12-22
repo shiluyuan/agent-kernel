@@ -16,11 +16,10 @@ const codes = {
   CLOSED: 503,
 };
 function id(value) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value))
-    error("INVALID");
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) error("INVALID");
   return value;
 }
-async function read(req) {
+export async function read(req) {
   if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json")
     error("INVALID");
   const parts = [];
@@ -34,42 +33,53 @@ async function read(req) {
     const record = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)),
     );
-    if (record && typeof record === "object" && !Array.isArray(record))
-      return record;
+    if (record && typeof record === "object" && !Array.isArray(record)) return record;
   } catch {}
   error("INVALID");
 }
 
-async function stream(host, scope, after, format, res) {
+async function stream(host, scope, after, format, res, recheck) {
   const signal = new AbortController();
   res.once("close", () => signal.abort());
   await host.history(scope, { after, limit: 1 });
+  await recheck();
   if (res.destroyed) return;
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "X-Accel-Buffering": "no",
   });
   res.write(": connected\n\n");
-  const ping = setInterval(() => {
-    if (!res.writableNeedDrain) res.write(": heartbeat\n\n");
+  let checking = false;
+  const ping = setInterval(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await recheck();
+      if (!signal.signal.aborted && !res.writableNeedDrain) res.write(": heartbeat\n\n");
+    } catch {
+      signal.abort();
+      res.end();
+    } finally {
+      checking = false;
+    }
   }, 15000);
   try {
     for await (const page of host.pages(scope, {
       after,
       signal: signal.signal,
     })) {
+      await recheck();
+      if (signal.signal.aborted) return;
       const frames =
         format === "page"
           ? [{ events: page.events, nextCursor: page.nextCursor }]
           : page.events;
       for (const frame of frames) {
         const cursor = format === "page" ? page.cursor : frame.sequence;
-        if (
-          !res.write(
-            "id: " + cursor + "\ndata: " + JSON.stringify(frame) + "\n\n",
-          )
-        )
+        if (!res.write("id: " + cursor + "\ndata: " + JSON.stringify(frame) + "\n\n")) {
           await once(res, "drain", { signal: signal.signal });
+          await recheck();
+        }
       }
     }
   } finally {
@@ -81,9 +91,8 @@ async function stream(host, scope, after, format, res) {
 
 // Install behind the product's origin/CSRF checks. Authentication is mandatory
 // on every path. The request body never chooses an owner, engine or workspace.
-export function createHostApi({ host, authenticate, backend }) {
-  if (typeof authenticate !== "function")
-    throw TypeError("Missing authenticate");
+export function createHostApi({ host, authenticate, backend, authorize }) {
+  if (typeof authenticate !== "function") throw TypeError("Missing authenticate");
   return async (req, res) => {
     const reply = (status, value) =>
       res
@@ -100,19 +109,28 @@ export function createHostApi({ host, authenticate, backend }) {
         error("DENIED");
       }
       if (typeof ownerId !== "string" || !ownerId.trim()) error("DENIED");
+      async function allowed(scope, action) {
+        return authorize === undefined || (await authorize({ ...scope }, action)) === true;
+      }
+      async function guard(scope, action) {
+        if (!(await allowed(scope, action))) error("DENIED");
+      }
       const { pathname, searchParams } = new URL(req.url, "http://localhost");
-      if (req.method === "GET" && pathname === "/sessions")
-        return reply(200, { sessions: await host.sessions(ownerId), backend });
+      if (req.method === "GET" && pathname === "/sessions") {
+        const sessions = [];
+        for (const row of await host.sessions(ownerId))
+          if (await allowed({ ownerId, sessionId: row.sessionId }, "history"))
+            sessions.push(row);
+        return reply(200, { sessions, backend });
+      }
       if (req.method === "GET" && ["/history", "/events"].includes(pathname)) {
         const scope = { ownerId, sessionId: id(searchParams.get("sessionId")) };
+        await guard(scope, "history");
         const raw =
           (pathname === "/events" && req.headers["last-event-id"]) ||
           searchParams.get("after") ||
           "0";
-        if (
-          !/^(0|[1-9][0-9]{0,15})$/.test(raw) ||
-          !Number.isSafeInteger(Number(raw))
-        )
+        if (!/^(0|[1-9][0-9]{0,15})$/.test(raw) || !Number.isSafeInteger(Number(raw)))
           error("INVALID");
         const after = Number(raw);
         if (pathname === "/events")
@@ -122,16 +140,20 @@ export function createHostApi({ host, authenticate, backend }) {
             after,
             searchParams.get("format"),
             res,
+            async () => {
+              if ((await authenticate(req)) !== ownerId) error("DENIED");
+              await guard(scope, "history");
+            },
           );
-        return reply(200, await host.history(scope, { after }));
+        const page = await host.history(scope, { after });
+        await guard(scope, "history");
+        return reply(200, page);
       }
-      if (
-        req.method !== "POST" ||
-        !["/run", "/cancel", "/resolve"].includes(pathname)
-      )
+      if (req.method !== "POST" || !["/run", "/cancel", "/resolve"].includes(pathname))
         return reply(404, { error: "NOT_FOUND" });
       const body = await read(req);
       const scope = { ownerId, sessionId: id(body.sessionId) };
+      await guard(scope, pathname.slice(1));
       if (pathname === "/run")
         return reply(
           202,
@@ -141,8 +163,7 @@ export function createHostApi({ host, authenticate, backend }) {
           }),
         );
       const runId = id(body.runId);
-      if (pathname === "/cancel")
-        return reply(200, await host.cancel(scope, runId));
+      if (pathname === "/cancel") return reply(200, await host.cancel(scope, runId));
       const { requestId, optionId, answers } = body;
       if (
         typeof requestId !== "string" ||

@@ -2,6 +2,29 @@ use crate::{native::Native, process::Pipes, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
+
+// Only an explicit final limit signal can override a successful SDK exit.
+// Preserve the reason code, but never forward provider text in this signal.
+fn incomplete_answer(kind: &str, data: &mut Value) -> bool {
+    if kind != "diagnostic"
+        || !matches!(
+            data["code"].as_str(),
+            Some(
+                "answer.incomplete.length"
+                    | "answer.incomplete.context"
+                    | "answer.incomplete.budget"
+                    | "answer.incomplete.turns"
+            )
+        )
+    {
+        return false;
+    }
+    if data["message"].is_string() {
+        data["message"] = json!("The answer stopped at an execution limit.");
+    }
+    true
+}
+
 pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let mut rpc = Native::new(p);
     let c = s.launch();
@@ -31,6 +54,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
         .await?;
     rpc.write(json!({"op":"run","input":spec.input,"attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()})).await?;
     let mut accepted = false;
+    let mut incomplete = false;
     let mut pending = JoinSet::new();
     loop {
         let f: Value = tokio::select! {
@@ -76,7 +100,9 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
                         && (k != "terminal.output" || s.enabled("terminal-output")),
                     "workspace output not permitted"
                 );
-                s.emit(k, f["data"].clone()).await?;
+                let mut data = f["data"].clone();
+                incomplete |= incomplete_answer(k, &mut data);
+                s.emit(k, data).await?;
             }
             Some("ask") => {
                 let kind = f["kind"]
@@ -117,6 +143,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
             }
             Some("end") => {
                 return match f["outcome"].as_str() {
+                    Some("succeeded") if accepted && incomplete => Ok("interrupted"),
                     Some("succeeded") if accepted => Ok("succeeded"),
                     Some("failed") => Ok("failed"),
                     Some("interrupted") => Ok("interrupted"),

@@ -1,5 +1,7 @@
 # Agent Kernel 开发文档
 
+[分组会话、回执与单轮分享](workspace-service.md)
+
 [事件选择与过程计时](process-recorder.md) · 按产品选取事件、重放工具耗时和公开摘要时间。
 
 **多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。[v0.7.0-rc.4 安装说明](releases/v0.7.0-rc.4.md)包括两个独立的服务端安装包及其校验步骤。

@@ -1,4 +1,5 @@
 import { digest, fail, id, identity, json, key } from "./store-values.mjs";
+import { saveToolOutput } from "./results-data.mjs";
 
 function receipt(row) {
   return row.result === null
@@ -64,6 +65,24 @@ export function tools(tx, lockSession) {
       });
     },
     settleTool: (lease, op, status, result) => record(lease, op, status, result, false),
+    async settleLargeTool(ref, operationId, body) {
+      const lease = identity(ref);
+      const op = [key(lease), id(operationId, true)];
+      if (typeof body !== "string" || JSON.parse(body)?.status !== "succeeded") fail();
+      return tx(async (q) => {
+        await lockSession(q, lease);
+        const [row] = await q(select, ...op);
+        if (!row) fail("NOT_FOUND");
+        if (row.status !== "pending") fail("CONFLICT");
+        const result = await saveToolOutput(q, lease, operationId, body);
+        await q(
+          `UPDATE ak_host_v1_tools SET status=?, result=?
+                 WHERE lease_key=? AND operation_id=?`,
+          result.status, json(result), ...op,
+        );
+        return result;
+      });
+    },
     reconcileTool: (lease, op, status, result) => record(lease, op, status, result, true),
     async toolReceipt(ref, operationId) {
       const lease = identity(ref);

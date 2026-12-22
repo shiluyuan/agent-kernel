@@ -36,13 +36,7 @@ export interface RunLease extends SessionScope {
 }
 
 export type TerminalStatus =
-  | "succeeded"
-  | "failed"
-  | "cancelled"
-  | "canceled"
-  | "interrupted"
-  | "timed_out"
-  | "unknown";
+  "succeeded" | "failed" | "cancelled" | "canceled" | "interrupted" | "timed_out" | "unknown";
 export type RunStatus = "running" | TerminalStatus;
 
 export interface EventDraft {
@@ -92,16 +86,14 @@ export type InvokeTool = (
   call: ToolRequest,
   signal: AbortSignal,
   lease: RunLease,
+  receiptKey?: string,
 ) => MaybePromise<ToolResult>;
 
 export interface ToolStore {
   claimTool(
     lease: RunLease,
-    call: Pick<ToolRequest, "operationId" | "tool" | "input"> &
-      Partial<ToolRequest>,
-  ): Promise<
-    { claimed: true; status: "pending" } | ({ claimed: false } & ToolReceipt)
-  >;
+    call: Pick<ToolRequest, "operationId" | "tool" | "input"> & Partial<ToolRequest>,
+  ): Promise<{ claimed: true; status: "pending" } | ({ claimed: false } & ToolReceipt)>;
   settleTool(
     lease: RunLease,
     operationId: string,
@@ -115,10 +107,7 @@ export interface ToolStore {
     status: KnownToolStatus,
     result?: unknown,
   ): Promise<boolean>;
-  toolReceipt(
-    lease: RunLease,
-    operationId: string,
-  ): Promise<ToolReceipt | null>;
+  toolReceipt(lease: RunLease, operationId: string): Promise<ToolReceipt | null>;
 }
 
 export function createToolHandler(
@@ -134,12 +123,20 @@ export interface StoreEvent {
   runId?: string | null;
   createdAt?: string;
 }
+export interface WorkspaceHostStore extends HostStore {
+  readonly results: import("./results.js").ResultsStore;
+  readonly memories: import("./workspace-context.js").WorkspaceMemoryStore;
+  readonly supervisor: import("./supervisor.js").SupervisorStore;
+  readonly workspace: import("./workspace-store.js").WorkspaceStore;
+}
 export interface HostStore extends ToolStore {
   begin(
     request: RunLease & {
       clientRequestId: string;
       input: string | object;
       title?: string;
+      actorId?: string;
+      questionId?: string;
       events?: readonly StoreEvent[];
     },
   ): Promise<{
@@ -162,7 +159,11 @@ export interface HostStore extends ToolStore {
     nativeSessionId?: string | null,
   ): Promise<boolean>;
   heartbeat(lease: RunLease): Promise<boolean>;
-  recover(options: { before: number; event?: StoreEvent }): Promise<RunLease[]>;
+  recover(
+    options: ({ before: number; leaseMs?: never } | { leaseMs: number; before?: never }) & {
+      event?: StoreEvent;
+    },
+  ): Promise<RunLease[]>;
   history(
     scope: SessionScope,
     options?: HistoryOptions,
@@ -183,19 +184,14 @@ export interface PostgresPool {
     release(error?: Error): void;
   }>;
 }
-export function openSqliteStore(filename?: string): Promise<HostStore>;
-export function openPostgresStore(pool: PostgresPool): Promise<HostStore>;
+export function openSqliteStore(filename?: string): Promise<WorkspaceHostStore>;
+export function openPostgresStore(pool: PostgresPool): Promise<WorkspaceHostStore>;
 
 export interface HostConfiguration {
   clientOptions: Omit<KernelClientOptions, "commitEvent" | "invokeTool">;
   execution: Omit<
     Execution,
-    | "executionId"
-    | "epoch"
-    | "sessionId"
-    | "runId"
-    | "input"
-    | "nativeSessionId"
+    "executionId" | "epoch" | "sessionId" | "runId" | "input" | "nativeSessionId"
   >;
   resume?: boolean;
 }
@@ -204,17 +200,17 @@ export interface AgentHostOptions {
   createClient(
     options: KernelClientOptions,
   ): MaybePromise<
-    Pick<
-      KernelClient,
-      "start" | "completion" | "cancel" | "close" | "resolveApproval" | "answer"
-    >
+    Partial<Pick<KernelClient, "steerAndWait">> &
+      Pick<
+        KernelClient,
+        "start" | "completion" | "cancel" | "close" | "resolveApproval" | "answer"
+      >
   >;
-  configure(
-    scope: SessionScope,
-  ): MaybePromise<HostConfiguration | null | undefined>;
+  configure(scope: SessionScope): MaybePromise<HostConfiguration | null | undefined>;
   /** Pure projection of authorized public fields. May run again during replay. */
   project?(fact: RuntimeEvent, lease: RunLease): readonly EventDraft[];
   invokeTool?: InvokeTool;
+  supervisor?: import("./supervisor.js").WorkspaceSupervisor;
   /** 3,000 to 86,400,000 milliseconds. Defaults to 60,000. */
   leaseMs?: number;
   onError?(error: unknown): void;
@@ -230,6 +226,7 @@ export type ResolveRequest = {
 );
 
 export interface AgentHost {
+  drain(): { active: number; starting: number };
   sessions(ownerId: string): Promise<SessionInfo[]>;
   history(scope: SessionScope, options?: HistoryOptions): Promise<HistoryPage>;
   pages(
@@ -248,10 +245,7 @@ export interface AgentHost {
     },
   ): Promise<{ runId: string; status: RunStatus; created: boolean }>;
   cancel(scope: SessionScope, runId: string): Promise<{ requested: true }>;
-  resolve(
-    scope: SessionScope,
-    request: ResolveRequest,
-  ): ReturnType<KernelClient["answer"]>;
+  resolve(scope: SessionScope, request: ResolveRequest): ReturnType<KernelClient["answer"]>;
   /** Drain the host before closing the application-owned store. */
   close(): Promise<void>;
 }
@@ -259,6 +253,10 @@ export function createAgentHost(options: AgentHostOptions): Promise<AgentHost>;
 export function createHostApi(options: {
   host: AgentHost;
   authenticate(req: IncomingMessage): MaybePromise<string>;
+  authorize?(
+    scope: SessionScope,
+    action: "history" | "run" | "cancel" | "resolve",
+  ): MaybePromise<boolean>;
   backend: string;
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 export * from "./recall.js";
@@ -268,3 +266,9 @@ export * from "./preferences.js";
 export * from "./agent-turns.js";
 export * from "./model-step.js";
 export * from "./memory-bank.js";
+
+export * from "./workspace-store.js";
+export * from "./results.js";
+export * from "./workspace-service.js";
+export * from "./supervisor.js";
+export * from "./workspace-context.js";

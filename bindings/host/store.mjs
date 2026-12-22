@@ -1,17 +1,13 @@
 // All mutations lock one session before inspecting its lease or writing any
 // derived facts. Never perform network I/O inside a store transaction.
 import { sqlite, postgres } from "./store-sql.mjs";
+import { createMemoryStore, verifyMemoryFence } from "./store-memories.mjs";
+import { attachSubmission, createOperations } from "./operations.mjs";
+import { projectWorkspace } from "./store-workspace-index.mjs";
+import { createWorkspaceStore } from "./workspace-store.mjs";
+import { createSupervisorStore } from "./supervisor-store.mjs";
 import { tools } from "./store-tools.mjs";
-import {
-  digest,
-  fail,
-  id,
-  identity,
-  json,
-  key,
-  number,
-  scope,
-} from "./store-values.mjs";
+import { digest, fail, id, identity, json, key, number, scope } from "./store-values.mjs";
 
 export async function openSqliteStore(filename = ":memory:") {
   return create(await sqlite(filename));
@@ -23,9 +19,14 @@ export async function openPostgresStore(pool) {
 
 const match = " WHERE owner_id=? AND session_id=?";
 const select = "SELECT * FROM ak_host_v1_sessions" + match;
-const active = (row) =>
-  row?.active_lease ? JSON.parse(row.active_lease) : null;
+const active = (row) => (row?.active_lease ? JSON.parse(row.active_lease) : null);
 const cursor = (row) => number(Number(row?.cursor_seq ?? 0));
+const withdrawn = new Set([
+  "approval.resolved",
+  "approval.expired",
+  "interaction.answered",
+  "interaction.expired",
+]);
 const terminal = new Set([
   "succeeded",
   "failed",
@@ -49,9 +50,7 @@ function checkFact(lease, fact) {
     fact.executionId !== lease.executionId ||
     fact.epoch !== lease.epoch ||
     fact.sessionId !== lease.sessionId ||
-    (fact.scope === "session"
-      ? fact.runId !== null
-      : fact.runId !== lease.runId)
+    (fact.scope === "session" ? fact.runId !== null : fact.runId !== lease.runId)
   )
     fail("STALE_LEASE");
   const seq = fact.runtimeSequence;
@@ -79,24 +78,20 @@ async function append(q, row, events) {
   return next;
 }
 
-async function closeRun(q, lease, row, status, events, native = null) {
+async function closeRun(db, q, lease, row, status, events, native = null) {
   const token = key(lease);
   const next = await append(q, row, events);
+  await projectWorkspace(q, row, lease, events, { status });
   await q(
     `UPDATE ak_host_v1_tools SET status='unknown'
            WHERE lease_key=? AND status='pending'`,
     token,
   );
-  await q(
-    "UPDATE ak_host_v1_runs SET status=? WHERE lease_key=?",
-    status,
-    token,
-  );
+  await q("UPDATE ak_host_v1_runs SET status=? WHERE lease_key=?", status, token);
   await q(
     `UPDATE ak_host_v1_sessions SET active_lease=NULL, cursor_seq=?,
-           touched=?, native_id=?` + match,
+           touched=${db.now}, native_id=?` + match,
     next,
-    Date.now(),
     native,
     ...scope(lease),
   );
@@ -128,17 +123,17 @@ function create(db) {
 
   return {
     ...tools(tx, lockSession),
+    ...createOperations(tx, lockSession, db.now, db.lock),
+    workspace: createWorkspaceStore(tx, db.lock),
+    supervisor: createSupervisorStore(tx, lockSession, db.now, db.lock),
+    memories: createMemoryStore(tx, db.lock, db.now),
     async begin(request) {
       const lease = identity(request);
       const ids = scope(lease);
       const token = key(lease);
       const requestId = id(request.clientRequestId);
       const { input } = request;
-      if (
-        !(typeof input === "string"
-          ? input.trim()
-          : input && typeof input === "object")
-      )
+      if (!(typeof input === "string" ? input.trim() : input && typeof input === "object"))
         fail();
       const hash = digest(input);
       const title = Array.from(
@@ -153,10 +148,9 @@ function create(db) {
       return tx(async (q) => {
         await q(
           `INSERT INTO ak_host_v1_sessions(owner_id,session_id,title,touched)
-                 VALUES(?,?,?,?) ON CONFLICT(owner_id,session_id) DO NOTHING`,
+                 VALUES(?,?,?,${db.now}) ON CONFLICT(owner_id,session_id) DO NOTHING`,
           ...ids,
           title,
-          Date.now(),
         );
         const [row] = await q(select + db.lock, ...ids);
         const [existing] = await q(
@@ -179,10 +173,7 @@ function create(db) {
           };
         }
         if (row.active_lease) fail("BUSY");
-        const [reused] = await q(
-          "SELECT 1 FROM ak_host_v1_runs WHERE lease_key=?",
-          token,
-        );
+        const [reused] = await q("SELECT 1 FROM ak_host_v1_runs WHERE lease_key=?", token);
         if (reused) fail("CONFLICT");
         await q(
           `INSERT INTO ak_host_v1_runs(lease_key,owner_id,session_id,run_id,
@@ -196,13 +187,15 @@ function create(db) {
           requestId,
           hash,
         );
+        await verifyMemoryFence(q, request, db.lock, db.now);
+        await attachSubmission(q, request, db.now, db.lock);
         const next = await append(q, row, events);
+        await projectWorkspace(q, row, lease, events, { request });
         await q(
-          `UPDATE ak_host_v1_sessions SET active_lease=?, cursor_seq=?, touched=?` +
+          `UPDATE ak_host_v1_sessions SET active_lease=?, cursor_seq=?, touched=${db.now}` +
             match,
           json(lease),
           next,
-          Date.now(),
           ...ids,
         );
         return {
@@ -215,8 +208,7 @@ function create(db) {
     },
 
     async commit(ref, fact, events = [], close) {
-      if (close && (fact.type !== "run.closed" || !terminal.has(close.status)))
-        fail();
+      if (close && (fact.type !== "run.closed" || !terminal.has(close.status))) fail();
       const native =
         close?.status === "succeeded" && close.nativeSessionId != null
           ? id(close.nativeSessionId, true)
@@ -250,22 +242,21 @@ function create(db) {
           seq,
           hash,
         );
-        await q(
-          "UPDATE ak_host_v1_runs SET through_seq=? WHERE lease_key=?",
-          seq,
-          token,
-        );
+        await q("UPDATE ak_host_v1_runs SET through_seq=? WHERE lease_key=?", seq, token);
         // ACK of run.closed must imply a visible terminal event, a released
         // lease and the matching resume binding even if the process dies now.
         if (close) {
-          await closeRun(q, lease, row, close.status, payloads, native);
+          await closeRun(db, q, lease, row, close.status, payloads, native);
           return true;
         }
         const next = await append(q, row, payloads);
+        const retired =
+          fact.scope === "run" && withdrawn.has(fact.type) ? fact.data?.requestId : undefined;
+        if (payloads.length || retired)
+          await projectWorkspace(q, row, lease, payloads, { retired });
         await q(
-          "UPDATE ak_host_v1_sessions SET cursor_seq=?, touched=?" + match,
+          `UPDATE ak_host_v1_sessions SET cursor_seq=?, touched=${db.now}` + match,
           next,
-          Date.now(),
           ...scope(lease),
         );
         return true;
@@ -276,15 +267,13 @@ function create(db) {
       const lease = identity(ref);
       if (!terminal.has(status)) fail();
       const native =
-        status === "succeeded" && nativeSessionId != null
-          ? id(nativeSessionId, true)
-          : null;
+        status === "succeeded" && nativeSessionId != null ? id(nativeSessionId, true) : null;
       const payloads = drafts(events);
       return tx(async (q) => {
         const row = await lockSession(q, lease, false);
         if (row.prior === status) return false;
         if (row.prior) fail("STALE_LEASE");
-        await closeRun(q, lease, row, status, payloads, native);
+        await closeRun(db, q, lease, row, status, payloads, native);
         return true;
       });
     },
@@ -293,29 +282,30 @@ function create(db) {
       const lease = identity(ref);
       return tx(async (q) => {
         await lockSession(q, lease);
-        await q(
-          "UPDATE ak_host_v1_sessions SET touched=?" + match,
-          Date.now(),
-          ...scope(lease),
-        );
+        await q(`UPDATE ak_host_v1_sessions SET touched=${db.now}` + match, ...scope(lease));
         return true;
       });
     },
 
-    async recover({ before, event = { type: "host.interrupted", data: {} } }) {
-      number(before);
+    async recover({ before, leaseMs, event = { type: "host.interrupted", data: {} } }) {
+      if ((before === undefined) === (leaseMs === undefined)) fail();
+      if (before !== undefined) number(before);
+      else if (!number(leaseMs)) fail();
       const [payload] = drafts([event]);
       return tx(async (q) => {
+        // Freeze one cutoff from the same clock used by writes. The indexed
+        // range stays constant even while the transaction waits for a row.
+        const cutoff = before ?? Number((await q(`SELECT ${db.now} AS ms`))[0].ms) - leaseMs;
         const rows = await q(
           `SELECT * FROM ak_host_v1_sessions
           WHERE active_lease IS NOT NULL AND touched < ?
           ORDER BY owner_id,session_id` + db.lock,
-          before,
+          cutoff,
         );
         const leases = [];
         for (const row of rows) {
           const lease = active(row);
-          await closeRun(q, lease, row, "interrupted", [
+          await closeRun(db, q, lease, row, "interrupted", [
             json({ ...JSON.parse(payload), runId: lease.runId }),
           ]);
           leases.push(lease);
@@ -354,8 +344,10 @@ function create(db) {
       id(ownerId);
       return tx(async (q) => {
         const rows = await q(
-          `SELECT session_id,title,cursor_seq,active_lease
-          FROM ak_host_v1_sessions WHERE owner_id=? ORDER BY touched DESC,session_id`,
+          `SELECT s.session_id,title,cursor_seq,active_lease
+          FROM ak_host_v1_sessions s LEFT JOIN ak_host_v1_activity a
+          ON s.owner_id=a.owner_id AND s.session_id=a.session_id
+          WHERE s.owner_id=? ORDER BY COALESCE(a.activity_at,s.touched) DESC,s.session_id`,
           ownerId,
         );
         return rows.map((row) => ({

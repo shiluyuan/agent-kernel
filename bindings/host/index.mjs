@@ -1,3 +1,4 @@
+import { workspaceAccess } from "./workspace-service.mjs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { recordDecision, resolveDecision } from "./decisions.mjs";
@@ -19,7 +20,8 @@ const entry = (runId, type, data) => ({
   data,
   createdAt: new Date().toISOString(),
 });
-const terminal = (runId, status) => entry(runId, "run.status", { status });
+const terminal = (runId, status, code) =>
+  entry(runId, "run.status", { status, ...(code ? { code } : {}) });
 function projectMessage(fact) {
   const { messageId, role, text, phase } = fact.data;
   if (
@@ -59,20 +61,21 @@ export async function createAgentHost({
   configure,
   project = projectMessage,
   invokeTool,
+  supervisor,
   leaseMs = 60_000,
   onError = () => {},
 }) {
-  if (
-    !store ||
-    typeof createClient !== "function" ||
-    typeof configure !== "function"
-  )
+  if (!store || typeof createClient !== "function" || typeof configure !== "function")
     throw TypeError("store, createClient and configure are required");
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 3000 || leaseMs > 86400000)
     throw RangeError("leaseMs");
+  if (supervisor && !supervisor.usesStore(store))
+    throw TypeError("Supervisor store mismatch");
+  if (supervisor && invokeTool) invokeTool = supervisor.protectTool(invokeTool);
   const tasks = new Map(),
     starting = new Set();
   let closed = false,
+    draining = false,
     sweeping,
     closing;
   function local(scope, runId) {
@@ -102,7 +105,7 @@ export async function createAgentHost({
       }),
     );
     await store.recover({
-      before: Date.now() - leaseMs,
+      ...(store.operations ? { leaseMs } : { before: Date.now() - leaseMs }),
       event: terminal(null, "interrupted"),
     });
   }
@@ -130,15 +133,21 @@ export async function createAgentHost({
         status = "cancelled";
         return;
       }
-      t.client = await createClient({
+      const clientOptions = {
         ...settings.clientOptions,
         invokeTool: createToolHandler(store, lease, invokeTool),
         async commitEvent(fact) {
           // Projection must be pure. Only the store can publish, and only a
           // fresh source key can append public events.
+          if (
+            fact.type === "diagnostic" &&
+            /^answer\.incomplete\.(length|budget|context|turns)$/.test(fact.data.code)
+          )
+            t.incomplete = fact.data.code;
           if (fact.type === "run.closed") {
-            const status = outcome(fact);
-            await store.commit(lease, fact, [terminal(runId, status)], {
+            const status =
+              t.incomplete && outcome(fact) === "succeeded" ? "interrupted" : outcome(fact);
+            await store.commit(lease, fact, [terminal(runId, status, t.incomplete)], {
               status,
               nativeSessionId: settings.resume ? (bound ?? previous) : null,
             });
@@ -151,10 +160,17 @@ export async function createAgentHost({
               : project(fact, lease).map((e) => entry(runId, e.type, e.data));
           const fresh = await store.commit(lease, fact, frames);
           if (fresh) recordDecision(t, fact, frames);
+          if (fresh && fact.type === "run.input_accepted")
+            t.nativeTurnId = fact.data.nativeTurnId;
+          if (fresh && fact.type === "capabilities.updated")
+            t.features = new Set(fact.data.enabled);
           if (fresh && fact.type === "runtime.session_bound")
             bound = fact.data.nativeSessionId;
         },
-      });
+      };
+      t.client = await createClient(
+        supervisor ? supervisor.clientOptions(lease, settings, clientOptions) : clientOptions,
+      );
       const client = t.client;
       client.completion.catch(() => {});
       if (t.stopping) {
@@ -187,14 +203,14 @@ export async function createAgentHost({
         await store.finish(
           lease,
           status,
-          [terminal(runId, status)],
+          [terminal(runId, status, t.incomplete)],
           status === "succeeded" && settings.resume ? bound : undefined,
         );
     }
   }
 
-  async function admit({ ownerId, sessionId }, { input, clientRequestId }) {
-    if (closed) fail("CLOSED");
+  async function admit({ ownerId, sessionId }, { input, clientRequestId }, trusted) {
+    if (closed || draining) fail("CLOSED");
     if (
       typeof input !== "string" ||
       !input.trim() ||
@@ -206,7 +222,7 @@ export async function createAgentHost({
     )
       fail("INVALID");
     const scope = { ownerId, sessionId };
-    const settings = await configure(scope);
+    const settings = trusted?.settings ?? (await configure(scope));
     if (!settings?.execution?.backend) fail("DENIED");
     const runId = randomUUID();
     const admission = await store.begin({
@@ -216,12 +232,20 @@ export async function createAgentHost({
       epoch: "1",
       clientRequestId,
       input,
+      ...(trusted
+        ? {
+            actorId: trusted.actorId,
+            questionId: trusted.submission.receipt.questionId,
+            submission: trusted.submission,
+          }
+        : {}),
+      ...(trusted ? { title: trusted.text } : {}),
       events: [
         entry(runId, "run.started", { engine: settings.execution.backend }),
         entry(runId, "message.completed", {
           messageId: randomUUID(),
           role: "user",
-          text: input,
+          text: trusted?.text ?? input,
         }),
       ],
     });
@@ -244,10 +268,7 @@ export async function createAgentHost({
     };
   }
   async function history(scope, options) {
-    const { events, cursor, active, latest } = await store.history(
-      scope,
-      options,
-    );
+    const { events, cursor, active, latest } = await store.history(scope, options);
     return {
       events: events.map((e) => envelope(scope, e)),
       cursor,
@@ -257,15 +278,38 @@ export async function createAgentHost({
     };
   }
   return {
+    drain() {
+      draining = true;
+      return { active: tasks.size, starting: starting.size };
+    },
+    [workspaceAccess]: {
+      supervisor,
+      store,
+      configure,
+      get draining() {
+        return draining || closed;
+      },
+      running() {
+        return [...tasks.values()].filter((t) => t.started && !t.settled).map((t) => t.lease);
+      },
+      local,
+      async admit(scope, req, trusted) {
+        const job = admit(scope, req, trusted);
+        starting.add(job);
+        try {
+          return await job;
+        } finally {
+          starting.delete(job);
+        }
+      },
+    },
     async sessions(ownerId) {
-      return (await store.sessions(ownerId)).map(
-        ({ sessionId, title, cursor, active }) => ({
-          sessionId,
-          title,
-          cursor,
-          active: active ? { runId: active.runId } : null,
-        }),
-      );
+      return (await store.sessions(ownerId)).map(({ sessionId, title, cursor, active }) => ({
+        sessionId,
+        title,
+        cursor,
+        active: active ? { runId: active.runId } : null,
+      }));
     },
     history,
     async *pages(scope, { after = 0, signal, interval = 250 } = {}) {
@@ -324,4 +368,8 @@ export * from "./go-session.mjs";
 export * from "./preferences.mjs";
 export * from "./agent-turns.mjs";
 export * from "./model-step.mjs";
-export * from "./memory-bank.mjs";
+export { memoryBank } from "./memory-bank.mjs";
+
+export { createWorkspaceService, createWorkspaceApi } from "./workspace-service.mjs";
+export * from "./supervisor.mjs";
+export * from "./workspace-context.mjs";

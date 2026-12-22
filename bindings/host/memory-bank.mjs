@@ -14,10 +14,54 @@ function normalize(v) {
   return v.map((x) => x / norm);
 }
 function text(s, max) {
-  if (typeof s !== "string" || !s.trim() || s.length > max || s.includes("\0"))
+  if (
+    typeof s !== "string" ||
+    !s.trim() ||
+    s.length > max ||
+    s.includes("\0") ||
+    !s.isWellFormed()
+  )
     throw TypeError("Invalid memory");
   return s.trim();
 }
+// Shared validation and compare-and-replace rules for encrypted checkpoints
+// and workspace storage. Providers keep their own commit and locking semantics.
+export function evolveMemory(value, input, now) {
+  const active = (rows) =>
+    (rows ?? []).filter((m) => !m.expiresAt || Date.parse(m.expiresAt) > now());
+  const id = text(text(input.key, 96).normalize("NFKC").toLowerCase(), 96);
+  const rows = active(value),
+    prior = rows.find((m) => m.id === id);
+  const next = rows.filter((m) => m.id !== id);
+  if (input.action === "forget") {
+    if (!prior) throw new TurnConflict("Memory missing");
+  } else {
+    if (!["remember", "correct"].includes(input.action))
+      throw TypeError("Unknown memory action");
+    if (!!prior !== (input.action === "correct"))
+      throw new TurnConflict("Confirm memory replacement");
+    const content = text(input.content, 2048);
+    const hints = input.hints ?? [];
+    if (!Array.isArray(hints) || hints.length > 10)
+      throw TypeError("Invalid hints");
+    const row = {
+      id,
+      content,
+      learning: { hints: hints.map((h) => text(h, 256)) },
+      createdAt: new Date(now()).toISOString(),
+      confidence: "confirmed",
+    };
+    if (input.expiresAt != null) {
+      if (!(Date.parse(input.expiresAt) > now()))
+        throw TypeError("Invalid expiration");
+      row.expiresAt = new Date(input.expiresAt).toISOString();
+    }
+    next.push(row);
+    return { next, prior, row };
+  }
+  return { next, prior };
+}
+
 // The caller supplies a trusted scope (including the memory space, not an arbitrary thread).
 export function memoryBank(store, scope, { embedding, now = Date.now } = {}) {
   const s = structuredClone(scope),
@@ -34,41 +78,13 @@ export function memoryBank(store, scope, { embedding, now = Date.now } = {}) {
   async function change(revision, input) {
     const { revision: current, value } = read();
     if (current !== revision) throw new TurnConflict("Memory changed");
-    const id = text(input.key, 96).normalize("NFKC").toLowerCase();
-    const rows = active(value),
-      prior = rows.find((m) => m.id === id);
-    const next = rows.filter((m) => m.id !== id);
-    if (input.action === "forget") {
-      if (!prior) throw new TurnConflict("Memory missing");
-    } else {
-      if (!["remember", "correct"].includes(input.action))
-        throw TypeError("Unknown memory action");
-      if (!!prior !== (input.action === "correct"))
-        throw new TurnConflict("Confirm memory replacement");
-      const content = text(input.content, 2048);
-      const hints = input.hints ?? [];
-      if (!Array.isArray(hints) || hints.length > 10)
-        throw TypeError("Invalid hints");
-      const row = {
-        id,
-        content,
-        learning: { hints: hints.map((h) => text(h, 256)) },
-        createdAt: new Date(now()).toISOString(),
-        confidence: "confirmed",
-      };
-      if (input.expiresAt != null) {
-        if (!(Date.parse(input.expiresAt) > now()))
-          throw TypeError("Invalid expiration");
-        row.expiresAt = new Date(input.expiresAt).toISOString();
-      }
-      if (embedding) {
-        row.vector = normalize(await embedding.embed(content));
-        row.model = model;
-      }
-      if ((prior && !active([prior]).length) || !active([row]).length)
-        throw new TurnConflict("Memory expired during update");
-      next.push(row);
+    const { next, prior, row } = evolveMemory(value, input, now);
+    if (row && embedding) {
+      row.vector = normalize(await embedding.embed(row.content));
+      row.model = model;
     }
+    if (row && ((prior && !active([prior]).length) || !active([row]).length))
+      throw new TurnConflict("Memory expired during update");
     store.commitCheckpoint(s, key, revision, () => active(next));
     return list();
   }

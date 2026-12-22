@@ -1,3 +1,8 @@
+import { supervisorSchema } from "./supervisor-store.mjs";
+import { memorySchema } from "./store-memories.mjs";
+import { operationsSchema } from "./operations.mjs";
+import { workspaceSchema } from "./store-workspace-index.mjs";
+
 // Identical schema and lock order for both backends. The owner is authenticated
 // by the caller. Private worker frames and tool inputs are never journalled.
 const schema = [
@@ -24,6 +29,10 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS ak_host_v1_tools (
      lease_key TEXT NOT NULL, operation_id TEXT NOT NULL, request_hash TEXT NOT NULL,
      status TEXT NOT NULL, result TEXT, PRIMARY KEY (lease_key, operation_id))`,
+  ...workspaceSchema,
+  ...memorySchema,
+  ...supervisorSchema,
+  ...operationsSchema,
 ];
 
 // SQLite's synchronous busy handler must not spin while the current writer is
@@ -51,6 +60,7 @@ export async function sqlite(filename) {
     const query = (sql, ...params) => db.prepare(sql).all(...params);
     return {
       lock: "",
+      now: "CAST(unixepoch('subsec') * 1000 AS INTEGER)",
       transaction(work, readOnly = false) {
         return serialized(async () => {
           db.exec(readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
@@ -103,5 +113,10 @@ export async function postgres(pool) {
     await query("SELECT pg_advisory_xact_lock(1634424947, 1)");
     for (const sql of schema) await query(sql);
   });
-  return { lock: " FOR UPDATE", transaction, close: async () => {} };
+  return {
+    lock: " FOR UPDATE",
+    now: "CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)",
+    transaction,
+    close: async () => {},
+  };
 }

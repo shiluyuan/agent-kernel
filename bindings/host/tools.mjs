@@ -1,3 +1,5 @@
+import { unavailable } from "./results-data.mjs";
+
 // A lost response is not proof that a side effect failed. Keep the original
 // operation for reconciliation instead of assigning a second operation ID.
 const unknown = () => ({
@@ -22,7 +24,7 @@ export function createToolHandler(store, lease, invoke) {
       return receipt.result ?? unknown();
     }
     let onAbort;
-    let result;
+    let result, large;
     try {
       if (signal.aborted) result = denied();
       else {
@@ -45,8 +47,14 @@ export function createToolHandler(store, lease, invoke) {
           // Persist the same JSON value the Kernel receives, never a mutable
           // object or an oversized result that cannot cross the RPC boundary.
           const json = JSON.stringify(returned);
-          result =
-            Buffer.byteLength(json) > 512 * 1024 ? unknown() : JSON.parse(json);
+          const copy = JSON.parse(json);
+          if (copy?.status !== returned.status) result = unknown();
+          else if (Buffer.byteLength(json) <= 512 * 1024) result = copy;
+          else {
+            result = unavailable(copy.status);
+            if (copy.status === "succeeded" && store.settleLargeTool)
+              large = json;
+          }
         }
       }
     } catch {
@@ -54,6 +62,7 @@ export function createToolHandler(store, lease, invoke) {
     } finally {
       if (onAbort) signal.removeEventListener("abort", onAbort);
     }
+    if (large) return store.settleLargeTool(lease, call.operationId, large);
     const saved = await store.settleTool(
       lease,
       call.operationId,
