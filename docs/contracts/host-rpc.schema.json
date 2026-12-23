@@ -307,6 +307,9 @@
           "uniqueItems": true
         },
         "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "modelRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "providerRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "reasoningEffort": {"enum": ["minimal", "low", "medium", "high", "xhigh", "max"]},
         "systemPrompt": {"type": "string", "minLength": 1},
         "promptValues": {
           "type": "object", "maxProperties": 64, "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
