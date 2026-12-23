@@ -79,6 +79,8 @@ export async function openService({ database, binary, authorizeRoute }) {
 
 由应用认证用户并实现 `authorizeRoute`，只返回授权的配置路径、环境白名单、工作区、模型、策略与账号版本。引擎的历史目录应按账号隔离并持久化。部署时使用不可变的配置与二进制路径。切换权限、账号或外部配置时更新 `resumeRevision`。不要让浏览器提交环境变量、运行时归属、原生 ID 或重置标记。
 
+模型网关、工具回调和权限上下文如果按每轮动态创建，不能仅把同一个 `runtimePool` 传入每次 `createKernelClient` 来实现复用。池会按配置、环境和策略摘要判断是否属于同一运行时，动态摘要会主动阻止复用。需要复用时，应由可信服务端为一个稳定运行时配置建立 Route Multiplexer，为每条池通道绑定独立的执行租约、模型请求和工具回调，再把不可变的配置路径和路由环境交给池。不能保证路由、工具和权限隔离时，继续使用每轮独立 client 更安全。
+
 - Host 自动填写运行时归属和执行配置。同一会话只允许一个活动执行。重复提交同一个请求 ID 返回原回执。直接提交另一轮会得到 `BUSY`。要排队时用[工作区服务](workspace-service.md)。
 - 直接调用 `createKernelClient` 时，可信服务端必须传 `runtimeOwnerId` 和包含 `sessionId` 的 `runtimeSpec`，按需传 `runtimeActorId`、`runtimeRevision`、`runtimeSignal`。业务方负责核实原生 ID 归属，必须在 finally 中关闭每个客户端。直接调用不会自动获得 Host 的持久化保护。
 - 池按所有者、操作者、版本、路径、配置文件、进程环境与执行参数分组。Rust 再次核对解析后的工作区、策略、模型和工具等。共享进程无法隔离同一目录内的文件修改。需隔离写入时，请使用独立工作区或 worktree。
