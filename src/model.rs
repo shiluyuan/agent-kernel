@@ -183,13 +183,6 @@ pub fn resolve(
     }))
 }
 
-pub fn catalog(
-    profiles: &BTreeMap<String, ModelProfile>,
-    gateways: &BTreeMap<String, ModelGateway>,
-) -> serde_json::Value {
-    catalog_for_policy(profiles, gateways, &[], &[])
-}
-
 pub fn catalog_for_policy(
     profiles: &BTreeMap<String, ModelProfile>,
     gateways: &BTreeMap<String, ModelGateway>,
@@ -278,7 +271,7 @@ mod tests {
         assert_eq!(resolved.gateway.as_deref(), Some("litellm"));
         assert_eq!(resolved.protocol.as_deref(), Some("openai-responses"));
         assert_eq!(resolved.reasoning_effort.as_deref(), Some("medium"));
-        let value = catalog(&profiles, &gateways);
+        let value = catalog_for_policy(&profiles, &gateways, &[], &[]);
         assert!(value.to_string().contains("https://llm.example.test/v1"));
         assert!(!value.to_string().contains("LITELLM_API_KEY"));
         assert!(!value.to_string().contains("llm-key"));

@@ -307,10 +307,10 @@ impl Config {
                         "codex" => Some("OPENAI_API_KEY"),
                         _ => None,
                     };
-                    if let Some(target) = target {
-                        if let Ok(value) = std::env::var(source) {
-                            program.env.insert(target.into(), value);
-                        }
+                    if let Some(target) = target
+                        && let Ok(value) = std::env::var(source)
+                    {
+                        program.env.insert(target.into(), value);
                     }
                 }
                 match (spec.backend.as_str(), gateway.protocol.as_str()) {
