@@ -56,6 +56,7 @@ export interface WorkspaceReceipt extends WorkspaceRequest {
   contextRevision?: number;
   resumeRunId?: string;
   runId?: string;
+  queueRevision?: number;
   questionId?: string;
   reason?: string;
   configRevision?: string;
@@ -148,6 +149,7 @@ type WorkspaceInputs = SupervisorInputs & {
     queueRequestId: string;
     beforeRequestId?: string;
     afterRequestId?: string;
+    expectedQueueRevision?: number;
   };
   cancelQueuedTurn: { sessionId: string; queueRequestId: string };
   getReceipt: WorkspaceRequest;
@@ -158,13 +160,13 @@ type WorkspaceOutputs = SupervisorOutputs & {
   changeMemory: MemorySnapshot;
 } & {
   [K in keyof Operations]: K extends "readTurnWindow"
-    ? WorkspaceSessionPage & { queued: QueuedTurn[] }
+    ? WorkspaceSessionPage & { queued: QueuedTurn[]; queuedRevision: number }
     : Awaited<ReturnType<Operations[K]>>;
 } & {
   listAnswerVersions: { items: WorkspaceTurnPage["items"]; before: number | null };
   submitTurn: WorkspaceReceipt;
   submitControl: WorkspaceReceipt;
-  reorderQueuedTurn: { state: "accepted"; items: QueuedTurn[] };
+  reorderQueuedTurn: { state: "accepted"; revision: number; items: QueuedTurn[] };
   cancelQueuedTurn: WorkspaceReceipt;
   getReceipt: WorkspaceReceipt | null;
   describeSession: WorkspaceDescription;

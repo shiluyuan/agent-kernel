@@ -306,6 +306,9 @@ export function createWorkspaceService({
     id(p.queueRequestId);
     if (p.beforeRequestId !== undefined) id(p.beforeRequestId);
     if (p.afterRequestId !== undefined) id(p.afterRequestId);
+    if (p.expectedQueueRevision !== undefined &&
+        (!Number.isSafeInteger(p.expectedQueueRevision) || p.expectedQueueRevision < 0))
+      fail("INVALID_INPUT");
     if (p.beforeRequestId !== undefined && p.afterRequestId !== undefined)
       fail("INVALID_INPUT");
     await guard(s, "reorderQueuedTurn", p);
@@ -569,6 +572,7 @@ export function createWorkspaceService({
       if (method === "readTurnWindow") {
         out.pendingRequests = await allowedPending(out.pendingRequests);
         out.queued = await ops.queued(s);
+        out.queuedRevision = await ops.queueRevision(s);
         const summaries = await store.results.summaries(
           s,
           out.items.map((row) => row.runId),

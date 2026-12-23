@@ -265,6 +265,15 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           return rows.map((row, index) => queueRow(row, index));
         }, true);
       },
+      queueRevision(s) {
+        return tx(async (q) => {
+          const [row] = await q(
+            "SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?",
+            ...scope(s),
+          );
+          return Number(row?.stamp ?? 0);
+        }, true);
+      },
       reorderQueued(s, request) {
         return tx(async (q) => {
           const rows = await q(
@@ -274,6 +283,10 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             ...scope(s),
             id(s.actorId),
           );
+          const [clock] = await q("SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?", ...scope(s));
+          const currentRevision = Number(clock?.stamp ?? 0);
+          if (request.expectedQueueRevision !== undefined && Number(request.expectedQueueRevision) !== currentRevision)
+            fail("CONFLICT");
           const target = id(request.queueRequestId);
           const from = rows.findIndex((row) => read(row).clientRequestId === target);
           if (from < 0) fail("NOT_FOUND");
@@ -284,6 +297,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           if (anchor !== undefined && id(anchor) === target)
             return {
               state: "accepted",
+              revision: currentRevision,
               items: rows.map((row, index) => queueRow(row, index)),
             };
           const [item] = rows.splice(from, 1);
@@ -292,7 +306,6 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             if (at < 0) fail("NOT_FOUND");
             rows.splice(request.beforeRequestId !== undefined ? at : at + 1, 0, item);
           } else rows.push(item);
-          const [clock] = await q("SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?", ...scope(s));
           const maxCreated = rows.reduce((max, row) => Math.max(max, Number(row.created)), 0);
           let stamp = Math.max(Number(clock?.stamp ?? 0), maxCreated, Number(await now(q))) + 1;
           await q(
@@ -309,6 +322,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           }
           return {
             state: "accepted",
+            revision: stamp - 1,
             items: rows.map((row, index) =>
               queueRow({ ...row, created: stamp - rows.length + index }, index),
             ),
@@ -328,12 +342,20 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const current = read(row);
           if (row.state !== "queued") return current;
           const receipt = { ...current, state: "cancelled", reason: "user_cancelled" };
+          const [clock] = await q("SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?", ...scope(s));
+          const revision = Math.max(Number(clock?.stamp ?? 0), Number(await now(q))) + 1;
+          receipt.queueRevision = revision;
           await q(
             "UPDATE " + table + " SET state='cancelled',receipt=?,body=NULL,reserved=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND state='queued'",
             json(receipt),
             ...scope(s),
             id(s.actorId),
             requestId,
+          );
+          await q(
+            "INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?) ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=excluded.stamp",
+            ...scope(s),
+            revision,
           );
           return receipt;
         });

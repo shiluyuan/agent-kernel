@@ -28,12 +28,28 @@ test("queued turns expose stable positions and can be reordered transactionally"
   const moved = await store.operations.reorderQueued(scope, {
     queueRequestId: "three",
     beforeRequestId: "one",
+    expectedQueueRevision: await store.operations.queueRevision(scope),
   });
   assert.equal(moved.state, "accepted");
+  assert.ok(moved.revision > 0);
   assert.deepEqual(moved.items.map((item) => item.clientRequestId), ["three", "one", "two"]);
   assert.deepEqual(
     (await store.operations.queued(scope)).map((item) => item.position),
     [0, 1, 2],
+  );
+  const unchanged = await store.operations.reorderQueued(scope, {
+    queueRequestId: "one",
+    beforeRequestId: "one",
+    expectedQueueRevision: await store.operations.queueRevision(scope),
+  });
+  assert.deepEqual(unchanged.items.map((item) => item.clientRequestId), ["three", "one", "two"]);
+  await assert.rejects(
+    store.operations.reorderQueued(scope, {
+      queueRequestId: "three",
+      beforeRequestId: "one",
+      expectedQueueRevision: 0,
+    }),
+    /CONFLICT/,
   );
 });
 
@@ -63,12 +79,11 @@ test("queued cancellation is idempotent and removes the body from persistence", 
   await seed(store);
 
   const cancelled = await store.operations.cancelQueued(scope, { queueRequestId: "two" });
-  assert.deepEqual(cancelled, {
-    clientRequestId: "two",
-    sessionId: scope.sessionId,
-    state: "cancelled",
-    reason: "user_cancelled",
-  });
+  assert.equal(cancelled.clientRequestId, "two");
+  assert.equal(cancelled.sessionId, scope.sessionId);
+  assert.equal(cancelled.state, "cancelled");
+  assert.equal(cancelled.reason, "user_cancelled");
+  assert.ok(cancelled.queueRevision > 0);
   assert.deepEqual(await store.operations.cancelQueued(scope, { queueRequestId: "two" }), cancelled);
   assert.deepEqual(
     (await store.operations.queued(scope)).map((item) => item.clientRequestId),
