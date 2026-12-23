@@ -327,6 +327,79 @@ export function runtimeProfileOptions(profile: RuntimeProfile): {
   runtimeSpec: RuntimeProfileSpec;
 };
 
+export interface AgentBundleTool {
+  name: string;
+  transport: "mcp" | "callback";
+}
+export interface AgentBundle {
+  kind: "agent-kernel.agent-bundle";
+  schemaVersion: "agent.bundle/v1";
+  id: string;
+  version: string;
+  displayName: string;
+  description?: string;
+  profile: {
+    backend: Backend;
+    agentRef?: string;
+    workspaceRef: string;
+    policyRef: string;
+    credentialRef?: string;
+    model?: string;
+    modeId?: string;
+    requiredCapabilities: string[];
+  };
+  capabilities: {
+    tools: AgentBundleTool[];
+    skills: string[];
+    extensions: string[];
+  };
+  resources: Array<{
+    kind: string;
+    ref: string;
+    access: "read_only" | "read_write";
+    revision?: string;
+  }>;
+  permissions: { approvalMode?: "never" | "on-risk" | "always"; allow?: string[] };
+  events: { detail?: "compact" | "full"; persist?: "none" | "ndjson" };
+  triggers: Array<{ type: string; ref?: string; enabled?: boolean }>;
+  compatibility: { kernel?: string; uiKit?: string };
+}
+export function validateAgentBundle(bundle: AgentBundle): AgentBundle;
+export function hashAgentBundle(bundle: AgentBundle): string;
+export function exportAgentBundle(bundle: AgentBundle, options?: { pretty?: boolean }): string;
+export function previewAgentBundle(
+  bundle: AgentBundle,
+  available?: {
+    availableBackends?: string[];
+    availableCapabilities?: string[];
+    availableTools?: string[];
+    availableSkills?: string[];
+  },
+): {
+  valid: boolean;
+  bundleHash?: string;
+  bundleId?: string;
+  bundleVersion?: string;
+  backend?: string;
+  selectedTools?: string[];
+  selectedSkills?: string[];
+  selectedExtensions?: string[];
+  resources?: AgentBundle["resources"];
+  errors: string[];
+};
+export function resolveAgentBundle(
+  bundle: AgentBundle,
+  identity: { ownerId: string; sessionId: string; actorId?: string; revision?: string },
+): {
+  bundle: AgentBundle;
+  bundleHash: string;
+  profile: RuntimeProfile;
+  resources: AgentBundle["resources"];
+  permissions: AgentBundle["permissions"];
+  events: AgentBundle["events"];
+  triggers: AgentBundle["triggers"];
+};
+
 export class RuntimeRouteError extends Error {
   readonly code: string;
 }
