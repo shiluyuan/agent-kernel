@@ -11,6 +11,9 @@ LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteL
 
 ```json
 {
+  "credentials": {
+    "llm-key": ["LITELLM_API_KEY"]
+  },
   "modelGateways": {
     "litellm": {
       "baseUrl": "https://llm.example.com/v1",
@@ -23,7 +26,8 @@ LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteL
       "baseUrl": "https://llm.example.com/v1",
       "protocol": "anthropic-messages",
       "provider": "kernel-gateway",
-      "credentialRef": "llm-key"
+      "credentialRef": "llm-key",
+      "apiKeyEnv": "LITELLM_API_KEY"
     }
   },
   "modelProfiles": {
