@@ -120,13 +120,17 @@ impl Config {
             .iter()
             .find(|b| b["backend"] == backend && b.get("agentRef") == p.get("agentRef"))
             .context("backend not permitted")?;
-        let capabilities: Vec<String> = serde_json::from_value(backend_info["capabilities"].clone())?;
+        let capabilities: Vec<String> =
+            serde_json::from_value(backend_info["capabilities"].clone())?;
         let scope = extension_store::read(policy.extension_registry.as_ref().unwrap(), pr, w)?;
         let expected = p["revision"].as_u64().context("missing skill revision")?;
         ensure!(scope.revision == expected, "revision_conflict");
         let entry = scope.entries.get(id).context("unknown extension")?;
         ensure!(entry.enabled, "extension_disabled");
-        let Definition::Skill { path, description, .. } = &entry.definition else {
+        let Definition::Skill {
+            path, description, ..
+        } = &entry.definition
+        else {
             anyhow::bail!("extension is not a skill");
         };
         entry.definition.validate(policy)?;

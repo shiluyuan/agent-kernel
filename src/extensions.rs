@@ -234,7 +234,10 @@ pub fn skill_index(path: &Path) -> Result<Value> {
     skill_file(path)?;
     let metadata = fs::metadata(path)?;
     let mut references = Vec::new();
-    let refs = path.parent().context("invalid skill directory")?.join("references");
+    let refs = path
+        .parent()
+        .context("invalid skill directory")?
+        .join("references");
     if refs.is_dir() {
         for entry in fs::read_dir(&refs)? {
             let entry = entry?;
@@ -243,7 +246,10 @@ pub fn skill_index(path: &Path) -> Result<Value> {
                 continue;
             }
             let canonical = candidate.canonicalize()?;
-            ensure!(canonical.starts_with(path.parent().unwrap()), "skill reference escaped root");
+            ensure!(
+                canonical.starts_with(path.parent().unwrap()),
+                "skill reference escaped root"
+            );
             let relative = candidate
                 .strip_prefix(path.parent().unwrap())
                 .context("invalid skill reference")?
@@ -277,16 +283,30 @@ pub fn skill_content(path: &Path, reference: Option<&str>) -> Result<Value> {
             && reference.len() <= 256
             && !reference.starts_with('/')
             && !reference.contains('\\')
-            && !reference.split('/').any(|part| part.is_empty() || part == "." || part == ".."),
+            && !reference
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == ".."),
         "invalid skill reference"
     );
-    ensure!(reference == "SKILL.md" || reference.starts_with("references/"), "skill reference not allowed");
-    let root = path.parent().context("invalid skill directory")?.canonicalize()?;
+    ensure!(
+        reference == "SKILL.md" || reference.starts_with("references/"),
+        "skill reference not allowed"
+    );
+    let root = path
+        .parent()
+        .context("invalid skill directory")?
+        .canonicalize()?;
     let candidate = root.join(reference);
     let canonical = candidate.canonicalize()?;
-    ensure!(canonical.starts_with(&root) && canonical.is_file(), "skill reference unavailable");
+    ensure!(
+        canonical.starts_with(&root) && canonical.is_file(),
+        "skill reference unavailable"
+    );
     let bytes = fs::metadata(&canonical)?.len();
-    ensure!(bytes <= SKILL_CONTENT_LIMIT as u64, "skill content exceeds 64 KiB");
+    ensure!(
+        bytes <= SKILL_CONTENT_LIMIT as u64,
+        "skill content exceeds 64 KiB"
+    );
     let content = fs::read_to_string(&canonical)?;
     ensure!(!content.trim().is_empty(), "skill content is empty");
     Ok(json!({
@@ -299,7 +319,9 @@ pub fn skill_content(path: &Path, reference: Option<&str>) -> Result<Value> {
 fn read_frontmatter(path: &Path, key: &str) -> Result<Option<String>> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    fs::File::open(path)?.take(SKILL_INDEX_LIMIT as u64).read_to_end(&mut bytes)?;
+    fs::File::open(path)?
+        .take(SKILL_INDEX_LIMIT as u64)
+        .read_to_end(&mut bytes)?;
     let text = String::from_utf8(bytes).context("skill metadata is not UTF-8")?;
     let mut lines = text.lines();
     if lines.next() != Some("---") {
