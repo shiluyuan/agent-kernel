@@ -85,7 +85,10 @@ export async function openRuntime(config, pooled = false, retire) {
   if (bridge) patches.push(patch("./dsh-host.yml"));
   if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
   const effortMap = Object.fromEntries(
-    (config.modelGateway?.reasoningEfforts ?? []).map((effort) => [effort, effort]),
+    (config.modelGateway?.reasoningEfforts ?? []).map((effort) => [
+      effort,
+      effort,
+    ]),
   );
   const harness = new DeepSeekHarness({
     ...(interaction ? { onUserQuestion } : {}),
@@ -103,8 +106,11 @@ export async function openRuntime(config, pooled = false, retire) {
     reasoningEffort: config.reasoningEffort ?? undefined,
     env: (() => {
       const env = { ...process.env };
-      const source = config.modelGateway?.apiKeyEnv ?? process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
-      if (source && !env.DSH_OPENAI_API_KEY && env[source]) env.DSH_OPENAI_API_KEY = env[source];
+      const source =
+        config.modelGateway?.apiKeyEnv ??
+        process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
+      if (source && !env.DSH_OPENAI_API_KEY && env[source])
+        env.DSH_OPENAI_API_KEY = env[source];
       return {
         ...env,
         ...bridge?.env,
@@ -113,7 +119,12 @@ export async function openRuntime(config, pooled = false, retire) {
           : "0",
         ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
         ...(responses
-          ? { AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: JSON.stringify(effortMap) }
+          ? {
+              AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: Object.keys(effortMap)
+                .length
+                ? JSON.stringify(effortMap)
+                : "false",
+            }
           : {}),
         ...(config.systemPrompt
           ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
