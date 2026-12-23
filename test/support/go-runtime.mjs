@@ -1,12 +1,12 @@
 // Only for isolated acceptance runs with a loopback relay and a fresh root.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { model } from "./go-relay.mjs";
+import { model as defaultModel } from "./go-relay.mjs";
 
 export async function goRuntime(
   backend,
   root,
-  { token, origin },
+  { token, origin, model = defaultModel },
   bridge,
   codex,
 ) {

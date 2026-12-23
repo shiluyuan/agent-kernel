@@ -107,7 +107,9 @@ export async function createAgentHost({
       }),
     );
     await store.recover({
-      ...(store.operations ? { leaseMs } : { before: Date.now() - leaseMs }),
+      ...(store.perLeaseExpiry === true || store.operations
+        ? { leaseMs }
+        : { before: Date.now() - leaseMs }),
       event: terminal(null, "interrupted"),
     });
   }
@@ -252,6 +254,7 @@ export async function createAgentHost({
       epoch: "1",
       clientRequestId,
       input,
+      ...(store.perLeaseExpiry === true && { leaseMs }),
       ...(nativeResume && { nativeResume }),
       ...(trusted
         ? {

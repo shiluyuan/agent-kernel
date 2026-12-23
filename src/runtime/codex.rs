@@ -13,15 +13,21 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
     time::{Duration, Instant, sleep_until, timeout},
 };
 
 const IDLE_THREADS: usize = 32;
+const MAX_EVICTIONS: usize = 32;
+const EVICTION_WAIT: Duration = Duration::from_secs(4);
 const CANCEL_WAIT: Duration = Duration::from_secs(4);
 const WRITE_WAIT: Duration = Duration::from_secs(2);
 
-pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>) -> Result<()> {
+pub(super) async fn serve(
+    mut rpc: Native,
+    mut commands: mpsc::Receiver<Command>,
+    retired: watch::Sender<bool>,
+) -> Result<()> {
     let params = json!({
         "clientInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},
         "capabilities":{"experimentalApi":true}
@@ -34,7 +40,7 @@ pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>
     .context("Codex initialization timed out")??;
     // No thread is bound during initialization.
     drop(rpc.take_buffer());
-    let mut router = Router::new(init);
+    let mut router = Router::new(init, retired);
     router.out.push(json!({"method":"initialized","params":{}}));
     loop {
         for frame in router.out.drain(..) {
@@ -42,11 +48,7 @@ pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>
                 .await
                 .context("Codex write stalled")??;
         }
-        let deadline = router
-            .lanes
-            .values()
-            .filter_map(|lane| lane.release.as_ref().map(|r| r.deadline))
-            .min();
+        let deadline = router.next_deadline();
         tokio::select! {
             _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
                 router.expire(Instant::now());
@@ -62,6 +64,10 @@ pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>
 
 struct Release {
     done: oneshot::Sender<bool>,
+    deadline: Instant,
+}
+struct Eviction {
+    thread: String,
     deadline: Instant,
 }
 #[derive(Default)]
@@ -113,12 +119,13 @@ struct Pending {
 
 struct Router {
     init: Value,
+    retired: watch::Sender<bool>,
     lanes: HashMap<String, Lane>,
     pending: HashMap<u64, Pending>,
     next_id: u64,
     // Remember only idle threads. Active threads belong to exactly one lane.
     idle: VecDeque<String>,
-    evicting: HashMap<u64, String>,
+    evicting: HashMap<u64, Eviction>,
     quarantined: HashSet<String>,
     out: Vec<Value>,
 }
@@ -128,9 +135,10 @@ fn denied(id: Value) -> Value {
 }
 
 impl Router {
-    fn new(init: Value) -> Self {
+    fn new(init: Value, retired: watch::Sender<bool>) -> Self {
         Self {
             init,
+            retired,
             lanes: HashMap::new(),
             pending: HashMap::new(),
             next_id: 1,
@@ -149,7 +157,7 @@ impl Router {
 
     fn unavailable(&self, thread: &str) -> bool {
         self.quarantined.contains(thread)
-            || self.evicting.values().any(|id| id == thread)
+            || self.evicting.values().any(|e| e.thread == thread)
             || self.owner(thread).is_some()
     }
 
@@ -286,8 +294,17 @@ impl Router {
         let Some(id) = frame["id"].as_u64() else {
             return Ok(());
         };
-        if self.evicting.remove(&id).is_some() {
-            ensure!(frame.get("error").is_none(), "Codex thread eviction failed");
+        if let Some(eviction) = self.evicting.remove(&id) {
+            // These are the three successful outcomes in Codex 0.178.0.
+            if frame.get("error").is_some()
+                || !matches!(
+                    frame["result"]["status"].as_str(),
+                    Some("unsubscribed" | "notLoaded" | "notSubscribed")
+                )
+            {
+                self.quarantined.insert(eviction.thread);
+                self.retired.send_replace(true);
+            }
             return Ok(());
         }
         let Some(Pending {
@@ -306,7 +323,7 @@ impl Router {
                 self.owner(s).is_some_and(|owner| owner != channel)
                     || self.idle.iter().any(|id| id == s)
                     || self.quarantined.contains(s)
-                    || self.evicting.values().any(|t| t == s)
+                    || self.evicting.values().any(|e| e.thread == s)
             });
         let Some(lane) = self.lanes.get_mut(&channel) else {
             return Ok(());
@@ -447,18 +464,28 @@ impl Router {
         let lane = self.lanes.remove(channel).context("missing Codex lane")?;
         self.pending.retain(|_, p| p.channel != channel);
         if let Some(thread) = lane.thread {
-            if !clean {
+            if !clean || *self.retired.borrow() {
                 self.quarantined.insert(thread);
             } else {
                 self.idle.push_back(thread);
                 if self.idle.len() > IDLE_THREADS {
-                    ensure!(self.evicting.len() < IDLE_THREADS, "Codex eviction stalled");
                     let thread = self.idle.pop_front().unwrap();
                     self.next_id += 1;
-                    self.evicting.insert(self.next_id, thread.clone());
+                    self.evicting.insert(
+                        self.next_id,
+                        Eviction {
+                            thread: thread.clone(),
+                            deadline: Instant::now() + EVICTION_WAIT,
+                        },
+                    );
                     self.out
                         .push(json!({"id":self.next_id,"method":"thread/unsubscribe",
                         "params":{"threadId":thread}}));
+                    // Stop admission at the high-water mark. The pool owns
+                    // teardown and waits for every admitted turn to finish.
+                    if self.evicting.len() >= MAX_EVICTIONS {
+                        self.retired.send_replace(true);
+                    }
                 }
             }
         }
@@ -468,7 +495,21 @@ impl Router {
         Ok(())
     }
 
+    fn next_deadline(&self) -> Option<Instant> {
+        self.lanes
+            .values()
+            .filter_map(|lane| lane.release.as_ref().map(|r| r.deadline))
+            .chain(self.evicting.values().map(|e| e.deadline))
+            .min()
+    }
+
     fn expire(&mut self, now: Instant) {
+        // Missing housekeeping receipts must not close the shared transport.
+        // Fence the thread even if a late success arrives during drain.
+        for (_, eviction) in self.evicting.extract_if(|_, e| e.deadline <= now) {
+            self.quarantined.insert(eviction.thread);
+            self.retired.send_replace(true);
+        }
         let expired = self
             .lanes
             .iter()

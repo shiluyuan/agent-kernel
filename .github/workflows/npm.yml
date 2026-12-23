@@ -20,7 +20,7 @@ jobs:
         run: |
           version=$(node -p 'require("./bindings/node/package.json").version')
           gh release download "v$version" --dir assets
-          node scripts/check-release.mjs assets
+          node scripts/check-release.mjs assets --published
       - name: Publish verified archives to their matching channel
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

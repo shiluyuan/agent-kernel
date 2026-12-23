@@ -3,7 +3,10 @@ use crate::native::Native;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::{mpsc, watch},
+    time::timeout,
+};
 
 // A write that timed out may already have sent a partial JSON line. Fail the
 // driver in that case instead of continuing on a corrupt shared stream.
@@ -15,7 +18,11 @@ async fn send(rpc: &mut Native, packet: Value) -> Result<()> {
 
 // Never block sibling sessions on a stalled SDK consumer. A full inbox drops
 // only that route. Release still travels over the control channel.
-pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>) -> Result<()> {
+pub(super) async fn serve(
+    mut rpc: Native,
+    mut commands: mpsc::Receiver<Command>,
+    retired: watch::Sender<bool>,
+) -> Result<()> {
     let mut routes = HashMap::new();
     let mut pending = HashMap::new();
     loop {
@@ -39,6 +46,10 @@ pub(super) async fn serve(mut rpc: Native, mut commands: mpsc::Receiver<Command>
             },
             reply = rpc.recv() => {
                 let mut reply = reply?;
+                if reply["retire"] == true {
+                    retired.send_replace(true);
+                    continue;
+                }
                 let frame = reply["frame"].take();
                 let channel = reply["channel"].as_str().context("missing SDK channel")?;
                 ensure!(frame.is_object(), "invalid SDK frame");

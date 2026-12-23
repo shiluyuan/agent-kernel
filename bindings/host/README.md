@@ -1,6 +1,6 @@
 # Agent Host SDK
 
-**源码预览**　Host 0.6.0-rc.1 搭配 Worker 和 Client 0.8.0-rc.1 支持[按需复用进程](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md)。开启原生续接前请阅读[取消恢复与升级迁移](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md)。下文示例安装稳定版。
+**候选版**　Host 0.6.0-rc.2 搭配 Worker 和 Client 0.8.0-rc.2 支持[按需复用进程](https://github.com/shiluyuan/agent-kernel/blob/v0.8.0-rc.2/docs/runtime-pool.md)。开启原生续接前请阅读[取消恢复与升级迁移](https://github.com/shiluyuan/agent-kernel/blob/v0.8.0-rc.2/docs/host-native-resume.md)。下文示例安装稳定版。
 
 用 `@shiluyuan/agent-host` 为已有 Node.js 服务增加会话历史、SSE 重连、独立取消、审批、追问和工具回执。Host SDK **0.5.0** 精确依赖 Node Client **0.7.0**，配套 Linux worker **0.7.0**。服务端示例使用 Node.js 24.9+。
 

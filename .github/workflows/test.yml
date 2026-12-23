@@ -32,6 +32,26 @@ jobs:
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
         run: node test/runtime-pool-native.mjs
+      - name: Keep active Codex turns alive during thread eviction failures
+        run: |
+          node test/codex-pool-retire.mjs
+          node test/runtime-pool-native.mjs --faults
+      - name: Exercise 100 simultaneous sessions, queue pressure and process recovery
+        run: |
+          node test/runtime-pool-load.mjs
+          node test/codex-pool-load.mjs
+      - name: Verify holder-specific expiry and schema migration on PostgreSQL
+        run: |
+          set -euo pipefail
+          pg_bin="$(pg_config --bindir)"
+          work="$(mktemp -d)"
+          npm install --prefix "$work" --ignore-scripts --no-fund --no-audit pg@8.16.3
+          "$pg_bin/initdb" -D "$work/data" --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C
+          "$pg_bin/pg_ctl" -D "$work/data" -l "$work/postgres.log" -o "-h '' -k '$work'" -w start
+          trap '"$pg_bin/pg_ctl" -D "$work/data" -m fast -w stop' EXIT
+          export AGENT_HOST_TEST_PG_URL="postgresql:///postgres?host=$work"
+          export AGENT_HOST_TEST_PG_MODULE="$work/node_modules/pg/esm/index.mjs"
+          node --test test/lease-deadline.test.mjs test/host-store.test.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - name: Verify the extracted distribution as a new consumer
@@ -107,13 +127,14 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           files=(*.tgz SHA256SUMS)
-          # A client/Host RC keeps the existing worker. Ship a new binary
-          # only for a matching stable worker release.
+          # Joint candidates ship a worker too. The checker rejects a missing
+          # binary when the Cargo and Client versions match.
           if [[ -f "agent-kernel-${tag#v}-linux-x86_64.tar.gz" ]]; then
             sha256sum -c *.sha256
             sha256sum *.tar.gz >> SHA256SUMS
             files+=(*.tar.gz *.sha256)
           fi
+          (cd .. && node scripts/check-release.mjs release-assets --published)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
           else
@@ -125,3 +146,4 @@ jobs:
           fi
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
           for file in "${files[@]}"; do cmp -- "$file" "$RUNNER_TEMP/published/$file"; done
+          (cd .. && node scripts/check-release.mjs "$RUNNER_TEMP/published" --published)

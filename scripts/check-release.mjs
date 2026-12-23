@@ -6,13 +6,28 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const dest = process.argv[2];
-assert(dest, "Usage: node scripts/check-release.mjs <asset-directory>");
+const [dest, flag, ...extra] = process.argv.slice(2);
+const published = flag === "--published";
+assert(
+  dest && (flag === undefined || published) && !extra.length,
+  "Usage: node scripts/check-release.mjs <asset-directory> [--published]",
+);
+const assets = readdirSync(dest);
 const names = ["@shiluyuan/agent-kernel-client", "@shiluyuan/agent-host"];
-const packages = ["bindings/node", "bindings/host"].map((dir) =>
+const directories = ["bindings/node", "bindings/host"];
+const packages = directories.map((dir) =>
   JSON.parse(readFileSync(join(dir, "package.json"), "utf8")),
 );
 assert.equal(packages[1].peerDependencies[names[0]], packages[0].version);
+// A client-only RC can keep a previously released worker. For a joint RC,
+// decide from the source versions, never from which files happened to arrive.
+const { version } = packages[0];
+const section = readFileSync("Cargo.toml", "utf8")
+  .split(/^\[package\]\s*$/m)[1]?.split(/^\[/m)[0];
+const workerVersion = section?.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+assert.ok(workerVersion, "Missing [package] version in Cargo.toml");
+const joint = workerVersion === version;
+assert(joint || version.includes("-rc."), "Stable worker and client versions must match");
 const expected = [];
 for (const [i, manifest] of packages.entries()) {
   const { name, version } = manifest;
@@ -38,7 +53,8 @@ for (const [i, manifest] of packages.entries()) {
       typeof value === "string" ? [value] : Object.values(value),
     ),
     ...Object.values(packed.bin ?? {}),
-    i === 0 ? "runtime-pool.mjs" : "native-resume.mjs",
+    // Internal imports such as runtime-pool.mjs are absent from exports.
+    ...readdirSync(directories[i]).filter((entry) => entry.endsWith(".mjs")),
   ]) {
     assert(files.has("package/" + entry.replace(/^\.\//, "")), "Missing " + entry);
   }
@@ -47,24 +63,26 @@ for (const [i, manifest] of packages.entries()) {
   console.log(name, version, digest);
 }
 assert.deepEqual(
-  readdirSync(dest).filter((file) => file.endsWith(".tgz")).sort(),
+  assets.filter((file) => file.endsWith(".tgz")).sort(),
   expected.map((line) => line.slice(66)).sort(),
 );
-// Stable releases pair the Worker and the SDK archives. The CI candidate
-// initially lists the SDKs in SHA256SUMS and the worker in its own sidecar.
-// Publication appends the same worker digest to the shared list.
-const { version } = packages[0];
+// Candidates can list the worker digest only in its sidecar. Published
+// releases must also include it in the shared checksum list.
 const checksums = readFileSync(join(dest, "SHA256SUMS"), "utf8").trimEnd().split("\n");
-if (!version.includes("-rc.") || readdirSync(dest).includes(
-  "agent-kernel-" + version + "-linux-x86_64.tar.gz",
-)) {
-  const prefix = "agent-kernel-" + version + "-linux-x86_64";
-  const worker = prefix + ".tar.gz";
+const prefix = "agent-kernel-" + version + "-linux-x86_64";
+const worker = prefix + ".tar.gz";
+if (joint || published) {
+  assert.deepEqual(
+    assets.filter((file) => /\.tar\.gz(?:\.sha256)?$/.test(file)).sort(),
+    joint ? [worker, worker + ".sha256"] : [],
+  );
+}
+if (joint) {
   const path = join(dest, worker);
   const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
   const line = digest + "  " + worker;
   assert.equal(readFileSync(path + ".sha256", "utf8").trimEnd(), line);
-  if (checksums.some((entry) => entry.endsWith("  " + worker))) expected.push(line);
+  if (published || checksums.some((entry) => entry.endsWith("  " + worker))) expected.push(line);
   const read = (file) => JSON.parse(
     execFileSync("tar", ["-xOzf", path, prefix + "/" + file], { encoding: "utf8" }),
   );

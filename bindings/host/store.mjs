@@ -1,6 +1,6 @@
 // All mutations lock one session before inspecting its lease or writing any
 // derived facts. Never perform network I/O inside a store transaction.
-import { sqlite, postgres } from "./store-sql.mjs";
+import { deadline, sqlite, postgres } from "./store-sql.mjs";
 import { createMemoryStore, verifyMemoryFence } from "./store-memories.mjs";
 import { attachSubmission, createOperations } from "./operations.mjs";
 import { projectWorkspace } from "./store-workspace-index.mjs";
@@ -91,7 +91,7 @@ async function closeRun(db, q, lease, row, status, events, native = null, confir
   await q("UPDATE ak_host_v1_runs SET status=? WHERE lease_key=?", status, token);
   const legacy = await settleNative(q, lease, status, native, next, confirmed);
   await q(
-    `UPDATE ak_host_v1_sessions SET active_lease=NULL, cursor_seq=?,
+    `UPDATE ak_host_v1_sessions SET active_lease=NULL, lease_ms=NULL, cursor_seq=?,
            touched=${db.now}, native_id=?` + match,
     next,
     legacy,
@@ -125,6 +125,7 @@ function create(db) {
 
   return {
     scopedNativeResume: true,
+    perLeaseExpiry: true,
     ...tools(tx, lockSession),
     ...createOperations(tx, lockSession, db.now, db.lock),
     workspace: createWorkspaceStore(tx, db.lock),
@@ -135,7 +136,8 @@ function create(db) {
       const ids = scope(lease);
       const token = key(lease);
       const requestId = id(request.clientRequestId);
-      const { input } = request;
+      const { input, leaseMs } = request;
+      if (leaseMs !== undefined && (!number(leaseMs) || leaseMs > 86400000)) fail();
       if (!(typeof input === "string" ? input.trim() : input && typeof input === "object"))
         fail();
       const hash = digest(input);
@@ -196,9 +198,10 @@ function create(db) {
         const next = await append(q, row, events);
         await projectWorkspace(q, row, lease, events, { request });
         await q(
-          `UPDATE ak_host_v1_sessions SET active_lease=?, cursor_seq=?, touched=${db.now}` +
-            match,
+          `UPDATE ak_host_v1_sessions SET active_lease=?, lease_ms=?, cursor_seq=?,
+             touched=${db.now}` + match,
           json(lease),
+          leaseMs ?? null,
           next,
           ...ids,
         );
@@ -309,14 +312,20 @@ function create(db) {
       else if (!number(leaseMs)) fail();
       const [payload] = drafts([event]);
       return tx(async (q) => {
-        // Freeze one cutoff from the same clock used by writes. The indexed
-        // range stays constant even while the transaction waits for a row.
-        const cutoff = before ?? Number((await q(`SELECT ${db.now} AS ms`))[0].ms) - leaseMs;
+        // Explicit 'before' remains an administrative cutoff. Automatic sweeps
+        // use the writer's TTL, falling back to the caller's only on old or
+        // unscoped rows. Freeze the database clock once for both predicates.
+        const now = before === undefined
+          ? Number((await q(`SELECT ${db.now} AS ms`))[0].ms)
+          : null;
+        const expired = now === null
+          ? "touched < ?"
+          : `${deadline} < ? AND (lease_ms IS NOT NULL OR touched < ?)`;
         const rows = await q(
           `SELECT * FROM ak_host_v1_sessions
-          WHERE active_lease IS NOT NULL AND touched < ?
+          WHERE active_lease IS NOT NULL AND ${expired}
           ORDER BY owner_id,session_id` + db.lock,
-          cutoff,
+          ...(now === null ? [before] : [now, now - leaseMs]),
         );
         const leases = [];
         for (const row of rows) {

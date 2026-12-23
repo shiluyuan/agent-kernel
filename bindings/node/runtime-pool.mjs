@@ -114,6 +114,8 @@ async function describe(request, modes, width) {
     bin,
     session: digest([owner, session]),
     capacity: share ? width : 1,
+    // Same default and upper bound as the Rust execution timeout.
+    executionMs: integer(cfg.timeoutSeconds ?? 300, 1, 86400) * 1000,
     check(spec) {
       if (projection(spec, false) !== full)
         throw error("RUNTIME_SCOPE_MISMATCH");
@@ -141,41 +143,75 @@ function worker(route, onChange, onExit) {
   const channels = new Map();
   let stopping = false,
     retired = false,
+    quarantined = false,
+    nativePossible = false,
+    drainTimer,
     deadline,
     killTimer;
+  function terminate() {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill("SIGTERM");
+    // Only the Rust worker knows the identity of its native process group.
+    // Allow time for release and group cleanup. Before the first run.start
+    // the worker cannot have launched an engine.
+    killTimer = setTimeout(
+      () => child.kill("SIGKILL"),
+      nativePossible ? 12000 : 500,
+    );
+    killTimer.unref();
+  }
   function stop() {
     if (stopping) return;
     stopping = true;
+    clearTimeout(drainTimer);
     child.stdin.end();
-    deadline = setTimeout(() => {
-      child.kill("SIGTERM");
-      killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
-      killTimer.unref();
-    }, 12000);
+    if (quarantined) return terminate();
+    deadline = setTimeout(terminate, 12000);
     deadline.unref();
   }
   function retire() {
     retired = true;
     if (!channels.size) stop();
   }
-  function disconnect(channel) {
+  function drainLimit() {
+    // Existing peers retain a complete turn budget even if they were
+    // admitted just before the fault. Only their first start can extend it.
+    clearTimeout(drainTimer);
+    drainTimer = setTimeout(stop, route.executionMs + 12000);
+    drainTimer.unref();
+  }
+  function quarantine() {
+    if (stopping || quarantined) return;
+    quarantined = true;
+    retire();
+    if (channels.size) drainLimit();
+  }
+  function disconnect(channel, confirmed) {
     const lane = channels.get(channel);
     if (!lane) return;
     channels.delete(channel);
     lane.stdout.end();
-    lane.exitCode = 0;
+    lane.exitCode = confirmed ? 0 : 1;
     lane.emit("close");
     if (!channels.size && retired) stop();
     onChange();
   }
-  child.on("error", retire);
-  child.stdin.on("error", retire);
-  child.once("close", () => {
+  // Loss of the physical transport affects every lane. No remaining client
+  // can receive a close acknowledgement. Keep the slot until OS close.
+  function transportLost() {
+    if (stopping) return;
+    retired = quarantined = true;
+    stop();
+  }
+  child.on("error", transportLost);
+  child.stdin.on("error", transportLost);
+  child.once("close", (code) => {
     stopping = retired = true;
+    clearTimeout(drainTimer);
     clearTimeout(deadline);
     clearTimeout(killTimer);
-    for (const channel of channels.keys()) disconnect(channel);
-    onExit();
+    for (const channel of channels.keys()) disconnect(channel, false);
+    onExit(code);
   });
   readWorkerFrames(child.stdout, (packet) => {
     if (packet.retire === true) retire();
@@ -183,13 +219,10 @@ function worker(route, onChange, onExit) {
       throw Error("A pooled worker with the matching protocol is required");
     const lane = channels.get(packet.channel);
     if (!lane) return;
-    if (packet.closed === true) return disconnect(packet.channel);
+    if (packet.closed === true) return disconnect(packet.channel, true);
     if (!packet.frame) throw Error("Invalid channel response");
     lane.stdout.write(JSON.stringify(packet.frame) + "\n");
-  }).then(retire, () => {
-    retire();
-    child.kill("SIGTERM");
-  });
+  }).then(transportLost, transportLost);
   return {
     retire,
     get retired() {
@@ -208,20 +241,29 @@ function worker(route, onChange, onExit) {
         child.stdin.write(line + "\n", done);
       };
       let sent = false,
+        started = false,
         ending = false;
       function end() {
         if (!channels.has(channel) || ending) return;
         ending = true;
-        if (!sent) return disconnect(channel);
+        if (!sent) return disconnect(channel, true);
         send({ channel, close: true }, (e) => {
-          if (e) retire();
+          if (e) transportLost();
         });
       }
       Object.assign(lane, {
         pid: child.pid,
         exitCode: null,
         signalCode: null,
-        kill: end,
+        abandon() {
+          if (!channels.has(channel)) return;
+          // A close request may already be outstanding. Detach this client
+          // without waiting for its reply. The slot keeps its affinities
+          // until physical exit, so the session cannot migrate prematurely.
+          quarantine();
+          end();
+          disconnect(channel, false);
+        },
         check: request.check,
         stdout: new PassThrough(),
         stdin: new Writable({
@@ -233,6 +275,10 @@ function worker(route, onChange, onExit) {
               frame = JSON.parse(bytes.toString());
             } catch {
               return done(Error("Invalid channel request"));
+            }
+            if (frame.method === "run.start" && !started) {
+              started = nativePossible = true;
+              if (quarantined && !stopping) drainLimit();
             }
             sent = true;
             send({ channel, frame }, done);
@@ -289,7 +335,8 @@ export function createRuntimePool({
     queue = [];
   let closed = false,
     launched = 0,
-    reused = 0;
+    reused = 0,
+    unconfirmedExits = 0;
   const drained = Promise.withResolvers();
   function changed() {
     if (closed && slots.size === 0) drained.resolve();
@@ -305,7 +352,8 @@ export function createRuntimePool({
       capacity: route.capacity,
     };
     slots.add(slot);
-    const exit = () => {
+    const exit = (code) => {
+      if (code !== undefined && code !== 0) unconfirmedExits++;
       clearTimeout(slot.timer);
       slots.delete(slot);
       changed();
@@ -373,6 +421,7 @@ export function createRuntimePool({
     } else reused++;
     clearTimeout(slot.timer);
     const lane = slot.worker.open(route);
+    lane.executionMs = route.executionMs;
     slot.affinity.add(route.session);
     active.set(route.session, route.owner);
     if (++slot.used >= maxUses) slot.worker.retire();
@@ -437,6 +486,7 @@ export function createRuntimePool({
         workers: slots.size,
         launched,
         reused,
+        unconfirmedExits,
         closed,
         runtimes: [...slots].map((s) => ({
           engine: s.engine,

@@ -145,12 +145,13 @@ impl Pool {
             let retired = self.retired.clone();
             let is_codex = c.spec.backend == "codex";
             let task = tokio::spawn(async move {
+                let admission = retired.clone();
                 let driver = async move {
                     let rpc = Native::new(pipes);
                     if is_codex {
-                        codex::serve(rpc, rx).await
+                        codex::serve(rpc, rx, admission).await
                     } else {
-                        sdk::serve(rpc, rx).await
+                        sdk::serve(rpc, rx, admission).await
                     }
                 };
                 tokio::select! {_ = stopping=>{}, _ = driver=>{}}

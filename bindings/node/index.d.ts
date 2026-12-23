@@ -197,6 +197,8 @@ export interface RuntimePool {
     workers: number;
     launched: number;
     reused: number;
+    /** Worker exits with no clean OS status, including forced termination. */
+    unconfirmedExits: number;
     closed: boolean;
     runtimes: Array<{
       engine: Backend;

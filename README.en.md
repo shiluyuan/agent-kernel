@@ -6,7 +6,7 @@
 
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
-**Source preview on main** · Worker and Client 0.8.0-rc.1 with Host 0.6.0-rc.1 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.
+**[Release candidate v0.8.0-rc.2](docs/releases/v0.8.0-rc.2.md)** · Worker and Client 0.8.0-rc.2 with Host 0.6.0-rc.2 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.
 
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By default, Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 

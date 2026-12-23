@@ -1,5 +1,6 @@
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
+import { createHandoff } from "./dsh-handoff.mjs";
 import { openHost } from "./dsh-host.mjs";
 import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -8,7 +9,7 @@ const visible = (blocks) =>
     .filter((b) => b.type === "text")
     .map((b) => b.text)
     .join("");
-export async function openRuntime(config, pooled = false) {
+export async function openRuntime(config, pooled = false, retire) {
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
   const patches = [patch("./dsh-policy.yml")];
@@ -104,8 +105,11 @@ export async function openRuntime(config, pooled = false) {
         : {}),
     },
   });
+  let handoff;
   try {
     await harness.start();
+    if (process.env.DSH_HOME && (pooled || config.nativeSessionId))
+      handoff = await createHandoff(process.env.DSH_HOME, retire);
   } catch (error) {
     await bridge?.close();
     await harness.close();
@@ -113,14 +117,20 @@ export async function openRuntime(config, pooled = false) {
   }
   return {
     async close() {
-      await bridge?.close();
-      await harness.close();
+      try {
+        await bridge?.close();
+      } finally {
+        await harness.close();
+        await handoff?.close();
+      }
     },
-    async acquire(request, out) {
+    async acquire(request, out, signal) {
       const id = request.nativeSessionId;
+      if (id && !sessions.has(id)) await handoff?.acquire(id, signal);
       const session = id
         ? (sessions.get(id) ?? (await harness.resumeSession(id)))
         : harness.session();
+      if (!id) await handoff?.acquire(session.id, signal);
       if (active.has(session.id)) throw Error("DSH session is busy");
       active.set(session.id, out);
       try {

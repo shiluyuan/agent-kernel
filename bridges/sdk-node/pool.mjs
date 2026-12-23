@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { HandoffInterrupted } from "./dsh-handoff.mjs";
 import { createChannel } from "./bridge-channel.mjs";
 
 // Process configuration is immutable. Rust scopes the process to one trust
@@ -9,12 +10,12 @@ function profile({ nativeSessionId, capabilities, ...rest }) {
     capabilities: capabilities.filter((v) => v !== "native-resume").sort(),
   };
 }
-async function start(p) {
+async function start(p, retire) {
   const { openRuntime } =
     p.backend === "dsh"
       ? await import("./dsh.mjs")
       : await import("./claude.mjs");
-  return openRuntime(p, true);
+  return openRuntime(p, true, retire);
 }
 
 export function createPool(send) {
@@ -23,14 +24,22 @@ export function createPool(send) {
     runtime,
     draining = false;
   function launch(channel, p) {
-    const lane = { state: "preparing", failed: false };
+    const lane = {
+      state: "preparing",
+      failed: false,
+      admission: new AbortController(),
+    };
     const write = (frame) =>
       lane.releasing ? Promise.resolve() : send({ channel, frame });
     lane.port = createChannel(write);
     lanes.set(channel, lane);
-    function fail() {
+    function fail(error) {
+      // A refused handoff never entered the engine. Its release is known
+      // clean and must not quarantine an unrelated active sibling.
+      lane.failed = !(
+        lane.state === "preparing" && error instanceof HandoffInterrupted
+      );
       lane.state = "ended";
-      lane.failed = true;
       return write({ op: "error", message: "Native SDK execution failed" });
     }
     lane.task = (async () => {
@@ -40,10 +49,13 @@ export function createPool(send) {
       if (config && !isDeepStrictEqual(config, requested))
         throw Error("Runtime profile mismatch");
       config ??= requested;
-      runtime ??= start(p);
+      runtime ??= start(p, () => {
+        draining = true;
+        return send({ retire: true });
+      });
       const sdk = await runtime;
       if (lane.releasing) return;
-      lane.driver = await sdk.acquire(p, lane.port.out);
+      lane.driver = await sdk.acquire(p, lane.port.out, lane.admission.signal);
       lane.state = "ready";
       await write({
         op: "ready",
@@ -68,6 +80,7 @@ export function createPool(send) {
   // Release runs independently of the input reader. A blocked turn must never
   // prevent peers from receiving tool replies, cancellations or new input.
   async function release(channel, lane, cancel) {
+    lane.admission.abort();
     lane.port.close();
     let timer;
     const settle = async () => {
@@ -128,7 +141,10 @@ export function createPool(send) {
     },
     async close() {
       draining = true;
-      for (const lane of lanes.values()) lane.port.close();
+      for (const lane of lanes.values()) {
+        lane.admission.abort();
+        lane.port.close();
+      }
       const sdk = await runtime?.catch(() => null);
       await sdk?.close();
     },

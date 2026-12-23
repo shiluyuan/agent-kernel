@@ -3,16 +3,24 @@ import { memorySchema } from "./store-memories.mjs";
 import { operationsSchema } from "./operations.mjs";
 import { workspaceSchema } from "./store-workspace-index.mjs";
 
+// Keep the indexed expression identical to the automatic recovery predicate.
+// Rows created without an owner TTL retain their original touched timestamp.
+export const deadline = "touched + COALESCE(lease_ms, 0)";
+const duration = "lease_ms BIGINT CHECK (lease_ms BETWEEN 1 AND 86400000)";
+const migrateDuration = "ALTER TABLE ak_host_v1_sessions ADD COLUMN " + duration;
+
 // Identical schema and lock order for both backends. The owner is authenticated
 // by the caller. Private worker frames and tool inputs are never journalled.
 const schema = [
   `CREATE TABLE IF NOT EXISTS ak_host_v1_sessions (
      owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
      title TEXT NOT NULL, cursor_seq BIGINT NOT NULL DEFAULT 0,
-     native_id TEXT, active_lease TEXT, touched BIGINT NOT NULL,
+     native_id TEXT, active_lease TEXT, touched BIGINT NOT NULL, ${duration},
      PRIMARY KEY (owner_id, session_id))`,
   `CREATE INDEX IF NOT EXISTS ak_host_v1_expiry
      ON ak_host_v1_sessions(touched) WHERE active_lease IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS ak_host_v1_deadline
+     ON ak_host_v1_sessions((${deadline})) WHERE active_lease IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS ak_host_v1_native_resume (
      owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
      binding_hash TEXT NOT NULL, native_id TEXT,
@@ -56,6 +64,9 @@ export async function sqlite(filename) {
     try {
       db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
       db.exec("BEGIN IMMEDIATE");
+      const columns = db.prepare("PRAGMA table_info(ak_host_v1_sessions)").all();
+      if (columns.length && !columns.some((column) => column.name === "lease_ms"))
+        db.exec(migrateDuration);
       for (const sql of schema) db.exec(sql);
       db.exec("COMMIT");
     } catch (error) {
@@ -126,6 +137,16 @@ export async function postgres(pool) {
           WHERE n.nspname=current_schema() AND left(c.relname,11)='ak_host_v1_'`,
       )).map((row) => row.relname),
     );
+    if (existing.has("ak_host_v1_sessions")) {
+      // Check the catalog before issuing ALTER. Even ADD COLUMN IF NOT EXISTS
+      // would request ACCESS EXCLUSIVE on every service startup.
+      const column = await query(
+        `SELECT 1 FROM pg_catalog.pg_attribute
+         WHERE attrelid='ak_host_v1_sessions'::regclass
+           AND attname='lease_ms' AND NOT attisdropped`,
+      );
+      if (!column.length) await query(migrateDuration);
+    }
     for (const sql of schema) {
       const name = /^CREATE (?:TABLE|INDEX) IF NOT EXISTS (ak_host_v1_[a-z0-9_]+)\b/.exec(sql)?.[1];
       if (!name || !existing.has(name)) await query(sql);

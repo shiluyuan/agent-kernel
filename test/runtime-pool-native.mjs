@@ -22,9 +22,14 @@ const source = resolve(import.meta.dirname, "..");
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(source, "target/release/agent-kernel"),
 );
-const wireModel = "deepseek-v4.1-flash"; // Protocol alias only. No remote gateway.
+const remote = process.argv.includes("--responses");
+const wireModel = remote ? process.env.KERNEL_MODEL : "deepseek-v4.1-flash";
 const qwen = process.argv.includes("--qwen");
-const codes = ["BOX-739", "BOX-284"];
+if (remote && (qwen || process.argv.includes("--faults")))
+  throw Error("Run --responses by itself");
+const codes = remote
+  ? [0, 1].map(() => "BOX-" + randomUUID().slice(0, 8).toUpperCase())
+  : ["BOX-739", "BOX-284"];
 const first = codes.map(
   (code) =>
     "The project receipt is " +
@@ -33,13 +38,16 @@ const first = codes.map(
 );
 const follow =
   "What is the project receipt from the previous message? Reply with the receipt only.";
-const stopPrompt = "Wait until I ask you to continue.";
 
 async function load() {
+  if (remote) {
+    const { receiptRelay } = await import("./support/streamed-receipts.mjs");
+    return { stream: receiptRelay(wireModel), close() {} };
+  }
   if (!qwen)
     return {
-      answer: async (prompts) =>
-        codes.find((c) => prompts.join(" ").includes(c)),
+      answer: async ({ prompts }) =>
+        codes[first.findIndex((prompt) => prompts.includes(prompt))],
       close() {},
     };
   const { getLlama, LlamaLogLevel, LlamaChatSession } = await import(
@@ -59,16 +67,25 @@ async function load() {
     });
     const context = await model.createContext({
       contextSize: 2048,
+      sequences: 2,
       threads: 3,
     });
     return {
       close: () => llama.dispose(),
-      async answer(prompts) {
+      async answer({ prompts, previous }) {
         const chat = new LlamaChatSession({
           contextSequence: context.getSequence(),
         });
         try {
-          const raw = await chat.prompt(prompts.join("\n") + " /no_think", {
+          // Use the original first exchange from the wire for context, keeping
+          // its roles separate from the current question. Do not feed the
+          // model any expected answers, agent instructions or test metadata.
+          if (previous.length)
+            chat.setChatHistory([
+              { type: "user", text: prompts[0] },
+              { type: "model", response: [previous[0]] },
+            ]);
+          const raw = await chat.prompt(prompts.at(-1) + " /no_think", {
             maxTokens: 40,
             temperature: 0,
             seed: 123,
@@ -150,22 +167,23 @@ async function exercise(backend, inference) {
       for await (const chunk of req) raw += chunk;
       const body = JSON.parse(raw),
         history = body.messages ?? body.input ?? [];
-      const prompts = [];
+      const prompts = [],
+        previous = [];
       let lastUserText;
       for (const u of history)
-        if (u.role === "user")
+        if (u.role === "user" || u.role === "assistant")
           for (const part of Array.isArray(u.content)
             ? u.content
             : [u.content]) {
             const text = typeof part === "string" ? part : part?.text;
-            // Omit agent instructions. The optional model sees only the test's
-            // user turns. Each request receives a new, empty inference context.
-            if (typeof text === "string") {
-              lastUserText = text;
-              for (const phrase of [...first, follow, stopPrompt]) {
-                if (text.includes(phrase)) prompts.push(phrase);
-              }
+            if (typeof text !== "string") continue;
+            if (u.role === "assistant") {
+              if (text.trim()) previous.push(text.trim());
+              continue;
             }
+            lastUserText = text;
+            for (const match of text.matchAll(/\[turn-\d+-\d+\] ([^\n]+)/g))
+              prompts.push(match[1].trim());
           }
       if (!prompts.length) {
         res.writeHead(422).end();
@@ -176,13 +194,21 @@ async function exercise(backend, inference) {
       );
       assert.equal(matches.length, 1, "Missing or crossed session marker");
       const i = codes.indexOf(matches[0]);
-      assert.ok(prompts.includes(first[i]));
+      assert.equal(prompts[0], first[i]);
+      if (round > 1) {
+        assert.equal(
+          previous[0],
+          codes[i],
+          "Missing historical assistant response",
+        );
+        assert.equal(prompts.at(-1), follow);
+      }
       assert.ok(
         lastUserText?.includes(inputs[i].input),
         "Current user turn is missing, stale or misrouted",
       );
       assert.ok(!requests.has(i), "Duplicate model submission");
-      requests.set(i, { prompts, res, body, ms: Date.now() - start });
+      requests.set(i, { prompts, previous, res, body, ms: Date.now() - start });
     } catch (e) {
       errors.push(e);
       res.writeHead(500).end();
@@ -198,12 +224,49 @@ async function exercise(backend, inference) {
   }
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  let pool = createRuntimePool({ maxWorkers: 2, idleMs: 90000 }),
+  async function generate(i) {
+    const request = requests.get(i);
+    if (inference.stream) {
+      const answer = await inference.stream(request, round === 3 && i === 0);
+      assert.ok(answer === codes[i], "Wrong response or native history");
+      return;
+    }
+    const answer = await inference.answer(request);
+    assert.equal(answer, codes[i], "Wrong native history or model output");
+    if (round !== 3 || i !== 0) return reply(request, answer);
+    // Keep the model socket open after delivering a real text delta.
+    let paused = false;
+    reply(
+      {
+        ...request,
+        res: {
+          writeHead: (...args) => request.res.writeHead(...args),
+          write(frame) {
+            if (!paused) request.res.write(frame);
+            if (
+              /^event: (response[.]output_text[.]delta|content_block_delta)/.test(
+                frame,
+              )
+            )
+              paused = true;
+          },
+          end() {},
+        },
+      },
+      answer.slice(0, 5),
+    );
+  }
+  let secondary;
+  let pool = createRuntimePool({
+      maxWorkers: 2,
+      idleMs: remote ? 240000 : 90000,
+    }),
     previousPids;
   try {
     const relay = {
       origin: "http://127.0.0.1:" + server.address().port,
       token,
+      model: wireModel,
     };
     const { program, cwd } = await goRuntime(
       backend,
@@ -227,59 +290,86 @@ async function exercise(backend, inference) {
             capabilities: ["stream", "native-resume"],
           },
         },
-        timeoutSeconds: 90,
+        timeoutSeconds: remote ? 165 : 90,
       }),
       { mode: 0o600 },
     );
-    for (round = 1; round <= 5; round++) {
-      if (round === 5) {
+    const coldRound = backend === "dsh" ? 6 : 5;
+    for (round = 1; round <= coldRound; round++) {
+      const migrating = backend === "dsh" && round === 5;
+      if (round === coldRound) {
+        await secondary?.close();
+        if (secondary) assert.equal(secondary.stats().unconfirmedExits, 0);
         await pool.close();
+        assert.equal(pool.stats().unconfirmedExits, 0);
         assert.equal(pool.stats().workers, 0);
         pool = createRuntimePool({ maxWorkers: 2 });
       }
       requests.clear();
       const events = [];
       const store = await openSqliteStore(join(home, "history.sqlite"));
-      const host = await createAgentHost({
-        store,
-        onError: (e) => errors.push(e),
-        createClient: (o) =>
-          createKernelClient({
-            ...o,
-            commitEvent: async (e, signal) => {
-              events.push(e);
-              await o.commitEvent(e, signal);
+      const openHost = (store, runtimePool, leaseMs) =>
+        createAgentHost({
+          store,
+          leaseMs,
+          onError: (e) => errors.push(e),
+          createClient: (o) =>
+            createKernelClient({
+              ...o,
+              commitEvent: async (e, signal) => {
+                events.push(e);
+                await o.commitEvent(e, signal);
+              },
+            }),
+          configure: () => ({
+            resume: true,
+            clientOptions: { runtimePool, binary, config, env: {} },
+            execution: {
+              backend,
+              model: wireModel,
+              workspaceRef: "project",
+              policyRef: "main",
+              requiredCapabilities: ["stream", "native-resume"],
             },
           }),
-        configure: () => ({
-          resume: true,
-          clientOptions: { runtimePool: pool, binary, config, env: {} },
-          execution: {
-            backend,
-            model: wireModel,
-            workspaceRef: "project",
-            policyRef: "main",
-            requiredCapabilities: ["stream", "native-resume"],
-          },
-        }),
-      });
+        });
+      const host = await openHost(store, pool, 60000);
+      let peer, peerStore;
       try {
         inputs = first.map((question, i) => {
-          const prompt =
-            round === 1
-              ? question
-              : round === 3 && i === 0
-                ? stopPrompt
-                : follow;
+          const prompt = round === 1 ? question : follow;
           return {
             clientRequestId: randomUUID(),
             input: `[turn-${round}-${i}] ${prompt}`,
           };
         });
         start = Date.now();
-        const runs = await Promise.all(
-          scopes.map((s, i) => host.start(s, inputs[i])),
-        );
+        const runs = [];
+        if (migrating) {
+          // Keep B in flight while a second service asks to resume A. Shared
+          // durable state, independent pools and separate native processes.
+          runs[1] = await host.start(scopes[1], inputs[1]);
+          await until(() => requests.has(1));
+          await wait(3200);
+          secondary = createRuntimePool({ maxWorkers: 1 });
+          peerStore = await openSqliteStore(join(home, "history.sqlite"));
+          peer = await openHost(peerStore, secondary, 3000);
+          assert.equal(
+            (await peer.history(scopes[1])).active?.runId,
+            runs[1].runId,
+          );
+          runs[0] = await peer.start(scopes[0], inputs[0]);
+          await until(() => pool.stats().runtimes.some((s) => s.retiring));
+          assert.ok(!requests.has(0), "New writer opened before B drained");
+          await generate(1);
+          await until(() => pool.stats().workers === 0);
+        } else {
+          runs.push(
+            ...(await Promise.all(
+              scopes.map((s, i) => host.start(s, inputs[i])),
+            )),
+          );
+        }
         assert.notEqual(runs[0].runId, runs[1].runId);
         assert.equal(
           (await host.start(scopes[0], inputs[0])).runId,
@@ -292,36 +382,45 @@ async function exercise(backend, inference) {
           }),
           { code: "BUSY" },
         );
-        // The endpoint withholds both responses until both sessions are in flight.
+        // Handoff intentionally waits for the old writer before starting A.
         await until(() => requests.size === 2);
         const facts = (i, type) =>
           events.filter((e) => e.runId === runs[i].runId && e.type === type);
         const pids = scopes.map(
           (_, i) => facts(i, "runtime.process_bound")[0].data.pid,
         );
-        assert.equal(new Set(pids).size, backend === "claude" ? 2 : 1);
+        assert.equal(
+          new Set(pids).size,
+          backend === "claude" || migrating ? 2 : 1,
+        );
         if (round === 2) assert.deepEqual(pids, previousPids);
-        if (round === 5)
+        if (migrating) {
+          assert.notEqual(pids[0], previousPids[0]);
+          assert.equal(pids[1], previousPids[1]);
+        }
+        if (round === coldRound)
           assert.ok(pids.every((pid) => !previousPids.includes(pid)));
         previousPids = pids;
         if (round === 3) {
+          await generate(0);
+          await until(() =>
+            facts(0, "message.delta").some((e) =>
+              remote
+                ? e.data.text?.length > 0
+                : e.data.text === codes[0].slice(0, 5),
+            ),
+          );
           await host.cancel(scopes[0], runs[0].runId);
           await until(async () => !(await host.history(scopes[0])).active);
           assert.ok((await host.history(scopes[1])).active);
         }
+        await Promise.all(
+          (migrating ? [0] : round === 3 ? [1] : [0, 1]).map(generate),
+        );
         for (const i of [0, 1]) {
-          const request = requests.get(i),
-            cancelled = round === 3 && i === 0;
-          if (!cancelled) {
-            const answer = await inference.answer(request.prompts);
-            assert.equal(
-              answer,
-              codes[i],
-              "Wrong native history or model output",
-            );
-            reply(request, answer);
-          }
+          const cancelled = round === 3 && i === 0;
           await until(async () => !(await host.history(scopes[i])).active);
+          if (cancelled) assert.equal(facts(i, "message.completed").length, 0);
           const terminal = facts(i, "run.closed");
           assert.equal(terminal.length, 1);
           assert.equal(terminal[0].data.cleanup, "confirmed");
@@ -343,12 +442,15 @@ async function exercise(backend, inference) {
           JSON.stringify({
             backend,
             round,
-            inference: qwen ? "local GGUF" : "fixture",
+            inference: remote ? wireModel : qwen ? "local GGUF" : "fixture",
+            migrating,
             activeProcesses: new Set(pids).size,
             requestMs: [0, 1].map((i) => requests.get(i).ms),
           }),
         );
       } finally {
+        await peer?.close();
+        await peerStore?.close();
         await host.close();
         await store.close();
       }
@@ -360,6 +462,7 @@ async function exercise(backend, inference) {
       "concurrent sessions, reuse, isolated cancel, warm and cold resume",
     );
   } finally {
+    await secondary?.close();
     await pool.close();
     server.closeAllConnections();
     server.close();
@@ -368,8 +471,22 @@ async function exercise(backend, inference) {
 }
 const inference = await load();
 try {
-  for (const engine of ["dsh", "claude", "codex"])
-    await exercise(engine, inference);
+  if (process.argv.includes("--faults")) {
+    const { faults } = await import("./support/native-pool-faults.mjs");
+    await faults({
+      inference,
+      binary,
+      wireModel,
+      codes,
+      first,
+      codex:
+        process.env.KERNEL_CODEX_BIN ??
+        join(source, "bridges/codex-cli/node_modules/.bin/codex"),
+    });
+  } else {
+    for (const engine of ["dsh", "claude", "codex"])
+      await exercise(engine, inference);
+  }
 } finally {
   await inference.close();
 }

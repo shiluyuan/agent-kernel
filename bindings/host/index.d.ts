@@ -132,6 +132,8 @@ export interface WorkspaceHostStore extends HostStore {
 export interface HostStore extends ToolStore {
   /** Durable, lease-fenced native identity verification. Required for native resume. */
   readonly scopedNativeResume?: true;
+  /** Persist the admitting Host's TTL and use it in relative recovery sweeps. */
+  readonly perLeaseExpiry?: true;
   begin(
     request: RunLease & {
       clientRequestId: string;
@@ -139,6 +141,8 @@ export interface HostStore extends ToolStore {
       title?: string;
       actorId?: string;
       questionId?: string;
+      /** Duration in ms for this lease only. Omit to use the recovery caller's TTL. */
+      leaseMs?: number;
       nativeResume?: { fingerprint: string; reset: boolean };
       events?: readonly StoreEvent[];
     },
@@ -164,6 +168,7 @@ export interface HostStore extends ToolStore {
     options?: { notStarted: boolean },
   ): Promise<boolean>;
   heartbeat(lease: RunLease): Promise<boolean>;
+  /** Relative sweeps use each lease's TTL if available. 'before' forces a touched cutoff. */
   recover(
     options: ({ before: number; leaseMs?: never } | { leaseMs: number; before?: never }) & {
       event?: StoreEvent;

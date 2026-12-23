@@ -98,6 +98,7 @@ export async function createKernelClient({
     binding,
     closing = false,
     starting,
+    watchdog,
     started = false,
     finished = false,
     failure;
@@ -108,6 +109,15 @@ export async function createKernelClient({
   });
   completion.catch(() => {});
   const exited = once(child, "close").catch(() => {});
+  function interruptTransport() {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    // A logical client never sends an OS signal to a shared worker.
+    if (child.abandon) return child.abandon();
+    child.kill("SIGTERM");
+    const fallback = setTimeout(() => child.kill("SIGKILL"), 5000);
+    fallback.unref();
+    exited.then(() => clearTimeout(fallback));
+  }
   const write = (frame) => writeLine(JSON.stringify(frame));
   const writeLine = (line) =>
     new Promise((resolve, reject) =>
@@ -214,7 +224,9 @@ export async function createKernelClient({
     });
   } catch (e) {
     fatal(e);
-    await exited;
+    // Preserve the request deadline even if a failed worker ignores EOF.
+    // The pool still owns the worker slot until the OS confirms exit.
+    interruptTransport();
     throw e;
   }
   return {
@@ -231,6 +243,18 @@ export async function createKernelClient({
       child.check?.(spec);
       binding = bindSource(binding, spec);
       lease = { executionId: binding.executionId, epoch: binding.epoch };
+      // Rust enforces the execution deadline. An unresponsive worker may
+      // never emit run.closed, so bound the wait outside that process too.
+      if (child.executionMs && !watchdog) {
+        watchdog = setTimeout(() => {
+          fatal(Error("Kernel execution deadline exceeded without completion"));
+          interruptTransport();
+        }, child.executionMs + 12000);
+        watchdog.unref();
+        const clear = () => clearTimeout(watchdog);
+        completion.then(clear, clear);
+        exited.then(clear);
+      }
       starting = request("run.start", spec);
       const ack = await starting;
       started = true;
@@ -277,13 +301,7 @@ export async function createKernelClient({
             acknowledged,
           );
           fatal(error);
-          // EOF and SIGTERM both enter the Rust worker's native process-group cleanup.
-          if (child.exitCode === null && child.signalCode === null) {
-            child.kill("SIGTERM");
-            const fallback = setTimeout(() => child.kill("SIGKILL"), 5000);
-            fallback.unref();
-            exited.then(() => clearTimeout(fallback));
-          }
+          interruptTransport();
           reject(error);
         }, closeTimeoutMs);
       });
@@ -304,6 +322,8 @@ export async function createKernelClient({
         } finally {
           child.stdin.end();
           await exited;
+          if (!failure && child.abandon && child.exitCode !== 0)
+            throw Error("Kernel channel closed without acknowledgement");
         }
       };
       closePromise = Promise.race([deadline, shutdown()]).finally(() =>

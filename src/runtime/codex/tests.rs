@@ -1,6 +1,10 @@
 use super::*;
 type Inbox = mpsc::Receiver<Result<Value>>;
 
+fn router() -> Router {
+    Router::new(json!({"userAgent":"test"}), watch::channel(false).0)
+}
+
 fn open(r: &mut Router, name: &str, capacity: usize) -> Inbox {
     let (sink, rx) = mpsc::channel(capacity);
     r.command(Command::Open {
@@ -61,7 +65,7 @@ fn callback(name: &str, turn: &str, id: u64) -> Value {
 
 #[test]
 fn out_of_order_responses_reuse_local_ids_and_never_broadcast() {
-    let mut r = Router::new(json!({"userAgent":"test"}));
+    let mut r = router();
     let mut a = open(&mut r, "a", 8);
     let mut b = open(&mut r, "b", 8);
     for lane in ["a", "b"] {
@@ -102,7 +106,7 @@ fn out_of_order_responses_reuse_local_ids_and_never_broadcast() {
 
 #[test]
 fn cancel_during_start_waits_for_matching_terminal_and_isolates_peer() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let _a = ready(&mut r, "a", 8);
     let mut b = running(&mut r, "b", 8);
     let id = request(&mut r, "a", 3, "turn/start", json!({"threadId":"a"}));
@@ -131,7 +135,7 @@ fn cancel_during_start_waits_for_matching_terminal_and_isolates_peer() {
 
 #[test]
 fn reserve_before_resume_and_reject_timed_out_thread() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let mut a = open(&mut r, "a", 4);
     let mut b = open(&mut r, "b", 4);
     let request_frame = json!({"id":2,"method":"thread/resume","params":{"threadId":"session"}});
@@ -157,7 +161,7 @@ fn reserve_before_resume_and_reject_timed_out_thread() {
 
 #[test]
 fn closed_reader_interrupts_only_its_turn_and_rejects_unanswered_callbacks() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let a = running(&mut r, "a", 1);
     let mut b = running(&mut r, "b", 4);
     r.receive(callback("a", "turn", 41)).unwrap();
@@ -173,7 +177,7 @@ fn closed_reader_interrupts_only_its_turn_and_rejects_unanswered_callbacks() {
 
 #[test]
 fn unsubscribe_only_idle_threads_and_discard_late_steering_receipts() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let mut active = running(&mut r, "active", 4);
     let mut late = Value::Null;
     for number in 0..=IDLE_THREADS {
@@ -197,6 +201,7 @@ fn unsubscribe_only_idle_threads_and_discard_late_steering_receipts() {
     r.receive(json!({"id":frame["id"],"result":{"status":"unsubscribed"}}))
         .unwrap();
     assert!(r.evicting.is_empty() && r.pending.is_empty());
+    assert!(!*r.retired.borrow() && r.next_deadline().is_none());
     r.receive(json!({"id":late,"result":{"turnId":"turn"}}))
         .unwrap();
     r.receive(callback("active", "stale", 3)).unwrap();
@@ -205,9 +210,86 @@ fn unsubscribe_only_idle_threads_and_discard_late_steering_receipts() {
     assert_eq!(got(&mut active), terminal("active", "turn"));
 }
 
+// Exercise the real idle-cache boundary with a long-running sibling present.
+fn churn(r: &mut Router, count: usize) {
+    for i in 0..count {
+        let name = format!("short-{i}");
+        let _short = running(r, &name, 4);
+        r.receive(terminal(&name, "turn")).unwrap();
+        assert!(release(r, &name).try_recv().unwrap());
+    }
+}
+
+fn finish_sibling(r: &mut Router, sibling: &mut Inbox) {
+    r.receive(callback("active", "turn", 42)).unwrap();
+    assert_eq!(got(sibling), callback("active", "turn", 42));
+    write(r, "active", json!({"id":42,"result":{"success":true}}));
+    assert_eq!(r.out.pop().unwrap()["result"]["success"], true);
+    let mut end = terminal("active", "turn");
+    end["params"]["turn"]["status"] = json!("completed");
+    r.receive(end.clone()).unwrap();
+    assert_eq!(got(sibling), end);
+    assert!(release(r, "active").try_recv().unwrap());
+    assert!(r.lanes.is_empty() && r.out.is_empty());
+}
+
+#[test]
+fn rejected_or_malformed_unsubscribe_drains_without_interrupting_a_turn() {
+    for mut reply in [
+        json!({"error":{"code":-32000}}),
+        json!({"result":{"status":"unexpected"}}),
+    ] {
+        let mut r = router();
+        let admission = r.retired.subscribe();
+        let mut active = running(&mut r, "active", 4);
+        churn(&mut r, IDLE_THREADS + 1);
+        reply["id"] = r.out.pop().unwrap()["id"].clone();
+        r.receive(reply).unwrap();
+        assert!(*admission.borrow() && r.unavailable("short-0"));
+        assert!(r.evicting.is_empty() && r.next_deadline().is_none());
+        finish_sibling(&mut r, &mut active);
+    }
+}
+
+#[test]
+fn missing_unsubscribe_receipt_expires_and_late_success_does_not_unfence() {
+    let mut r = router();
+    let mut active = running(&mut r, "active", 4);
+    churn(&mut r, IDLE_THREADS + 1);
+    let frame = r.out.pop().unwrap();
+    let deadline = r.next_deadline().unwrap();
+    r.expire(deadline - Duration::from_millis(1));
+    assert!(!*r.retired.borrow() && r.evicting.len() == 1);
+    r.expire(deadline);
+    assert!(*r.retired.borrow() && r.next_deadline().is_none());
+    r.receive(json!({"id":frame["id"],"result":{"status":"unsubscribed"}}))
+        .unwrap();
+    assert!(r.unavailable("short-0"));
+    finish_sibling(&mut r, &mut active);
+}
+
+#[test]
+fn full_unsubscribe_backlog_stops_admission_but_preserves_the_active_turn() {
+    let mut r = router();
+    let mut active = running(&mut r, "active", 4);
+    churn(&mut r, IDLE_THREADS + MAX_EVICTIONS);
+    assert!(*r.retired.borrow());
+    assert_eq!(r.evicting.len(), MAX_EVICTIONS);
+    assert_eq!(r.idle.len(), IDLE_THREADS);
+    let sent = std::mem::take(&mut r.out);
+    assert_eq!(sent.len(), MAX_EVICTIONS);
+    finish_sibling(&mut r, &mut active);
+    for frame in sent {
+        assert_eq!(frame["method"], "thread/unsubscribe");
+        r.receive(json!({"id":frame["id"],"result":{"status":"notLoaded"}}))
+            .unwrap();
+    }
+    assert!(*r.retired.borrow() && r.evicting.is_empty());
+}
+
 #[test]
 fn resume_identity_drift_retires_connection_without_exposing_another_thread() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let mut a = open(&mut r, "a", 4);
     let mut b = running(&mut r, "b", 4);
     let id = request(&mut r, "a", 2, "thread/resume", json!({"threadId":"a"}));
@@ -223,7 +305,7 @@ fn resume_identity_drift_retires_connection_without_exposing_another_thread() {
 
 #[test]
 fn contradictory_or_unrecognized_terminal_cannot_confirm_cancellation() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let _rx = running(&mut r, "a", 4);
     let mut done = release(&mut r, "a");
     let mut conflicting = terminal("a", "stale");
@@ -238,7 +320,7 @@ fn contradictory_or_unrecognized_terminal_cannot_confirm_cancellation() {
 
 #[test]
 fn corrupt_duplicate_inflight_reverse_id_is_never_forwarded() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let mut a = running(&mut r, "a", 4);
     let b = running(&mut r, "b", 4);
     r.receive(callback("a", "turn", 12)).unwrap();
@@ -249,7 +331,7 @@ fn corrupt_duplicate_inflight_reverse_id_is_never_forwarded() {
 
 #[tokio::test]
 async fn rapid_deltas_survive_scheduling_delay_without_holding_peer() {
-    let mut r = Router::new(Value::Null);
+    let mut r = router();
     let mut a = running(&mut r, "a", 64);
     let mut b = running(&mut r, "b", 64);
     for index in 0..512 {
