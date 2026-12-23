@@ -3,7 +3,14 @@ import test from "node:test";
 import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
 import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
 
-function profile(sessionId, revision = "rev-1", ownerId = "owner-a", backend = "dsh", effort = undefined) {
+function profile(
+  sessionId,
+  revision = "rev-1",
+  ownerId = "owner-a",
+  backend = "dsh",
+  effort = undefined,
+  route = {},
+) {
   return createRuntimeProfile({
     ownerId,
     actorId: "actor-a",
@@ -12,7 +19,9 @@ function profile(sessionId, revision = "rev-1", ownerId = "owner-a", backend = "
     sessionId,
     workspaceRef: "workspace-a",
     policyRef: "policy-a",
-    model: "model-a",
+    model: route.model ?? "model-a",
+    modelRef: route.modelRef,
+    providerRef: route.providerRef,
     reasoningEffort: effort,
     requiredCapabilities: ["stream"],
   });
@@ -242,5 +251,75 @@ test("manager continues a conversation across harness and model changes from dur
     }),
     (error) => error.code === "RUNTIME_NATIVE_RESUME_FORBIDDEN",
   );
+  await manager.close();
+});
+
+
+test("continues one conversation through DSH, Codex and Claude routes", async () => {
+  const pool = fakePool();
+  const starts = [];
+  const closes = [];
+  const manager = createRuntimeManager({
+    runtimePool: pool,
+    binary: "/kernel",
+    config: "/config",
+    createClient: async (options) => ({
+      completion: Promise.resolve(),
+      async start(spec) {
+        starts.push({ backend: spec.backend, model: spec.model, modelRef: spec.modelRef, providerRef: spec.providerRef, reasoningEffort: spec.reasoningEffort, history: spec.history });
+      },
+      async close() {
+        closes.push(options.runtimeProfile.runtimeSpec.backend);
+      },
+    }),
+  });
+  const first = await manager.open({
+    profile: profile("conversation-2", "rev-1", "owner-a", "dsh", "low", {
+      model: "deepseek-v4-flash",
+      modelRef: "deepseek-flash",
+      providerRef: "litellm-openai",
+    }),
+    commitEvent() {},
+  });
+  const history = [{ role: "user", content: "Start with the dataset" }, { role: "assistant", content: "I will inspect it." }];
+  const second = await manager.continue(first, {
+    profile: profile("conversation-2", "rev-2", "owner-a", "codex", "high", {
+      model: "gpt-5.6-luna",
+      modelRef: "gpt-luna",
+      providerRef: "litellm-openai",
+    }),
+    history,
+    start: { executionId: "exec-codex", epoch: "2", runId: "run-codex", input: "Continue with GPT" },
+  });
+  const third = await manager.continue(second, {
+    profile: profile("conversation-2", "rev-3", "owner-a", "claude", "max", {
+      model: "gpt-5.6-luna",
+      modelRef: "gpt-luna",
+      providerRef: "litellm-anthropic",
+    }),
+    history: [...history, { role: "assistant", content: "The dataset is ready." }],
+    start: { executionId: "exec-claude", epoch: "3", runId: "run-claude", input: "Continue with Claude" },
+  });
+  assert.equal(first.sessionId, second.sessionId);
+  assert.equal(second.sessionId, third.sessionId);
+  assert.deepEqual(closes, ["dsh", "codex"]);
+  assert.deepEqual(starts.map(({ history: _history, ...route }) => route), [
+    {
+      backend: "codex",
+      model: "gpt-5.6-luna",
+      modelRef: "gpt-luna",
+      providerRef: "litellm-openai",
+      reasoningEffort: "high",
+    },
+    {
+      backend: "claude",
+      model: "gpt-5.6-luna",
+      modelRef: "gpt-luna",
+      providerRef: "litellm-anthropic",
+      reasoningEffort: "max",
+    },
+  ]);
+  assert.deepEqual(starts[0].history, history);
+  assert.equal(starts[1].history.length, 3);
   await manager.close();
 });
