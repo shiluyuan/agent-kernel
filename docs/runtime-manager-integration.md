@@ -111,6 +111,76 @@ const profile = createRuntimeProfile({
 
 工具创建后台任务后要先保存任务的幂等键和聊天卡片，再向模型返回工具结果。重复的原生 call ID 只能得到一个业务任务。
 
+## 工具、MCP 和技能的快速接入
+
+三类能力共用同一个 `RuntimeProfile`，授权来源保持分离。产品请求只选择服务端已经登记的名字，工具定义、MCP 地址、进程参数、凭据和技能文件路径都留在 Kernel 配置或扩展注册表中。
+
+```js
+const profile = createRuntimeProfile({
+  ownerId: `agent:${agentId}`,
+  actorId: `user:${userId}`,
+  revision: policy.revision,
+  backend: "dsh",
+  sessionId: `conversation:${conversationId}`,
+  workspaceRef: "project",
+  policyRef: "analysis",
+  model: policy.model,
+  requiredCapabilities: ["stream", "callback-tools", "mcp", "skills"],
+  skills: ["review"],
+  tools: [
+    { name: "create_task", transport: "callback" },
+    { name: "read_note", transport: "mcp" },
+  ],
+});
+
+const lease = await manager.open({
+  profile,
+  commitEvent,
+  invokeTool: async (request, signal) => {
+    // Recheck authorization and use request.operationId as the idempotency key.
+    return taskService.create(request.input, { operationId: request.operationId, signal });
+  },
+});
+```
+
+对应的受信 `policyRef` 可以这样登记能力。示例中的 MCP 命令、工具 schema 和技能路径由部署服务生成，浏览器不能覆盖这些字段。
+
+```json
+{
+  "backends": ["dsh"],
+  "workspaces": ["project"],
+  "capabilities": ["stream", "callback-tools", "mcp", "skills"],
+  "tools": {
+    "create_task": {
+      "description": "Create one background task",
+      "inputSchema": { "type": "object", "additionalProperties": true }
+    },
+    "read_note": {
+      "description": "Read an approved note",
+      "mcpServer": "notes",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "mcpServers": {
+    "notes": {
+      "type": "stdio",
+      "command": "/srv/agent/bin/notes-mcp",
+      "args": ["--policy", "analysis"]
+    }
+  },
+  "skills": {
+    "review": "/srv/agent/skills/review/SKILL.md"
+  }
+}
+```
+
+`callback` 工具经过 Host 的 `invokeTool`，适合写入任务、审批和业务数据库。`mcp` 工具由 Kernel 按受信策略连接 MCP server，工具调用仍通过事件回到 Host。`skills` 只允许策略中登记的规范 `SKILL.md`，模型能力选择不能改变文件路径。需要动态管理时，使用 `listExtensions` 和 `applyExtension`，并把返回的 registry revision 放进 `RuntimeProfile.extensionRevision`。这样 Ark、Loom 和 MRI 只需更换 profile 映射和业务回调，就能复用同一套 Agent 接入流程。
+
 ## Pool 和 Host 的组合
 
 Runtime Pool 在服务启动时创建一次。Host 在每次接单时将租约身份和取消信号传给 `createKernelClient`。下面的组合沿用现有 Node API，Manager 可以把它封装成产品无关的 `openService`。

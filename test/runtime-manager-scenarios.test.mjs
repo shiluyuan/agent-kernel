@@ -86,3 +86,31 @@ test("manager admits each product scenario through the same lease contract", asy
     await manager.close();
   }
 });
+
+test("manager forwards the capability bundle without moving secrets into the profile", async () => {
+  const calls = [];
+  const manager = createRuntimeManager({
+    binary: "/kernel",
+    config: "/config",
+    createClient: async (options) => {
+      calls.push(options);
+      return { completion: Promise.resolve(), async close() {} };
+    },
+  });
+  const profile = scenarioProfile(runtimeManagerScenarios[0], "capabilities");
+  const lease = await manager.open({ profile, commitEvent() {} });
+  try {
+    const spec = calls[0].runtimeProfile.runtimeSpec;
+    assert.deepEqual(spec.requiredCapabilities, ["stream", "callback-tools"]);
+    assert.deepEqual(spec.tools, [
+      { name: "read_volume", transport: "callback" },
+      { name: "write_annotation", transport: "callback" },
+    ]);
+    assert.equal(Object.hasOwn(spec, "mcpServers"), false);
+    assert.equal(Object.hasOwn(spec, "apiKey"), false);
+    assert.equal(Object.hasOwn(spec, "credentials"), false);
+  } finally {
+    await lease.close();
+    await manager.close();
+  }
+});
