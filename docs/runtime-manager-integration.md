@@ -254,6 +254,37 @@ const health = manager.stats();
 await manager.close();
 ```
 
+## 在同一对话中切换模型、Harness 和思考强度
+
+模型供应商和 Harness 是两个独立的选择维度。`RuntimeProfile.backend` 选择协议 Harness，例如 `codex`、`claude` 或 `dsh`。`RuntimeProfile.model` 和 `RuntimeProfile.reasoningEffort` 描述模型路由，由部署侧的模型网关映射到 OpenAI、Anthropic、DeepSeek 或 LiteLLM。Kernel 不把某个模型名绑定到某个 Harness。
+
+一轮已经结束后，如果产品要更换模型、Harness 或思考强度，使用 Manager 的 `continue`。它会先关闭旧 native runtime，再用持久化的对话历史打开新 runtime，并自动调用新 client 的 `start`。新的 execution 必须生成新的 `executionId`、`runId` 和 `epoch`。`nativeSessionId` 会被明确拒绝，避免把 Codex、Claude 和 DSH 的原生会话标识跨 Harness 复用。
+
+```js
+const nextProfile = createRuntimeProfile({
+  ...profileInput,
+  backend: "codex",
+  model: "gpt-5.6-luna",
+  reasoningEffort: "high",
+});
+
+const next = await manager.continue(lease, {
+  profile: nextProfile,
+  history: conversationStore.messages(conversationId),
+  start: {
+    executionId: randomUUID(),
+    epoch: String(nextEpoch),
+    runId: randomUUID(),
+    input: "继续完成刚才的分析",
+    requiredCapabilities: ["stream"],
+  },
+});
+await next.completion;
+await next.close();
+```
+
+`continue` 要求新 profile 保持相同的 `ownerId` 和 `sessionId`。历史必须来自受信的对话 Store，并且只包含 `user` 和 `assistant` 消息。工具回执、审批和文件状态应由产品按自己的持久化协议重新注入。这样切换模型时保留的是对话事实，切换 Harness 时不会泄漏上一套引擎的 native 状态。
+
 省略 `runtimePool` 时 Manager 会创建并拥有一个池，`manager.close()` 会等待打开中的 route、关闭所有 lease、再关闭池。传入外部 Pool 时由应用决定池的最后关闭时机，也可显式设置 `ownsPool: true`。Manager 的 `sessions` 和 `opening` 是本进程视图，不能代替多实例全局配额。
 
 模型网关和工具回调需要按 lane 保持独立上下文时，再为稳定 profile 创建 `createRouteMultiplexer`。它按 session 和 execution lease 隔离回调，profile revision 旋转会使旧 lane 进入 stale 并停止新请求。Manager 负责进程租约，Route Multiplexer 负责进程内的模型与工具路由，两者不应把浏览器字段直接变成凭据或环境变量。

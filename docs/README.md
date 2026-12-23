@@ -1,6 +1,6 @@
 # Agent Kernel 开发文档
 
-**源码预览**　[进程复用与多会话限额](runtime-pool.md) · [Session Resource Manager](session-resources.md) · [Driver SPI 与规范化事件日志](driver-spi.md) · [Luna 真实模型验收](luna-acceptance.md) · [Runtime Manager 接入约定](runtime-manager-integration.md) · [Agent Bundle 快速组装](agent-bundles.md) · [原生续接、取消恢复与升级迁移](host-native-resume.md)
+**源码预览**　[进程复用与多会话限额](runtime-pool.md) · [模型网关与 Harness 解耦](model-routing.md) · [Session Resource Manager](session-resources.md) · [Driver SPI 与规范化事件日志](driver-spi.md) · [Luna 真实模型验收](luna-acceptance.md) · [Runtime Manager 接入约定](runtime-manager-integration.md) · [Agent Bundle 快速组装](agent-bundles.md) · [原生续接、取消恢复与升级迁移](host-native-resume.md)
 
 [分组会话、回执与单轮分享](workspace-service.md)
 
@@ -16,7 +16,7 @@
 | 安装与选版本 | [从空目录启动](first-run.md) | [0.7.0 版本说明](releases/v0.7.0.md) · [升级与回退](releases/v0.7.0.md#升级与回退) |
 | 复用宿主服务 | [接入流程](integration.md) · [架构和生命周期](architecture.md) | [Loom 与 Ark](host-scenarios.md) · [接入配套界面](first-run.md#启动配套界面) |
 | 实现其他语言的客户端 | [双向控制协议](host-protocol.md) | [事件与字段](runtime-events.md) · [中断、恢复与对账](operations.md) |
-| 选择引擎和模型服务 | [后端配置](backends.md) · [能力矩阵](external-apps.md) | [Codex](codex-native.md) · [Claude](claude-native.md) · [0.6.4 三引擎实测](engines-0.6.4.md) |
+| 选择引擎和模型服务 | [后端配置](backends.md) · [模型网关与 Harness 解耦](model-routing.md) · [能力矩阵](external-apps.md) | [Codex](codex-native.md) · [Claude](claude-native.md) · [0.6.4 三引擎实测](engines-0.6.4.md) |
 | 接入外部工具与技能 | [扩展注册表](extensions.md) | [按次选择和提示词模板](extensions.md#可选提示词模板) |
 | 拆分任务并保存进度 | [固定工作流](workflows.md) · [运行中追加步骤](dynamic-workflows.md) | [会话上下文和任务记忆](context.md) · [追踪和计量](telemetry.md) |
 | 上线与排查问题 | [部署验收](verify-deployment.md) | [Codex 部署探针](deployment-probe.md) · [ACP 恢复验证](acp-replay.md) |

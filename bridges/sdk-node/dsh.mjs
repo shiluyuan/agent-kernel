@@ -91,19 +91,27 @@ export async function openRuntime(config, pooled = false, retire) {
     dshHome: process.env.DSH_HOME,
     profile: "sdk-minimal",
     patches,
-    ...(responses ? { provider: "kernel-gateway" } : {}),
+    ...(responses
+      ? { provider: config.modelGateway?.provider ?? "kernel-gateway" }
+      : {}),
     model: config.model ?? undefined,
-    env: {
-      ...process.env,
-      ...bridge?.env,
-      AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
-        ? "1"
-        : "0",
-      ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
-      ...(config.systemPrompt
-        ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
-        : {}),
-    },
+    reasoningEffort: config.reasoningEffort ?? undefined,
+    env: (() => {
+      const env = { ...process.env };
+      const source = config.modelGateway?.apiKeyEnv ?? process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
+      if (source && !env.DSH_OPENAI_API_KEY && env[source]) env.DSH_OPENAI_API_KEY = env[source];
+      return {
+        ...env,
+        ...bridge?.env,
+        AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
+          ? "1"
+          : "0",
+        ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
+        ...(config.systemPrompt
+          ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
+          : {}),
+      };
+    })(),
   });
   let handoff;
   try {

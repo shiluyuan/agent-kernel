@@ -82,9 +82,12 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     rpc.bind(&thread)?;
     s.barrier("runtime.session_bound", json!({"nativeSessionId":thread}))
         .await?;
-    let r = rpc
-        .request(3, "turn/start", json!({"threadId":thread,"input":input}))
-        .await?;
+    let mut turn_options = json!({"threadId":thread,"input":input});
+    if let Some(effort) = &spec.reasoning_effort {
+        // Codex app-server calls the normalized thinking budget `effort`.
+        turn_options["effort"] = json!(effort);
+    }
+    let r = rpc.request(3, "turn/start", turn_options).await?;
     let turn = r["turn"]["id"]
         .as_str()
         .context("missing Codex turn id")?

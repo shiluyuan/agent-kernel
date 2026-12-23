@@ -100,7 +100,8 @@ fn profile(c: &Launch, shared: bool) -> Result<Value> {
         "session": (!shared).then_some(&s.session_id),
         "backend":s.backend, "workspace":s.workspace_ref, "dir":c.dir, "policy":s.policy_ref,
         "credential":s.credential_ref, "agent":s.agent_ref, "bot":s.bot_ref, "model":s.model,
-        "mode":s.mode_id, "system":s.system_prompt, "features":c.features,
+        "modelRef":s.model_ref, "providerRef":s.provider_ref,
+        "modelRoute":c.model, "reasoningEffort":s.reasoning_effort, "mode":s.mode_id, "system":s.system_prompt, "features":c.features,
         "tools":tools, "skills":c.skills, "extensions":s.extensions, "revision":c.registry_revision
     }))
 }

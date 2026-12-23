@@ -24,6 +24,10 @@ export async function reportClaudeResult(packet, out) {
 }
 
 async function openQuery(config) {
+  const providerEnv = { ...process.env };
+  const keySource = config.modelGateway?.apiKeyEnv ?? process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
+  if (keySource && !providerEnv.ANTHROPIC_API_KEY && !providerEnv.ANTHROPIC_AUTH_TOKEN && providerEnv[keySource])
+    providerEnv.ANTHROPIC_API_KEY = providerEnv[keySource];
   let output;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
@@ -54,8 +58,9 @@ async function openQuery(config) {
   }
   const options = {
     cwd: config.cwd,
-    env: process.env,
+    env: providerEnv,
     model: config.model ?? undefined,
+    effort: config.reasoningEffort ?? undefined,
     abortController,
     ...(config.nativeSessionId ? { resume: sessionId } : { sessionId }),
     settingSources: [],

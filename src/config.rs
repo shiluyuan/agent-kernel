@@ -1,4 +1,5 @@
 use crate::catalog::executable;
+use crate::model::{ModelGateway, ModelProfile, ResolvedModel};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -16,6 +17,13 @@ pub struct Config {
     pub bridge_agents: BTreeMap<String, BridgeAgent>,
     #[serde(default)]
     pub credentials: BTreeMap<String, Vec<String>>,
+    /// Provider-neutral model profiles. A profile selects a wire model and a
+    /// gateway while leaving the execution harness independent.
+    #[serde(default)]
+    pub model_profiles: BTreeMap<String, ModelProfile>,
+    /// LiteLLM or native provider gateways. Values never contain API keys.
+    #[serde(default)]
+    pub model_gateways: BTreeMap<String, ModelGateway>,
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
 }
@@ -52,6 +60,12 @@ pub struct Policy {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub credentials: Vec<String>,
+    /// Optional allow-list for model profiles and gateways. Empty keeps
+    /// backwards-compatible behavior and allows all configured entries.
+    #[serde(default)]
+    pub model_profiles: Vec<String>,
+    #[serde(default)]
+    pub model_gateways: Vec<String>,
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
@@ -98,6 +112,15 @@ pub struct Input {
     pub input: String,
     pub required_capabilities: Vec<String>,
     pub model: Option<String>,
+    /// Logical model profile reference. `model` remains the backwards
+    /// compatible wire-model fallback when this is omitted.
+    pub model_ref: Option<String>,
+    /// Explicit gateway/provider reference, overriding the selected profile's
+    /// gateway when policy permits it.
+    pub provider_ref: Option<String>,
+    /// Provider-neutral thinking budget. The selected model gateway maps this
+    /// to the harness/provider request field.
+    pub reasoning_effort: Option<String>,
     pub mode_id: Option<String>,
     pub system_prompt: Option<String>,
     pub native_session_id: Option<String>,
@@ -135,6 +158,7 @@ pub struct Launch {
     pub spec: Input,
     pub dir: PathBuf,
     pub program: Program,
+    pub model: Option<ResolvedModel>,
     pub policy: Policy,
     pub features: Vec<String>,
     pub timeout: u64,
@@ -209,6 +233,108 @@ impl Config {
                 .context("backend not configured")?
         }
         .clone();
+        let model = crate::model::resolve(
+            &self.model_profiles,
+            &self.model_gateways,
+            spec.model_ref.as_deref(),
+            spec.provider_ref.as_deref(),
+            spec.model.as_deref(),
+            spec.reasoning_effort.as_deref(),
+        )?;
+        if let Some(model_ref) = &spec.model_ref {
+            ensure!(
+                policy.model_profiles.is_empty() || policy.model_profiles.contains(model_ref),
+                "model profile not permitted"
+            );
+        }
+        if let Some(provider_ref) = &spec.provider_ref {
+            ensure!(
+                policy.model_gateways.is_empty() || policy.model_gateways.contains(provider_ref),
+                "model gateway not permitted"
+            );
+        }
+        if let Some(route) = &model {
+            if let Some(gateway_name) = &route.gateway {
+                ensure!(
+                    policy.model_gateways.is_empty() || policy.model_gateways.contains(gateway_name),
+                    "model gateway not permitted"
+                );
+                let gateway = self
+                    .model_gateways
+                    .get(gateway_name)
+                    .context("unknown model gateway")?;
+                ensure!(
+                    match spec.backend.as_str() {
+                        "codex" | "dsh" => gateway.protocol == "openai-responses",
+                        "claude" => gateway.protocol == "anthropic-messages",
+                        _ => true,
+                    },
+                    "model gateway protocol is incompatible with the selected harness"
+                );
+                if let Some(credential) = &gateway.credential_ref {
+                    ensure!(
+                        policy.credentials.contains(credential),
+                        "model gateway credentialRef not permitted"
+                    );
+                    if let Some(names) = self.credentials.get(credential) {
+                        program.inherit_env.extend(names.iter().cloned());
+                    }
+                }
+                for (key, value) in &gateway.env {
+                    program.env.insert(key.clone(), value.clone());
+                }
+                program
+                    .env
+                    .insert("AGENT_KERNEL_MODEL_GATEWAY_URL".into(), gateway.base_url.clone());
+                program
+                    .env
+                    .insert("AGENT_KERNEL_MODEL_PROTOCOL".into(), gateway.protocol.clone());
+                if let Some(provider) = &gateway.provider {
+                    program
+                        .env
+                        .insert("AGENT_KERNEL_MODEL_PROVIDER".into(), provider.clone());
+                }
+                if let Some(source) = &gateway.api_key_env {
+                    program
+                        .env
+                        .insert("AGENT_KERNEL_MODEL_API_KEY_ENV".into(), source.clone());
+                    let target = match spec.backend.as_str() {
+                        "dsh" => Some("DSH_OPENAI_API_KEY"),
+                        "claude" => Some("ANTHROPIC_API_KEY"),
+                        "codex" => Some("OPENAI_API_KEY"),
+                        _ => None,
+                    };
+                    if let Some(target) = target {
+                        if let Some(value) = std::env::var_os(source) {
+                            program.env.insert(target.into(), value);
+                        }
+                    }
+                }
+                match (spec.backend.as_str(), gateway.protocol.as_str()) {
+                    ("dsh", "openai-responses" | "openai-chat") => {
+                        program
+                            .env
+                            .insert("DSH_OPENAI_BASE_URL".into(), gateway.base_url.clone());
+                    }
+                    ("claude", "anthropic-messages") => {
+                        program
+                            .env
+                            .insert("ANTHROPIC_BASE_URL".into(), gateway.base_url.clone());
+                    }
+                    ("codex", "openai-responses" | "openai-chat") => {
+                        program
+                            .env
+                            .insert("OPENAI_BASE_URL".into(), gateway.base_url.clone());
+                    }
+                    _ => {}
+                }
+                program.inherit_env.extend(gateway.inherit_env.iter().cloned());
+                program.inherit_env.sort();
+                program.inherit_env.dedup();
+            }
+            spec.model = Some(route.model.clone());
+            spec.reasoning_effort = route.reasoning_effort.clone();
+        }
         ensure!(
             spec.backend != "acp-v2" || spec.model.is_none(),
             "v2 model selection unsupported"
@@ -369,6 +495,7 @@ impl Config {
             spec,
             dir,
             program,
+            model,
             policy,
             features,
             timeout: self.timeout_seconds,

@@ -190,6 +190,12 @@ impl Config {
             "tools": tools,
             "mcpServers": mcp_servers,
             "skills": skills,
+            "models": crate::model::catalog_for_policy(
+                &self.model_profiles,
+                &self.model_gateways,
+                &policy.model_profiles,
+                &policy.model_gateways,
+            ),
         }))
     }
 }

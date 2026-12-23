@@ -14,7 +14,10 @@ const stableKeys = [
   "workspaceRef",
   "policyRef",
   "credentialRef",
+  "modelRef",
+  "providerRef",
   "model",
+  "reasoningEffort",
   "modeId",
   "skills",
   "botRef",
@@ -71,7 +74,10 @@ export function createRuntimeProfile({
   workspaceRef,
   policyRef,
   credentialRef,
+  modelRef,
+  providerRef,
   model,
+  reasoningEffort,
   modeId,
   skills = [],
   botRef,
@@ -91,7 +97,14 @@ export function createRuntimeProfile({
     workspaceRef: text(workspaceRef, "workspaceRef"),
     policyRef: text(policyRef, "policyRef"),
     credentialRef: optionalText(credentialRef, "credentialRef"),
+    modelRef: optionalText(modelRef, "modelRef"),
+    providerRef: optionalText(providerRef, "providerRef"),
     model: optionalText(model, "model"),
+    // Canonical provider-neutral effort. The selected model gateway maps this
+    // value to provider-specific fields such as reasoning_effort or
+    // maxThinkingTokens. Keep it in the stable route identity so a change
+    // cannot leak into a warm worker created for another effort.
+    reasoningEffort: optionalText(reasoningEffort, "reasoningEffort"),
     modeId: optionalText(modeId, "modeId"),
     skills: stringList(skills, "skills"),
     botRef: optionalText(botRef, "botRef"),

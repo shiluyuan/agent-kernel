@@ -3,16 +3,17 @@ import test from "node:test";
 import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
 import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
 
-function profile(sessionId, revision = "rev-1", ownerId = "owner-a") {
+function profile(sessionId, revision = "rev-1", ownerId = "owner-a", backend = "dsh", effort = undefined) {
   return createRuntimeProfile({
     ownerId,
     actorId: "actor-a",
     revision,
-    backend: "dsh",
+    backend,
     sessionId,
     workspaceRef: "workspace-a",
     policyRef: "policy-a",
     model: "model-a",
+    reasoningEffort: effort,
     requiredCapabilities: ["stream"],
   });
 }
@@ -178,4 +179,68 @@ test("manager close aborts an opening client and drains the reservation", async 
   await closing;
   assert.equal(signal.aborted, true);
   assert.equal(manager.stats().sessions, 0);
+});
+
+test("manager continues a conversation across harness and model changes from durable history", async () => {
+  const pool = fakePool();
+  const calls = [];
+  const starts = [];
+  const manager = createRuntimeManager({
+    runtimePool: pool,
+    binary: "/kernel",
+    config: "/config",
+    createClient: async (options) => {
+      const client = {
+        completion: Promise.resolve(),
+        async start(spec) {
+          starts.push(spec);
+          return { accepted: true };
+        },
+        async close() {
+          calls.push(options.runtimeProfile.runtimeSpec.backend);
+        },
+      };
+      return client;
+    },
+  });
+  const first = await manager.open({
+    profile: profile("conversation-1", "rev-1", "owner-a", "dsh", "low"),
+    commitEvent() {},
+  });
+  const second = await manager.continue(first, {
+    profile: profile("conversation-1", "rev-2", "owner-a", "claude", "high"),
+    history: [
+      { role: "user", content: "Use the MRI case" },
+      { role: "assistant", content: "I will inspect the case." },
+    ],
+    start: {
+      executionId: "exec-2",
+      epoch: "2",
+      runId: "run-2",
+      input: "Continue with the volume summary",
+      requiredCapabilities: ["stream"],
+    },
+  });
+  assert.deepEqual(calls, ["dsh"]);
+  assert.equal(second.profile.runtimeSpec.backend, "claude");
+  assert.equal(second.profile.runtimeSpec.model, "model-a");
+  assert.equal(second.profile.runtimeSpec.reasoningEffort, "high");
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].backend, "claude");
+  assert.equal(starts[0].model, "model-a");
+  assert.equal(starts[0].reasoningEffort, "high");
+  assert.equal(starts[0].nativeSessionId, undefined);
+  assert.deepEqual(starts[0].history, [
+    { role: "user", content: "Use the MRI case" },
+    { role: "assistant", content: "I will inspect the case." },
+  ]);
+  await assert.rejects(
+    manager.continue(second, {
+      profile: profile("conversation-1", "rev-3", "owner-a", "codex"),
+      history: [],
+      start: { nativeSessionId: "foreign-native-id" },
+    }),
+    (error) => error.code === "RUNTIME_NATIVE_RESUME_FORBIDDEN",
+  );
+  await manager.close();
 });

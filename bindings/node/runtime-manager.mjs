@@ -23,6 +23,37 @@ function optionalSignal(value) {
     throw new TypeError("runtimeSignal must be an AbortSignal");
 }
 
+function continuationHistory(value) {
+  if (!Array.isArray(value) || value.length > 4096)
+    throw new TypeError("continuation history must be an array of messages");
+  return value.map((message) => {
+    if (!message || typeof message !== "object" || Array.isArray(message))
+      throw new TypeError("continuation history contains an invalid message");
+    if (message.role !== "user" && message.role !== "assistant")
+      throw new TypeError("continuation history message role is invalid");
+    if (typeof message.content !== "string" || message.content.length > 256 * 1024)
+      throw new TypeError("continuation history message content is invalid");
+    return Object.freeze({
+      role: message.role,
+      content: message.content,
+      ...(message.agentId === undefined ? {} : { agentId: nonEmptyString(message.agentId, "history.agentId") }),
+    });
+  });
+}
+
+function continuationStart(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError("continuation start must be an execution object");
+  if (value.nativeSessionId !== undefined)
+    throw managerError(
+      "RUNTIME_NATIVE_RESUME_FORBIDDEN",
+      "continuation must start from conversation history and cannot reuse a native session",
+    );
+  if (value.history !== undefined)
+    throw new TypeError("pass continuation history separately from start");
+  return { ...value };
+}
+
 function sessionKey(ownerId, sessionId) {
   return JSON.stringify([ownerId, sessionId]);
 }
@@ -105,6 +136,7 @@ export function createRuntimeManager({
   function closeEntry(entry) {
     if (entry.closePromise) return entry.closePromise;
     if (!entry.client) {
+      entry.closed = true;
       releaseEntry(entry);
       return Promise.resolve();
     }
@@ -112,6 +144,7 @@ export function createRuntimeManager({
       try {
         await entry.client.close();
       } finally {
+        entry.closed = true;
         releaseEntry(entry);
       }
     })();
@@ -154,6 +187,8 @@ export function createRuntimeManager({
       client: null,
       ready: null,
       closePromise: null,
+      closed: false,
+      request,
       abortController: new AbortController(),
     };
     // Reserve before any await. This makes concurrent opens for the same lane
@@ -255,6 +290,85 @@ export function createRuntimeManager({
     return closeEntry(entry);
   }
 
+  /**
+   * Continue a logical conversation on a new model and/or harness.
+   *
+   * The old native runtime is closed before admission of the new route. The
+   * caller supplies durable conversation history, so a new harness never
+   * receives a native session id owned by another harness or provider.
+   */
+  async function continueSession(managed, options = {}) {
+    const previous = managedEntries.get(managed);
+    if (!previous || previous.closed)
+      throw managerError("RUNTIME_UNKNOWN_LEASE");
+    if (!options || typeof options !== "object" || Array.isArray(options))
+      throw new TypeError("RuntimeManager.continue expects an options object");
+    const profile = options.profile;
+    const next = profileIdentity(profile);
+    if (next.session !== previous.session || next.options.runtimeOwnerId !== managed.ownerId)
+      throw managerError(
+        "RUNTIME_CONTINUATION_SCOPE",
+        "continuation must keep the same logical owner and session",
+      );
+    const history = continuationHistory(options.history);
+    const start = continuationStart(options.start);
+    optionalSignal(options.runtimeSignal);
+    if (options.route !== undefined && (typeof options.route !== "object" || options.route === null || Array.isArray(options.route)))
+      throw new TypeError("continuation route must be an object");
+
+    // Preserve the host callbacks and per-client limits from the original
+    // lease. A continuation may override the route or abort signal only.
+    const {
+      profile: _previousProfile,
+      route: _previousRoute,
+      runtimeSignal: _previousSignal,
+      ...continuationRequest
+    } = previous.request;
+    const request = {
+      ...continuationRequest,
+      profile,
+      ...(options.route === undefined ? {} : { route: options.route }),
+      ...(options.runtimeSignal === undefined ? {} : { runtimeSignal: options.runtimeSignal }),
+    };
+    await closeEntry(previous);
+    let managedNext;
+    try {
+      managedNext = await open(request);
+      const routeSpec = next.options.runtimeSpec;
+      const spec = {
+        ...start,
+        sessionId: routeSpec.sessionId,
+        backend: routeSpec.backend,
+        workspaceRef: routeSpec.workspaceRef,
+        policyRef: routeSpec.policyRef,
+        skills: routeSpec.skills,
+        extensions: routeSpec.extensions,
+        requiredCapabilities: routeSpec.requiredCapabilities,
+        history,
+      };
+      for (const key of [
+        "agentRef",
+        "credentialRef",
+        "model",
+        "modelRef",
+        "providerRef",
+        "reasoningEffort",
+        "modeId",
+        "botRef",
+        "extensionRevision",
+        "tools",
+      ]) {
+        if (Object.hasOwn(routeSpec, key)) spec[key] = routeSpec[key];
+        else delete spec[key];
+      }
+      await managedNext.client.start(spec);
+      return managedNext;
+    } catch (error) {
+      await managedNext?.close().catch(() => {});
+      throw error;
+    }
+  }
+
   function close() {
     if (closePromise) return closePromise;
     closed = true;
@@ -277,6 +391,8 @@ export function createRuntimeManager({
     open,
     acquire: open,
     release,
+    continue: continueSession,
+    switch: continueSession,
     stats,
     close,
     runtimePool: pool,

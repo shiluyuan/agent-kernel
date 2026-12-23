@@ -12,6 +12,7 @@ mod codex;
 pub mod config;
 pub mod host;
 mod mcp;
+mod model;
 mod native;
 pub mod process;
 mod prompt;

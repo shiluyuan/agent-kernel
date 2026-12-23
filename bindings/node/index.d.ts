@@ -19,7 +19,10 @@ export interface Execution {
   credentialRef?: string;
   systemPrompt?: string;
   promptValues?: Record<string, Record<string, string>>;
+  modelRef?: string;
+  providerRef?: string;
   model?: string;
+  reasoningEffort?: string;
   modeId?: string;
   skills?: string[];
   botRef?: string;
@@ -180,6 +183,19 @@ export interface KernelClient {
       requiredCapability: "mcp";
     }[];
     skills: { name: string; requiredCapability: "skills" }[];
+    models: {
+      gateways: Record<string, {
+        protocol: "openai-responses" | "openai-chat" | "anthropic-messages";
+        provider?: string;
+        baseUrl: string;
+      }>;
+      profiles: Record<string, {
+        model: string;
+        gateway: string;
+        reasoningEfforts: string[];
+        defaultReasoningEffort?: string;
+      }>;
+    };
   }>;
   start(spec: Execution): Promise<unknown>;
   replay(after?: string): Promise<{ through: string }>;
@@ -265,6 +281,16 @@ export interface RuntimeManagerOpenOptions {
   requestTimeoutMs?: number;
   closeTimeoutMs?: number;
 }
+export interface RuntimeContinuationOptions {
+  /** New immutable route. ownerId and sessionId must match the previous lease. */
+  profile: RuntimeProfile;
+  /** Durable conversation messages replayed as user/assistant context. */
+  history: Array<{ role: "user" | "assistant"; content: string; agentId?: string }>;
+  /** A fresh Kernel execution spec. nativeSessionId and history are rejected. */
+  start: Record<string, unknown>;
+  route?: Partial<RuntimeManagerRoute>;
+  runtimeSignal?: AbortSignal;
+}
 export interface ManagedRuntime {
   readonly leaseId: string;
   readonly ownerId: string;
@@ -307,6 +333,10 @@ export interface RuntimeManager {
   open(options: RuntimeManagerOpenOptions): Promise<ManagedRuntime>;
   acquire(options: RuntimeManagerOpenOptions): Promise<ManagedRuntime>;
   release(runtime: ManagedRuntime): Promise<void>;
+  /** Close the previous harness and continue the same logical conversation on a new route. */
+  continue(runtime: ManagedRuntime, options: RuntimeContinuationOptions): Promise<ManagedRuntime>;
+  /** Alias for continue, useful for UI model/harness switch actions. */
+  switch(runtime: ManagedRuntime, options: RuntimeContinuationOptions): Promise<ManagedRuntime>;
   stats(): RuntimeManagerStats;
   close(): Promise<void>;
   readonly runtimePool: RuntimePool;
@@ -322,7 +352,11 @@ export interface RuntimeProfileInput {
   workspaceRef: string;
   policyRef: string;
   credentialRef?: string;
+  modelRef?: string;
+  providerRef?: string;
   model?: string;
+  /** Provider-neutral thinking budget mapped by the selected model gateway. */
+  reasoningEffort?: string;
   modeId?: string;
   skills?: string[];
   botRef?: string;
@@ -338,7 +372,10 @@ export interface RuntimeProfileSpec {
   workspaceRef: string;
   policyRef: string;
   credentialRef?: string;
+  modelRef?: string;
+  providerRef?: string;
   model?: string;
+  reasoningEffort?: string;
   modeId?: string;
   skills: string[];
   botRef?: string;
@@ -382,6 +419,9 @@ export interface AgentBundle {
     policyRef: string;
     credentialRef?: string;
     model?: string;
+    modelRef?: string;
+    providerRef?: string;
+    reasoningEffort?: string;
     modeId?: string;
     requiredCapabilities: string[];
   };
