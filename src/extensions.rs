@@ -8,8 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
+    fs,
     path::{Path, PathBuf},
 };
+
+const SKILL_CONTENT_LIMIT: usize = 64 * 1024;
+const SKILL_INDEX_LIMIT: usize = 8 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -222,6 +226,99 @@ fn skill_file(path: &Path) -> Result<()> {
         "skill_file_unavailable"
     );
     Ok(())
+}
+
+/// Return bounded, path-free metadata for a Skill. The full file is never read
+/// while building an extension inventory.
+pub fn skill_index(path: &Path) -> Result<Value> {
+    skill_file(path)?;
+    let metadata = fs::metadata(path)?;
+    let mut references = Vec::new();
+    let refs = path.parent().context("invalid skill directory")?.join("references");
+    if refs.is_dir() {
+        for entry in fs::read_dir(&refs)? {
+            let entry = entry?;
+            let candidate = entry.path();
+            if !candidate.is_file() || candidate.is_symlink() {
+                continue;
+            }
+            let canonical = candidate.canonicalize()?;
+            ensure!(canonical.starts_with(path.parent().unwrap()), "skill reference escaped root");
+            let relative = candidate
+                .strip_prefix(path.parent().unwrap())
+                .context("invalid skill reference")?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if relative.len() <= 256 {
+                references.push(relative);
+            }
+            ensure!(references.len() <= 64, "too many skill references");
+        }
+    }
+    references.sort();
+    let version = read_frontmatter(path, "version")?.unwrap_or_else(|| "unversioned".into());
+    Ok(json!({
+        "version": version,
+        "bytes": metadata.len(),
+        "contentAvailable": metadata.len() <= SKILL_CONTENT_LIMIT as u64,
+        "references": references,
+        "maxBytes": SKILL_CONTENT_LIMIT,
+    }))
+}
+
+/// Load one explicitly selected Skill document with a strict size and path
+/// boundary. Callers receive content and metadata, never the host filesystem
+/// path.
+pub fn skill_content(path: &Path, reference: Option<&str>) -> Result<Value> {
+    skill_file(path)?;
+    let reference = reference.unwrap_or("SKILL.md");
+    ensure!(
+        !reference.is_empty()
+            && reference.len() <= 256
+            && !reference.starts_with('/')
+            && !reference.contains('\\')
+            && !reference.split('/').any(|part| part.is_empty() || part == "." || part == ".."),
+        "invalid skill reference"
+    );
+    ensure!(reference == "SKILL.md" || reference.starts_with("references/"), "skill reference not allowed");
+    let root = path.parent().context("invalid skill directory")?.canonicalize()?;
+    let candidate = root.join(reference);
+    let canonical = candidate.canonicalize()?;
+    ensure!(canonical.starts_with(&root) && canonical.is_file(), "skill reference unavailable");
+    let bytes = fs::metadata(&canonical)?.len();
+    ensure!(bytes <= SKILL_CONTENT_LIMIT as u64, "skill content exceeds 64 KiB");
+    let content = fs::read_to_string(&canonical)?;
+    ensure!(!content.trim().is_empty(), "skill content is empty");
+    Ok(json!({
+        "reference": reference,
+        "content": content,
+        "bytes": content.len(),
+    }))
+}
+
+fn read_frontmatter(path: &Path, key: &str) -> Result<Option<String>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(SKILL_INDEX_LIMIT as u64).read_to_end(&mut bytes)?;
+    let text = String::from_utf8(bytes).context("skill metadata is not UTF-8")?;
+    let mut lines = text.lines();
+    if lines.next() != Some("---") {
+        return Ok(None);
+    }
+    for line in lines {
+        if line == "---" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim() == key {
+                let value = value.trim().trim_matches(|c| c == '\"' || c == '\'');
+                if !value.is_empty() && value.len() <= 64 {
+                    return Ok(Some(value.to_string()));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 fn instructions(path: &Path) -> Result<String> {
     use std::io::Read;

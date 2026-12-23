@@ -83,6 +83,32 @@ HTTP 和 SSE 的注册定义可携带普通请求头，例如 `X-Service`。Kern
 | Claude Code | 本轮专用 MCP 转到 invokeTool，需要 approval、mcp 和 callback-tools 策略 | 受审批控制的 MCP | 显式声明的单文件说明 |
 | ACP v1 | 本轮专用 stdio MCP 转到 invokeTool，需要 mcp 和 callback-tools 策略 | stdio；HTTP、SSE 还需对端握手支持 | 显式声明的单文件说明 |
 
+### Skill 索引与按需读取
+
+`extensions.list` 对 Skill 返回有限的 `skillIndex`，包含版本、字节数、可用 reference 和单次读取上限。它不会返回 Skill 路径和正文，适合先做能力预览和上下文预算。宿主确认用户已选择某个 Skill 后，再调用 `client.getSkill` 读取 `SKILL.md` 或 `references/` 下的单个文档。
+
+```js
+const catalog = await client.listExtensions({
+  policyRef: "assistant",
+  workspaceRef: "project",
+  backend: "dsh",
+});
+const skill = catalog.items.find((item) => item.id === "review");
+if (skill?.available && skill.skillIndex?.references.includes("references/preprocessing.md")) {
+  const document = await client.getSkill({
+    policyRef: "assistant",
+    workspaceRef: "project",
+    backend: "dsh",
+    id: "review",
+    reference: "references/preprocessing.md",
+    revision: catalog.revision,
+  });
+  // document.content 是受大小限制的正文，响应不包含宿主路径。
+}
+```
+
+读取会重新检查扩展启用状态、后端路由和 registry revision。只允许 `SKILL.md` 与 `references/` 下的规范文件，拒绝路径穿越、符号链接越界、空文件和超过 64 KiB 的正文。Skill 仍然只是 instructions，权限继续由 policy 和已选工具决定。
+
 具名 bridge 按其声明能力参与选择。ACP v2 为实验性文本适配器。目录里的 available 表示按部署策略和本地定义可选择，远程服务健康、ACP 对端和模型是否会调用工具由实际运行确定。每个宿主工具中继只监听回环地址，使用本轮随机凭据。部署时为不同信任级别的程序隔离系统账号与凭据。注册表、Skill 和 MCP 运行环境应放在模型不可写的宿主管理目录中。
 
 Codex 在新建原生 thread 时注册动态工具。使用原生 resume 时沿用该 thread 的动态工具集，变更工具集合时应新建 thread。Kernel 对实际宿主调用持续检查本轮选择。跨 worker 的 stopActive 依赖同一个注册表，默认每 400 毫秒检查文件变化。管理接口返回 revision 表示停用已持久化，各运行实际结束以 run.closed 为准。

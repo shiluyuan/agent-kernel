@@ -112,6 +112,13 @@ export interface ExtensionItem {
   reason?: string;
   tools: string[];
   requiredTools: string[];
+  skillIndex?: {
+    version: string;
+    bytes: number;
+    contentAvailable: boolean;
+    references: string[];
+    maxBytes: 65536;
+  };
 }
 export interface KernelClient {
   getExtension(
@@ -121,6 +128,22 @@ export interface KernelClient {
     revision: number;
     enabled: boolean;
     definition: ExtensionDefinition;
+  }>;
+  getSkill(query: ExtensionScope & {
+    backend: Backend;
+    agentRef?: string;
+    id: string;
+    reference?: string;
+    revision: number;
+  }): Promise<{
+    revision: number;
+    id: string;
+    description: string;
+    route: "native-skill" | "instructions";
+    index: NonNullable<ExtensionItem["skillIndex"]>;
+    reference: string;
+    content: string;
+    bytes: number;
   }>;
   listExtensions(
     query: ExtensionScope & { backend: Backend; agentRef?: string; botRef?: string; includePrompts?: boolean },
@@ -136,6 +159,7 @@ export interface KernelClient {
     policyRef: string,
     workspaceRef: string,
   ): Promise<{
+    catalogVersion: 1;
     backends: {
       backend: Backend;
       agentRef?: string;
@@ -143,6 +167,19 @@ export interface KernelClient {
       capabilities: string[];
       negotiatedAtStart: boolean;
     }[];
+    tools: {
+      name: string;
+      description: string;
+      inputSchema: Record<string, unknown>;
+      transport: "mcp" | "callback";
+      requiredCapability: "mcp" | "callback-tools";
+    }[];
+    mcpServers: {
+      name: string;
+      transport: string;
+      requiredCapability: "mcp";
+    }[];
+    skills: { name: string; requiredCapability: "skills" }[];
   }>;
   start(spec: Execution): Promise<unknown>;
   replay(after?: string): Promise<{ through: string }>;
@@ -398,6 +435,55 @@ export function resolveAgentBundle(
   permissions: AgentBundle["permissions"];
   events: AgentBundle["events"];
   triggers: AgentBundle["triggers"];
+};
+
+export interface CapabilityInventory {
+  catalogVersion: number;
+  extensionRevision?: number;
+  runtimes: Array<{
+    backend: Backend;
+    agentRef?: string;
+    available: boolean;
+    capabilities: string[];
+    negotiatedAtStart: boolean;
+  }>;
+  tools: Array<{
+    name: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    transport: "mcp" | "callback";
+    requiredCapability: "mcp" | "callback-tools";
+  }>;
+  mcpServers: Array<{ name: string; transport: string; requiredCapability: "mcp" }>;
+  skills: Array<{ name: string; requiredCapability: "skills" }>;
+  extensions: ExtensionItem[];
+  botDefaults?: string[];
+}
+export interface CapabilityCheck {
+  ok: boolean;
+  errors: string[];
+  inventory: CapabilityInventory;
+}
+export function createCapabilityRegistry(client: Pick<KernelClient, "catalog" | "listExtensions">): {
+  inventory(input: {
+    policyRef: string;
+    workspaceRef: string;
+    backend?: Backend;
+    agentRef?: string;
+    botRef?: string;
+    includePrompts?: boolean;
+  }): Promise<CapabilityInventory>;
+  check(input: {
+    policyRef: string;
+    workspaceRef: string;
+    backend: Backend;
+    agentRef?: string;
+    botRef?: string;
+    requiredCapabilities?: string[];
+    tools?: string[];
+    skills?: string[];
+    extensions?: string[];
+  }): Promise<CapabilityCheck>;
 };
 
 export class RuntimeRouteError extends Error {

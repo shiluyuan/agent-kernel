@@ -148,6 +148,7 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
         "kernel.catalog",
         "extensions.list",
         "extensions.get",
+        "extensions.skill",
         "extensions.apply",
         "run.start",
         "events.ack",
@@ -266,6 +267,9 @@ impl Host {
             return Ok(
                 json!({"revision":scope.revision,"enabled":e.enabled,"definition":e.definition}),
             );
+        }
+        if m == "extensions.skill" {
+            return self.config.extension_skill(p);
         }
         if m == "extensions.apply" {
             let (pr, w) = (field("policyRef")?, field("workspaceRef")?);

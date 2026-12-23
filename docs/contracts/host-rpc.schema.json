@@ -127,6 +127,35 @@
       "required": ["revision", "enabled", "definition"],
       "additionalProperties": false
     },
+    "params.extensions.skill": {
+      "type": "object",
+      "properties": {
+        "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
+        "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+        "reference": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S"},
+        "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+      },
+      "required": ["policyRef", "workspaceRef", "backend", "id", "revision"],
+      "additionalProperties": false
+    },
+    "result.extensions.skill": {
+      "type": "object",
+      "properties": {
+        "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+        "description": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "route": {"enum": ["native-skill", "instructions"]},
+        "index": {"type": "object"},
+        "reference": {"type": "string", "minLength": 1, "maxLength": 256},
+        "content": {"type": "string", "minLength": 1, "maxLength": 65536},
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 65536}
+      },
+      "required": ["revision", "id", "description", "route", "index", "reference", "content", "bytes"],
+      "additionalProperties": false
+    },
     "params.extensions.list": {
       "type": "object",
       "properties": {
@@ -169,6 +198,18 @@
                 "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
                 "maxItems": 64,
                 "uniqueItems": true
+              },
+              "skillIndex": {
+                "type": "object",
+                "properties": {
+                  "version": {"type": "string", "minLength": 1, "maxLength": 64},
+                  "bytes": {"type": "integer", "minimum": 0},
+                  "contentAvailable": {"type": "boolean"},
+                  "references": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 256}, "maxItems": 64, "uniqueItems": true},
+                  "maxBytes": {"type": "integer", "const": 65536}
+                },
+                "required": ["version", "bytes", "contentAvailable", "references", "maxBytes"],
+                "additionalProperties": false
               }
             },
             "required": ["id", "kind", "description", "enabled", "available", "tools", "requiredTools"],
@@ -585,6 +626,7 @@
             "run.steer",
             "kernel.catalog",
             "extensions.get",
+            "extensions.skill",
             "extensions.list",
             "extensions.apply"
           ]
@@ -596,6 +638,7 @@
       "allOf": [
         {"if": {"properties": {"method": {"const": "extensions.apply"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.apply"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
         {"if": {"properties": {"method": {"const": "extensions.get"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.get"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
+        {"if": {"properties": {"method": {"const": "extensions.skill"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.skill"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
         {"if": {"properties": {"method": {"const": "extensions.list"}}}, "then": {"properties": {"params": {"$ref": "#/$defs/params.extensions.list"}, "id": {"type": "string", "pattern": "^h:.+"}}}},
         {
           "if": {"properties": {"method": {"const": "kernel.initialize"}}},
@@ -714,6 +757,7 @@
             {"$ref": "#/$defs/result.host.tool.invoke"},
             {"$ref": "#/$defs/result.run.steer"},
             {"$ref": "#/$defs/result.extensions.get"},
+            {"$ref": "#/$defs/result.extensions.skill"},
             {"$ref": "#/$defs/result.extensions.list"},
             {"$ref": "#/$defs/result.extensions.apply"},
             {"$ref": "#/$defs/result.kernel.catalog"}

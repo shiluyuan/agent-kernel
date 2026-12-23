@@ -126,7 +126,9 @@ test("skills retain native and portable modes and enforce selected dependencies"
     base = join(x.dir, "receipt");
   await mkdir(base);
   const path = join(base, "SKILL.md");
-  await writeFile(path, "portable-skill-proof");
+  await writeFile(path, "---\nversion: 2.1.0\n---\nportable-skill-proof");
+  await mkdir(join(base, "references"));
+  await writeFile(join(base, "references", "preprocessing.md"), "preprocessing-reference-proof");
   await x.add({
     kind: "skill",
     id: "review",
@@ -135,6 +137,38 @@ test("skills retain native and portable modes and enforce selected dependencies"
     instructionsOnly: true,
     requiredTools: ["lookup"],
   });
+  const inventory = await x.list("dsh");
+  const listed = inventory.items.find((i) => i.id === "review");
+  assert.deepEqual(listed.skillIndex, {
+    version: "2.1.0",
+    bytes: (await readFile(path)).length,
+    contentAvailable: true,
+    references: ["references/preprocessing.md"],
+    maxBytes: 65536,
+  });
+  const reference = await x.client.getSkill({
+    ...scope,
+    backend: "dsh",
+    id: "review",
+    reference: "references/preprocessing.md",
+    revision: inventory.revision,
+  });
+  assert.equal(reference.content, "preprocessing-reference-proof");
+  assert.equal("path" in reference, false);
+  await assert.rejects(
+    x.client.getSkill({
+      ...scope,
+      backend: "dsh",
+      id: "review",
+      reference: "references/preprocessing.md",
+      revision: inventory.revision - 1,
+    }),
+    (error) => error.kind === "revision_conflict",
+  );
+  await assert.rejects(
+    x.client.getSkill({ ...scope, backend: "dsh", id: "review", reference: "../SKILL.md" }),
+    /invalid skill reference|Invalid params|invalid_params/,
+  );
   assert.equal(
     (await x.list("dsh")).items[0].reason,
     "required_tool_unavailable",

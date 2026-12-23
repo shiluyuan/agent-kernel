@@ -151,7 +151,25 @@ test("policy catalog and custom bridge isolate aliases and invoke a registered h
       output: p.input.word + " result",
     }),
   });
-  const { backends } = await worker.catalog("p", "test");
+  const catalog = await worker.catalog("p", "test");
+  const { backends } = catalog;
+  assert.equal(catalog.catalogVersion, 1);
+  assert.deepEqual(catalog.tools, [
+    {
+      name: "lookup",
+      description: "lookup",
+      inputSchema: {
+        type: "object",
+        required: ["word"],
+        properties: { word: { type: "string" } },
+        additionalProperties: false,
+      },
+      transport: "callback",
+      requiredCapability: "callback-tools",
+    },
+  ]);
+  assert.deepEqual(catalog.mcpServers, []);
+  assert.deepEqual(catalog.skills, []);
   assert.deepEqual(
     backends.map((x) => [x.backend, x.agentRef]),
     [

@@ -16,6 +16,7 @@ export {
   resolveAgentBundle,
   validateAgentBundle,
 } from "./agent-bundle.mjs";
+export { createCapabilityRegistry } from "./capability-registry.mjs";
 export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
 
 export class KernelCloseTimeoutError extends Error {
@@ -252,6 +253,7 @@ export async function createKernelClient({
     catalog: (policyRef, workspaceRef) =>
       request("kernel.catalog", { policyRef, workspaceRef }),
     getExtension: (scope, id) => request("extensions.get", { ...scope, id }),
+    getSkill: (query) => request("extensions.skill", query),
     listExtensions: (query) => request("extensions.list", query),
     applyExtension: (scope, expectedRevision, change) =>
       request("extensions.apply", { ...scope, expectedRevision, change }),

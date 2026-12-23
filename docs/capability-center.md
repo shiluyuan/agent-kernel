@@ -51,6 +51,26 @@ console.log(fresh.items.map(({ label, state }) => [label, state]));
 
 ## 接入 Kernel 扩展目录
 
+Node 客户端还提供 `createCapabilityRegistry`，将 Kernel 的 Runtime Catalog 和扩展目录合并成一个产品无关的清单。它只做读取和兼容性判断，不启动 Agent，也不执行工具。
+
+```js
+import { createCapabilityRegistry } from "@shiluyuan/agent-kernel-client";
+
+const registry = createCapabilityRegistry(client);
+const check = await registry.check({
+  policyRef: "assistant",
+  workspaceRef: "project",
+  backend: "dsh",
+  requiredCapabilities: ["stream", "mcp", "skills"],
+  tools: ["find_note"],
+  skills: ["review"],
+  extensions: ["review"],
+});
+if (!check.ok) throw Error(check.errors.join(", "));
+```
+
+返回的 inventory 包含 Runtime、Tool、MCP Server、固定 Skill 和扩展 revision。产品可以先用它构造 Bundle 预览，再调用 `resolveAgentBundle` 和 Runtime Manager。执行前仍然需要重新鉴权，不能把 inventory 当成权限凭证。
+
 下例假设已按[扩展说明](extensions.md)配置注册表。宿主通过授权后的 `client` 查询目录，`binding` 由服务端按当前身份构造，包含 `scope`、`policyVersion` 和 `query`。例如 `query` 可为 `{ policyRef: "assistant", workspaceRef: "project", backend: "dsh", botRef: "writer" }`。
 
 ```js

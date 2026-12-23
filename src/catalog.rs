@@ -1,6 +1,6 @@
 use crate::config::{Config, Policy, Program};
 use anyhow::{Context, Result, ensure};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub(crate) fn executable(path: &std::path::Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -155,6 +155,41 @@ impl Config {
                 }
             }
         }
-        Ok(serde_json::json!({"backends":entries}))
+        let tools = policy
+            .tools
+            .iter()
+            .map(|(name, tool)| {
+                json!({
+                    "name": name,
+                    "description": tool.description,
+                    "inputSchema": tool.input_schema,
+                    "transport": if tool.mcp_server.is_some() { "mcp" } else { "callback" },
+                    "requiredCapability": if tool.mcp_server.is_some() { "mcp" } else { "callback-tools" },
+                })
+            })
+            .collect::<Vec<_>>();
+        let mcp_servers = policy
+            .mcp_servers
+            .iter()
+            .map(|(name, descriptor)| {
+                json!({
+                    "name": name,
+                    "transport": descriptor["type"].as_str().unwrap_or("unknown"),
+                    "requiredCapability": "mcp",
+                })
+            })
+            .collect::<Vec<_>>();
+        let skills = policy
+            .skills
+            .keys()
+            .map(|name| json!({"name": name, "requiredCapability": "skills"}))
+            .collect::<Vec<_>>();
+        Ok(json!({
+            "catalogVersion": 1,
+            "backends": entries,
+            "tools": tools,
+            "mcpServers": mcp_servers,
+            "skills": skills,
+        }))
     }
 }

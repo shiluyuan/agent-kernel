@@ -73,6 +73,11 @@ impl Config {
                 "enabled": e.enabled, "available": false,
                 "requiredTools": requires, "tools": e.definition.names()
             });
+            if let Definition::Skill { path, .. } = &e.definition {
+                if let Ok(index) = crate::extensions::skill_index(path) {
+                    item["skillIndex"] = index;
+                }
+            }
             if let Definition::Prompt { parts, .. } = &e.definition {
                 item["parameters"] = json!(crate::prompt::parameters(parts));
             }
@@ -99,6 +104,45 @@ impl Config {
             result["botDefaults"] = json!(scope.defaults(bot));
         }
         Ok(result)
+    }
+
+    pub fn extension_skill(&self, p: &Value) -> Result<Value> {
+        let (pr, w, backend, id) = (
+            p["policyRef"].as_str().context("missing policyRef")?,
+            p["workspaceRef"].as_str().context("missing workspaceRef")?,
+            p["backend"].as_str().context("missing backend")?,
+            p["id"].as_str().context("missing skill id")?,
+        );
+        let policy = self.extension_policy(pr, w)?;
+        let backend_info = self.catalog(pr, w)?["backends"]
+            .as_array()
+            .context("invalid backend catalog")?
+            .iter()
+            .find(|b| b["backend"] == backend && b.get("agentRef") == p.get("agentRef"))
+            .context("backend not permitted")?;
+        let capabilities: Vec<String> = serde_json::from_value(backend_info["capabilities"].clone())?;
+        let scope = extension_store::read(policy.extension_registry.as_ref().unwrap(), pr, w)?;
+        let expected = p["revision"].as_u64().context("missing skill revision")?;
+        ensure!(scope.revision == expected, "revision_conflict");
+        let entry = scope.entries.get(id).context("unknown extension")?;
+        ensure!(entry.enabled, "extension_disabled");
+        let Definition::Skill { path, description, .. } = &entry.definition else {
+            anyhow::bail!("extension is not a skill");
+        };
+        entry.definition.validate(policy)?;
+        let route = entry.definition.route(backend, &capabilities, policy)?;
+        let index = crate::extensions::skill_index(path)?;
+        let content = crate::extensions::skill_content(path, p["reference"].as_str())?;
+        Ok(json!({
+            "revision": scope.revision,
+            "id": id,
+            "description": description,
+            "route": route,
+            "index": index,
+            "reference": content["reference"],
+            "content": content["content"],
+            "bytes": content["bytes"],
+        }))
     }
 }
 fn fixed_tool_available(p: &Policy, caps: &[String], backend: &str, n: &str) -> bool {
