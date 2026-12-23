@@ -161,8 +161,8 @@ pub fn resolve(
     if let Some(g) = gateway {
         g.validate()?;
     }
-    let resolved_effort = effort
-        .or_else(|| profile.and_then(|p| p.default_reasoning_effort.as_deref()));
+    let resolved_effort =
+        effort.or_else(|| profile.and_then(|p| p.default_reasoning_effort.as_deref()));
     if let Some(value) = resolved_effort {
         validate_effort(value)?;
         if let Some(p) = profile {
