@@ -331,12 +331,12 @@ fn read_frontmatter(path: &Path, key: &str) -> Result<Option<String>> {
         if line == "---" {
             break;
         }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim() == key {
-                let value = value.trim().trim_matches(|c| c == '\"' || c == '\'');
-                if !value.is_empty() && value.len() <= 64 {
-                    return Ok(Some(value.to_string()));
-                }
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim() == key
+        {
+            let value = value.trim().trim_matches(|c| c == '\"' || c == '\'');
+            if !value.is_empty() && value.len() <= 64 {
+                return Ok(Some(value.to_string()));
             }
         }
     }

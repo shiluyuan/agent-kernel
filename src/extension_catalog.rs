@@ -73,10 +73,10 @@ impl Config {
                 "enabled": e.enabled, "available": false,
                 "requiredTools": requires, "tools": e.definition.names()
             });
-            if let Definition::Skill { path, .. } = &e.definition {
-                if let Ok(index) = crate::extensions::skill_index(path) {
-                    item["skillIndex"] = index;
-                }
+            if let Definition::Skill { path, .. } = &e.definition
+                && let Ok(index) = crate::extensions::skill_index(path)
+            {
+                item["skillIndex"] = index;
             }
             if let Definition::Prompt { parts, .. } = &e.definition {
                 item["parameters"] = json!(crate::prompt::parameters(parts));
