@@ -114,7 +114,8 @@ impl Config {
             p["id"].as_str().context("missing skill id")?,
         );
         let policy = self.extension_policy(pr, w)?;
-        let backend_info = self.catalog(pr, w)?["backends"]
+        let catalog = self.catalog(pr, w)?;
+        let backend_info = catalog["backends"]
             .as_array()
             .context("invalid backend catalog")?
             .iter()
