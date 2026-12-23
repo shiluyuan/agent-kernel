@@ -84,6 +84,9 @@ export async function openRuntime(config, pooled = false, retire) {
   const bridge = hosted ? await openHost(config, undefined, pooled) : undefined;
   if (bridge) patches.push(patch("./dsh-host.yml"));
   if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
+  const effortMap = Object.fromEntries(
+    (config.modelGateway?.reasoningEfforts ?? []).map((effort) => [effort, effort]),
+  );
   const harness = new DeepSeekHarness({
     ...(interaction ? { onUserQuestion } : {}),
     cwd: config.cwd,
@@ -91,9 +94,11 @@ export async function openRuntime(config, pooled = false, retire) {
     dshHome: process.env.DSH_HOME,
     profile: "sdk-minimal",
     patches,
-    ...(responses
-      ? { provider: config.modelGateway?.provider ?? "kernel-gateway" }
-      : {}),
+    // `provider` here is the DSH SDK adapter, not the model gateway name.
+    // LiteLLM remains an external OpenAI Responses gateway selected by the
+    // Kernel route. Keep the adapter stable so a gateway label such as
+    // `litellm` is never mistaken for a DSH-native provider.
+    ...(responses ? { provider: "kernel-gateway" } : {}),
     model: config.model ?? undefined,
     reasoningEffort: config.reasoningEffort ?? undefined,
     env: (() => {
@@ -107,6 +112,9 @@ export async function openRuntime(config, pooled = false, retire) {
           ? "1"
           : "0",
         ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
+        ...(responses
+          ? { AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: JSON.stringify(effortMap) }
+          : {}),
         ...(config.systemPrompt
           ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
           : {}),

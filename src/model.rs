@@ -64,6 +64,7 @@ pub struct ResolvedModel {
     pub provider: Option<String>,
     pub protocol: Option<String>,
     pub reasoning_effort: Option<String>,
+    pub reasoning_efforts: Vec<String>,
     pub api_key_env: Option<String>,
 }
 
@@ -179,6 +180,7 @@ pub fn resolve(
         provider: gateway.and_then(|g| g.provider.clone()),
         protocol: gateway.map(|g| g.protocol.clone()),
         reasoning_effort: resolved_effort.map(str::to_owned),
+        reasoning_efforts: profile.map(|p| p.reasoning_efforts.clone()).unwrap_or_default(),
         api_key_env: gateway.and_then(|g| g.api_key_env.clone()),
     }))
 }

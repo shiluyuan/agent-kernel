@@ -15,7 +15,7 @@ LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteL
     "litellm": {
       "baseUrl": "https://llm.example.com/v1",
       "protocol": "openai-responses",
-      "provider": "kernel-gateway",
+      "provider": "litellm",
       "credentialRef": "llm-key",
       "apiKeyEnv": "LITELLM_API_KEY"
     },
@@ -44,7 +44,7 @@ LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteL
 
 `credentialRef` 只允许引用 policy 明确允许的 credential。credential 对应的环境变量通过 `inheritEnv` 传给子进程，配置文件和 catalog 都不会包含密钥。
 
-`apiKeyEnv` 是受信运行环境中的变量名，不是密钥值。Kernel 会把它短暂映射到当前 Harness 所需的变量。Codex 和 DSH 使用 OpenAI Responses 网关，Claude 使用 Anthropic Messages 网关。这样同一个 LiteLLM 部署可以按协议配置多个 gateway，Harness 不需要知道上游供应商的认证细节。
+`apiKeyEnv` 是受信运行环境中的变量名，不是密钥值。Kernel 会把它短暂映射到当前 Harness 所需的变量。`provider` 是网关目录中的展示与审计标签，不会被当作 Harness 的 SDK adapter 名称。Codex 和 DSH 使用 OpenAI Responses 网关，Claude 使用 Anthropic Messages 网关。这样同一个 LiteLLM 部署可以按协议配置多个 gateway，Harness 不需要知道上游供应商的认证细节。
 
 ## 同一对话切换模型和 Harness
 

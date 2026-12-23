@@ -12,3 +12,4 @@
             models:
               - id: !!js process.env.AGENT_KERNEL_DSH_MODEL
                 input: !!js "process.env.AGENT_KERNEL_DSH_IMAGE === '1' ? ['text', 'image'] : ['text']"
+                reasoningEfforts: !!js "JSON.parse(process.env.AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON || '{}')"
