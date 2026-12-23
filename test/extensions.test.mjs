@@ -167,7 +167,7 @@ test("skills retain native and portable modes and enforce selected dependencies"
   );
   await assert.rejects(
     x.client.getSkill({ ...scope, backend: "dsh", id: "review", reference: "../SKILL.md" }),
-    /invalid skill reference|Invalid params|invalid_params/,
+    /invalid skill reference|Invalid params|invalid_params|invalid command parameters/,
   );
   assert.equal(
     (await x.list("dsh")).items[0].reason,
