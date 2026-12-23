@@ -180,7 +180,9 @@ pub fn resolve(
         provider: gateway.and_then(|g| g.provider.clone()),
         protocol: gateway.map(|g| g.protocol.clone()),
         reasoning_effort: resolved_effort.map(str::to_owned),
-        reasoning_efforts: profile.map(|p| p.reasoning_efforts.clone()).unwrap_or_default(),
+        reasoning_efforts: profile
+            .map(|p| p.reasoning_efforts.clone())
+            .unwrap_or_default(),
         api_key_env: gateway.and_then(|g| g.api_key_env.clone()),
     }))
 }
