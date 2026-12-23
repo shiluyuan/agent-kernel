@@ -23,6 +23,7 @@
     "event-scope.mjs",
     "worker-frames.mjs",
     "runtime-pool.mjs",
+    "runtime-profile.mjs",
     "host-tool.mjs",
     "index.d.ts",
     "workflow.mjs",
