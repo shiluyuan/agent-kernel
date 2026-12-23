@@ -80,9 +80,9 @@ JS
 | `submitTurn` | sessionId、clientRequestId、text。默认直接发送，mode 可为 queue 或 insert。queue 追加到队尾，insert 插入当前排队队首。两者都保留当前执行，当前执行结束后再启动下一轮。返回排队回执 |
 | `getReceipt` | 同一操作者提供原 sessionId 和 clientRequestId。返回原回执或 null。不同意图复用同一 ID 会冲突 |
 | `submitControl` | 同时绑定 runId。approve 带 requestId 和 optionId，answer 带 requestId 和 answers，steer 带 expectedTurnId 和 text，cancel 绑定原运行。submitted 表示已登记，取消必须等已确认终态 |
-| `reorderQueuedTurn` | 传入 queueRequestId 和 beforeRequestId 或 afterRequestId。事务内重新排列当前操作者的排队轮次，返回新的 position 列表 |
+| `reorderQueuedTurn` | 传入 queueRequestId 和 beforeRequestId 或 afterRequestId，可带 readTurnWindow 返回的 queuedRevision。版本不一致时返回冲突，事务内重新排列当前操作者的排队轮次并返回新的 revision 与 position 列表 |
 | `cancelQueuedTurn` | 传入 queueRequestId。只撤销尚未开始的队列项，重复调用返回同一个 cancelled 回执 |
-| `readTurnWindow` | 最近 10 轮，携带交付概况、可读文件版本和 queued 列表。旧游标失效时按 questionId 重新定位。大文件和过程详情分别按需获取 |
+| `readTurnWindow` | 最近 10 轮，携带交付概况、可读文件版本、queued 列表和 queuedRevision。旧游标失效时按 questionId 重新定位。大文件和过程详情分别按需获取 |
 
 `prepareTurn(scope, request, settings)` 负责把引用解析为获准的文件、选区和技能，并返回 `{settings, input, references, skills, configRevision}`。版本必须来自实际解析结果。请求的 `modelId` 需要与选定的模型相符。配置可通过 `expectedConfigRevision` 固定。未提供解析器时引用、技能与固定配置会被拒绝。引用上限 64 个，解析后的输入上限 20,000 个 UTF-16 代码单元。大文件只传入所需摘要和获准的结果引用。
 
