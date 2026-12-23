@@ -55,7 +55,7 @@ pub struct ModelProfile {
     pub default_reasoning_effort: Option<String>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedModel {
     pub requested: String,
@@ -199,7 +199,7 @@ pub fn catalog_for_policy(
     let gateways = gateways
         .iter()
         .filter(|(name, _)| {
-            gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed == name)
+            gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed.as_str() == name.as_str())
         })
         .map(|(name, gateway)| {
             (
@@ -215,7 +215,7 @@ pub fn catalog_for_policy(
     let profiles = profiles
         .iter()
         .filter(|(name, profile)| {
-            (profile_allow.is_empty() || profile_allow.iter().any(|allowed| allowed == name))
+            (profile_allow.is_empty() || profile_allow.iter().any(|allowed| allowed.as_str() == name.as_str()))
                 && (gateway_allow.is_empty()
                     || gateway_allow
                         .iter()
@@ -311,8 +311,9 @@ mod tests {
 
     #[test]
     fn raw_model_remains_compatible_without_a_gateway() {
-        let empty = BTreeMap::new();
-        let resolved = resolve(&empty, &empty, None, None, Some("gpt-5.6-luna"), None)
+        let profiles = BTreeMap::<String, ModelProfile>::new();
+        let gateways = BTreeMap::<String, ModelGateway>::new();
+        let resolved = resolve(&profiles, &gateways, None, None, Some("gpt-5.6-luna"), None)
             .expect("raw model resolves")
             .expect("route exists");
         assert_eq!(resolved.model, "gpt-5.6-luna");

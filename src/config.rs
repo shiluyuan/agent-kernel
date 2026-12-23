@@ -308,7 +308,7 @@ impl Config {
                         _ => None,
                     };
                     if let Some(target) = target {
-                        if let Some(value) = std::env::var_os(source) {
+                        if let Ok(value) = std::env::var(source) {
                             program.env.insert(target.into(), value);
                         }
                     }
