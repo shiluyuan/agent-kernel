@@ -345,11 +345,18 @@ fn read_frontmatter(path: &Path, key: &str) -> Result<Option<String>> {
 fn instructions(path: &Path) -> Result<String> {
     use std::io::Read;
     skill_file(path)?;
-    let mut files = std::fs::read_dir(path.parent().context("invalid skill directory")?)?;
-    ensure!(
-        files.next().transpose()?.is_some() && files.next().is_none(),
-        "skill_requires_native_files"
-    );
+    let root = path.parent().context("invalid skill directory")?;
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == "SKILL.md" {
+            continue;
+        }
+        ensure!(
+            name == "references" && entry.file_type()?.is_dir(),
+            "skill_requires_native_files"
+        );
+    }
     let mut text = String::new();
     std::fs::File::open(path)?
         .take(65537)
