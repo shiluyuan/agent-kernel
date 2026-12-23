@@ -110,6 +110,7 @@ Import public functions from `@shiluyuan/agent-kernel-client`. Internal filename
 | Need | Public entry | Source |
 | --- | --- | --- |
 | Run, cancel or resume | `createKernelClient` | `index.mjs` owns the process, `worker-frames.mjs` parses stdio, `event-scope.mjs` validates ownership and `host-tool.mjs` bounds callbacks |
+| Manage product runtime leases | `createRuntimeManager`, `createRouteMultiplexer` | `runtime-manager.mjs` owns profile admission and lease lifecycle, `runtime-route.mjs` isolates model and tool route lanes, `runtime-pool.mjs` owns physical worker reuse |
 | Schedule dependent tasks | `createWorkflow`, `runWorkflowWorker` | `workflow.mjs`, `workflow-plan.mjs` |
 | Save and fork conversation state | `createSessionContext`, `createContextStore` | `context.mjs` |
 | Select task sources and summarize updates | `buildTaskContext`, `summarizeUserContext` | `task-context/` |

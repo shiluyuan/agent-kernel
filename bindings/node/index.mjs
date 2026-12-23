@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import { dispatchHostTool } from "./host-tool.mjs";
 import { readWorkerFrames } from "./worker-frames.mjs";
 import { runtimeProfileOptions } from "./runtime-profile.mjs";
+import { createRuntimeManager as createRuntimeManagerImpl } from "./runtime-manager.mjs";
 export { createRuntimeProfile, runtimeProfileOptions } from "./runtime-profile.mjs";
+export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
 
 export class KernelCloseTimeoutError extends Error {
   constructor(lease, committed, acknowledged) {
@@ -340,6 +342,14 @@ export async function createKernelClient({
       return closePromise;
     },
   };
+}
+
+/** Create a host-side RuntimeProfile lease manager backed by createKernelClient. */
+export function createRuntimeManager(options = {}) {
+  return createRuntimeManagerImpl({
+    ...options,
+    createClient: createKernelClient,
+  });
 }
 
 export * from "./workflow.mjs";

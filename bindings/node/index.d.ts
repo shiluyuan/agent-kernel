@@ -212,6 +212,69 @@ export interface RuntimePool {
   close(): Promise<void>;
 }
 export function createRuntimePool(options?: RuntimePoolOptions): RuntimePool;
+export interface RuntimeManagerRoute {
+  binary: string;
+  config: string;
+  env?: Record<string, string | undefined>;
+}
+export interface RuntimeManagerOpenOptions {
+  profile: RuntimeProfile;
+  /** Optional route override for this lease. */
+  route?: Partial<RuntimeManagerRoute>;
+  runtimeSignal?: AbortSignal;
+  commitEvent: (event: RuntimeEvent, signal: AbortSignal) => unknown;
+  invokeTool?: (req: ToolRequest, signal: AbortSignal) => unknown;
+  toolTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  closeTimeoutMs?: number;
+}
+export interface ManagedRuntime {
+  readonly leaseId: string;
+  readonly ownerId: string;
+  readonly actorId?: string;
+  readonly revision?: string;
+  readonly sessionId: string;
+  readonly profile: RuntimeProfile;
+  readonly client: KernelClient;
+  readonly completion: Promise<RuntimeEvent>;
+  /** Close the client and release the owner/session lane. */
+  close(): Promise<void>;
+}
+export interface RuntimeManagerOptions {
+  runtimePool?: RuntimePool;
+  poolOptions?: RuntimePoolOptions;
+  /** Defaults used when routeForProfile and open.route omit a field. */
+  binary?: string;
+  config?: string;
+  env?: Record<string, string | undefined>;
+  /** Resolve a trusted backend route from the immutable profile. */
+  routeForProfile?: (
+    profile: RuntimeProfile,
+    request: RuntimeManagerOpenOptions,
+  ) =>
+    | Partial<RuntimeManagerRoute>
+    | undefined
+    | Promise<Partial<RuntimeManagerRoute> | undefined>;
+  maxSessions?: number;
+  /** By default a manager-created pool is closed with the manager. */
+  ownsPool?: boolean;
+}
+export interface RuntimeManagerStats {
+  sessions: number;
+  opening: number;
+  active: number;
+  closed: boolean;
+  pool?: ReturnType<RuntimePool["stats"]>;
+}
+export interface RuntimeManager {
+  open(options: RuntimeManagerOpenOptions): Promise<ManagedRuntime>;
+  acquire(options: RuntimeManagerOpenOptions): Promise<ManagedRuntime>;
+  release(runtime: ManagedRuntime): Promise<void>;
+  stats(): RuntimeManagerStats;
+  close(): Promise<void>;
+  readonly runtimePool: RuntimePool;
+}
+export function createRuntimeManager(options?: RuntimeManagerOptions): RuntimeManager;
 export interface RuntimeProfileInput {
   ownerId: string;
   actorId?: string;
@@ -263,6 +326,105 @@ export function runtimeProfileOptions(profile: RuntimeProfile): {
   runtimeRevision?: string;
   runtimeSpec: RuntimeProfileSpec;
 };
+
+export class RuntimeRouteError extends Error {
+  readonly code: string;
+}
+export interface RuntimeRouteLease {
+  readonly ownerId: string;
+  readonly actorId?: string;
+  readonly revision?: string;
+  readonly sessionId: string;
+  readonly executionId: string;
+  readonly runId: string;
+  readonly epoch: string;
+}
+export interface RuntimeRouteContext {
+  readonly kind: "agent-kernel.runtime-route-context";
+  readonly version: 1;
+  readonly laneId: string;
+  readonly operation?: "model" | "tool";
+  readonly operationId?: string;
+  readonly lease: RuntimeRouteLease;
+  readonly profile: RuntimeProfile;
+  readonly signal: AbortSignal;
+  assertActive(): void;
+}
+export interface RuntimeRoute {
+  request?: (input: unknown, context: RuntimeRouteContext) => unknown;
+  modelRequest?: (input: unknown, context: RuntimeRouteContext) => unknown;
+  invokeTool?: (input: unknown, context: RuntimeRouteContext) => unknown;
+  toolCallback?: (input: unknown, context: RuntimeRouteContext) => unknown;
+  close?: (reason: Error | unknown, context: RuntimeRouteContext) => unknown;
+  cancel?: (reason: Error | unknown, context: RuntimeRouteContext) => unknown;
+}
+export interface RuntimeRouteSetup {
+  readonly laneId: string;
+  readonly lease: RuntimeRouteLease;
+  readonly profile: RuntimeProfile;
+  readonly signal: AbortSignal;
+  readonly context: RuntimeRouteContext;
+}
+export interface RuntimeRouteLane {
+  readonly id: string;
+  readonly lease: RuntimeRouteLease;
+  readonly profile: RuntimeProfile;
+  readonly state: "open" | "cancelled" | "closed" | "stale";
+  readonly signal: AbortSignal;
+  request(input: unknown): Promise<unknown>;
+  invokeTool(input: unknown): Promise<unknown>;
+  modelRequest(input: unknown): Promise<unknown>;
+  toolCallback(input: unknown): Promise<unknown>;
+  dispatch(operation: "model" | "tool", input: unknown): Promise<unknown>;
+  assertActive(): void;
+  cancel(reason?: string | Error): Promise<void>;
+  close(reason?: string | Error): Promise<void>;
+}
+export interface RuntimeRouteMultiplexerOptions {
+  profile: RuntimeProfile;
+  createRoute: (context: RuntimeRouteSetup) => RuntimeRoute | Promise<RuntimeRoute>;
+  maxLanes?: number;
+  maxPerSession?: number;
+  signal?: AbortSignal;
+}
+export interface RuntimeRouteMultiplexer {
+  open(input?: {
+    profile?: RuntimeProfile;
+    sessionId?: string;
+    executionId?: string;
+    runId?: string;
+    epoch?: string;
+  }): Promise<RuntimeRouteLane>;
+  openLane: RuntimeRouteMultiplexer["open"];
+  rotate(profile: RuntimeProfile): Promise<void>;
+  updateProfile: RuntimeRouteMultiplexer["rotate"];
+  dispatch(
+    lane: RuntimeRouteLane | string,
+    operation: "model" | "tool",
+    input: unknown,
+  ): Promise<unknown>;
+  cancel(lane: RuntimeRouteLane | string, reason?: string | Error): Promise<void>;
+  readonly profile: RuntimeProfile;
+  readonly closed: boolean;
+  readonly size: number;
+  getLane(id: string): RuntimeRouteLane | null;
+  stats(): {
+    active: number;
+    closed: boolean;
+    routeRevision?: string;
+    lanes: Array<{
+      id: string;
+      sessionId: string;
+      executionId: string;
+      state: RuntimeRouteLane["state"];
+      operations: number;
+    }>;
+  };
+  close(): Promise<void>;
+}
+export function createRouteMultiplexer(
+  options: RuntimeRouteMultiplexerOptions,
+): RuntimeRouteMultiplexer;
 
 export interface KernelClientOptions {
   /** The trusted Agent Host fills in the runtime scope and spec for each lease. */

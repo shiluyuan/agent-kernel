@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
+import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
+
+function profile(sessionId, revision = "rev-1", ownerId = "owner-a") {
+  return createRuntimeProfile({
+    ownerId,
+    actorId: "actor-a",
+    revision,
+    backend: "dsh",
+    sessionId,
+    workspaceRef: "workspace-a",
+    policyRef: "policy-a",
+    model: "model-a",
+    requiredCapabilities: ["stream"],
+  });
+}
+
+function fakePool() {
+  let closed = false;
+  return {
+    stats: () => ({ closed, active: 0, pending: 0, workers: 0, launched: 0, reused: 0, unconfirmedExits: 0, runtimes: [] }),
+    async close() {
+      closed = true;
+    },
+    get closed() {
+      return closed;
+    },
+  };
+}
+
+test("manager reserves owner/session lanes and forwards immutable profile routes", async () => {
+  const pool = fakePool();
+  const calls = [];
+  const clients = [];
+  const manager = createRuntimeManager({
+    runtimePool: pool,
+    binary: "/default/kernel",
+    config: "/default/config.json",
+    env: { PATH: "/bin" },
+    maxSessions: 2,
+    routeForProfile: (routeProfile) => ({
+      binary: `/kernels/${routeProfile.runtimeSpec.backend}`,
+      config: "/routes/config.json",
+      env: { PROFILE: routeProfile.runtimeSpec.sessionId },
+    }),
+    createClient: async (options) => {
+      calls.push(options);
+      const client = {
+        completion: Promise.resolve({ type: "run.closed" }),
+        marker: options.runtimeProfile.runtimeSpec.sessionId,
+        closeCount: 0,
+        close() {
+          this.closeCount++;
+        },
+        start() {
+          return "started";
+        },
+      };
+      clients.push(client);
+      return client;
+    },
+  });
+  const first = await manager.open({
+    profile: profile("session-a"),
+    commitEvent() {},
+  });
+  assert.equal(first.sessionId, "session-a");
+  assert.equal(first.client.marker, "session-a");
+  assert.equal(first.client.start(), "started");
+  assert.equal(calls[0].binary, "/kernels/dsh");
+  assert.equal(calls[0].config, "/routes/config.json");
+  assert.deepEqual(calls[0].env, { PROFILE: "session-a" });
+  assert.equal(calls[0].runtimePool, pool);
+  assert.equal(calls[0].runtimeProfile.runtimeSpec.sessionId, "session-a");
+
+  await assert.rejects(
+    manager.open({ profile: profile("session-a", "rev-2"), commitEvent() {} }),
+    (error) => error.code === "RUNTIME_PROFILE_CONFLICT",
+  );
+  const second = await manager.open({
+    profile: profile("session-b"),
+    commitEvent() {},
+    route: { config: "/session/config.json" },
+  });
+  assert.equal(calls[1].config, "/session/config.json");
+  assert.equal(manager.stats().active, 2);
+
+  // Calling the proxied client close still releases its manager lane.
+  await first.client.close();
+  assert.equal(clients[0].closeCount, 1);
+  assert.equal(manager.stats().sessions, 1);
+  const reopened = await manager.acquire({
+    profile: profile("session-a", "rev-2"),
+    commitEvent() {},
+  });
+  assert.equal(reopened.revision, "rev-2");
+  await manager.release(second);
+  await manager.close();
+  assert.equal(clients[1].closeCount, 1);
+  assert.equal(clients[2].closeCount, 1);
+  assert.equal(pool.closed, false);
+  assert.equal(manager.stats().closed, true);
+  await assert.rejects(
+    manager.open({ profile: profile("session-c"), commitEvent() {} }),
+    (error) => error.code === "RUNTIME_MANAGER_CLOSED",
+  );
+});
+
+test("manager-created pool follows manager lifecycle and bounds sessions", async () => {
+  const manager = createRuntimeManager({
+    poolOptions: { maxWorkers: 1 },
+    maxSessions: 1,
+    binary: "/kernel",
+    config: "/config",
+    createClient: async () => ({
+      completion: Promise.resolve(),
+      async close() {},
+    }),
+  });
+  const first = await manager.open({ profile: profile("one"), commitEvent() {} });
+  assert.equal(manager.stats().sessions, 1);
+  await assert.rejects(
+    manager.open({ profile: profile("two"), commitEvent() {} }),
+    (error) => error.code === "RUNTIME_MANAGER_LIMIT",
+  );
+  await first.close();
+  await manager.close();
+  assert.equal(manager.runtimePool.stats().closed, true);
+});
+
+test("opening is reserved before a slow client factory resolves", async () => {
+  const gate = Promise.withResolvers();
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(),
+    binary: "/kernel",
+    config: "/config",
+    createClient: async () => {
+      await gate.promise;
+      return { completion: Promise.resolve(), async close() {} };
+    },
+  });
+  const pending = manager.open({ profile: profile("slow"), commitEvent() {} });
+  await assert.rejects(
+    manager.open({ profile: profile("slow", "rev-2"), commitEvent() {} }),
+    (error) => error.code === "RUNTIME_PROFILE_CONFLICT",
+  );
+  assert.equal(manager.stats().opening, 1);
+  gate.resolve();
+  const lease = await pending;
+  await lease.close();
+  await manager.close();
+});
+
+test("manager close aborts an opening client and drains the reservation", async () => {
+  let signal;
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(),
+    binary: "/kernel",
+    config: "/config",
+    createClient: ({ runtimeSignal }) => {
+      signal = runtimeSignal;
+      return new Promise((resolve, reject) => {
+        runtimeSignal.addEventListener("abort", () => reject(runtimeSignal.reason), {
+          once: true,
+        });
+      });
+    },
+  });
+  const pending = manager.open({ profile: profile("closing"), commitEvent() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  const closing = manager.close();
+  await assert.rejects(
+    pending,
+    (error) => error.code === "RUNTIME_MANAGER_CLOSED",
+  );
+  await closing;
+  assert.equal(signal.aborted, true);
+  assert.equal(manager.stats().sessions, 0);
+});
