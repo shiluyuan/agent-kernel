@@ -65,10 +65,17 @@ async function openWorkspace(app) {
 `service.call(actor, "reconcileRun", { sessionId, runId })` 返回 `{ runId, resolved, remaining }`。客户端无法提交工具结果或指定操作号。查询只处理已经进入 `unknown` 的原操作。运行中尚未结算的 `pending` 会继续等待，进程中断后由 Host 原有租约恢复流程收口。
 
 - Host 首先持久化原有工具声明。业务写入由 `effectKey(call, lease)` 提供稳定键，例如服务端核验过的订单号加操作类型。读请求返回 `null`。相同所有者与会话内，相同业务键跨运行、跨操作号也只能领取一次，原值不入库。即使中途崩溃或结果未知，也不会自动释放。跨会话防重由业务系统维护。
+- `allowTool` 和 `effectKey` 仅检查权限和计算业务键，不执行写入。回调完成后，Host 在会话锁内复核活动租约、原操作的 `pending` 状态及请求摘要，并在同一事务内领取业务键。其他实例在授权等待期间回收了租约，旧实例就不能再调用工具。事务提交后才发外部请求，两者之间仍可能中断，业务系统必须独立保证幂等。
 - `invokeTool` 的第四个参数 `receiptKey` 绑定所有者、会话、运行、执行租约、操作号和请求摘要。将它作为下游幂等键随写入传送。业务系统要将写入与回执一起持久化，并验证租户、请求和权限。摘要本身不能证明交易已经发生。
 - `lookupReceipt` 仅做只读查询，遵守 `AbortSignal`。返回从可信下游读出的 `{ receiptKey, status, output? }`，其中状态可为 `succeeded`、`failed`、`denied`。无凭据时返回 `null`，禁止把本次查询参数直接填回作为证明。键不匹配、超时、权限撤销及无回执时，原操作保持未知。
 - 每次最多查 8 条，最多 4 路并发，优先处理尚未查过的操作。多进程按数据库时钟领取查询租约。超时与临时错误只重试读取，适配器可在异常上提供数字 `status` 和 `retryAfter`。超过租期的旧读者不能覆盖新结果。剩余数量包含仍在查询、冷却或等待证据的操作。
 - 成功的大输出沿用私有结果存储。对账只补全回执，原运行状态、模型回答和历史事件保持原样。重新查询 `delivery` 后再决定是否开放续跑。
+
+### 复验进程中断
+
+构建本地 worker 后运行 `KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/supervisor.test.mjs test/workspace-process.test.mjs`。默认使用 SQLite。按[存储测试说明](host-store.md#本地验收)设置专用 PostgreSQL 测试库可同时验证两种存储。
+
+测试暂停授权回调，在另一连接回收租约并接管会话，检查旧实例恢复时写入次数为零。另一组测试用本地文件模拟业务系统，写入落盘后、Host 收到回执前强制终止进程。核对恢复后状态为 `unknown`，续答被阻止，同一业务键换用新的运行和操作号在对账前后均无法重复写入。两次对账只读取一次业务回执，原运行仍为 `interrupted`。
 
 ## 权限与扩展
 

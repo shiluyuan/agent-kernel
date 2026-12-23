@@ -1,7 +1,12 @@
 // Each peer opens its own driver and pool. IPC is used only for test barriers.
 // No parent-side database handle, clock, or in-memory lease map is shared.
 import { appendFile } from "node:fs/promises";
-import { openPostgresStore, openSqliteStore } from "../../bindings/host/store.mjs";
+import {
+  createAgentHost,
+  createWorkspaceSupervisor,
+  openPostgresStore,
+  openSqliteStore,
+} from "../../bindings/host/index.mjs";
 
 const { schema, path, marker } = JSON.parse(process.argv[2]);
 let pool;
@@ -15,6 +20,36 @@ if (schema) {
 const store = pool ? await openPostgresStore(pool) : await openSqliteStore(path);
 const write = { operationId: "write", tool: "export", input: { version: 7 } };
 let lease, inFlight, queued;
+
+// Use the Host's real admission and tool path. The synthetic client starts a
+// single export and the downstream service withholds its reply until SIGKILL.
+async function exportAndWait(request) {
+  const host = await createAgentHost({
+    store,
+    supervisor: createWorkspaceSupervisor({
+      store,
+      authorize: () => true,
+      effectKey: () => "export-v7",
+    }),
+    configure: () => ({ execution: { backend: "fixture" } }),
+    createClient: ({ invokeTool }) => ({
+      completion: new Promise(() => {}),
+      async start({ executionId, epoch }) {
+        await invokeTool({ ...write, executionId, epoch }, new AbortController().signal);
+        throw Error("unexpected export response");
+      },
+    }),
+    async invokeTool(_call, _signal, lease, receiptKey) {
+      await appendFile(marker, receiptKey + "\n", { flush: true });
+      process.send({ lease });
+      return new Promise(() => {});
+    },
+    onError: (error) => {
+      throw error;
+    },
+  });
+  await host.start(request, request);
+}
 
 function command(actor, kind, request) {
   return store.operations.enqueue(actor, {
@@ -99,6 +134,7 @@ async function lateWrites() {
 
 process.on("message", async ({ method, input }) => {
   if (method === "acquire") process.send(await acquire(input));
+  else if (method === "exportAndWait") await exportAndWait(input);
   else if (method === "recover") process.send(await store.recover(input));
   else if (method === "lateWrites") process.send(await lateWrites());
   else if (method === "ready") process.send({ pid: process.pid });

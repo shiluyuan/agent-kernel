@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import test from "node:test";
-import { openPostgresStore, openSqliteStore } from "../bindings/host/store.mjs";
+import {
+  createToolHandler,
+  createWorkspaceSupervisor,
+  openPostgresStore,
+  openSqliteStore,
+} from "../bindings/host/index.mjs";
 
 const target = { ownerId: "team", sessionId: "shared", actorId: "operator" };
 function start(n) {
@@ -97,6 +102,60 @@ async function database(t, kind) {
 for (const kind of process.env.AGENT_HOST_TEST_PG_URL
   ? ["SQLite", "PostgreSQL"]
   : ["SQLite"]) {
+  test(
+    kind +
+      " SIGKILL between business commit and Host receipt never repeats a protected export",
+    async (t) => {
+      const { store, peer, marker } = await database(t, kind);
+      const owner = peer();
+      const { lease } = await owner.call("exportAndWait", start(1));
+      const { runId, sessionId } = lease;
+      await owner.kill();
+      const log = await readFile(marker, "utf8");
+      assert.match(log, /^[a-f0-9]{64}\n$/);
+      assert.deepEqual(await store.toolReceipt(lease, "write"), { status: "pending" });
+      assert.deepEqual(await store.recover({ before: Number.MAX_SAFE_INTEGER }), [lease]);
+      assert.deepEqual(await store.toolReceipt(lease, "write"), { status: "unknown" });
+      assert.equal((await store.results.delivery(target, { runId })).canResume, false);
+      await assert.rejects(store.operations.previous(target, runId), { code: "CONFLICT" });
+      const replay = await store.begin(start(1));
+      assert.equal(replay.created, false);
+      assert.deepEqual(replay.lease, lease);
+
+      let reads = 0;
+      const supervisor = createWorkspaceSupervisor({
+        store,
+        authorize: () => true,
+        effectKey: () => "export-v7",
+        async lookupReceipt() {
+          reads++;
+          const receiptKey = (await readFile(marker, "utf8")).trim();
+          return { receiptKey, status: "succeeded", output: "exported-v7" };
+        },
+      });
+      const invoke = supervisor.protectTool(async (_call, _signal, _lease, key) => {
+        await appendFile(marker, key + "\n");
+        return { status: "succeeded" };
+      });
+      const { lease: fresh } = await store.begin(start(2));
+      const handler = createToolHandler(store, fresh, invoke);
+      const retry = (operationId) =>
+        handler(
+          { ...fresh, operationId, tool: "export", input: { version: 7 } },
+          new AbortController().signal,
+        );
+      assert.equal((await retry("before")).status, "denied");
+      const reconcile = () => supervisor.call(target, "reconcileRun", { sessionId, runId });
+      assert.deepEqual(await reconcile(), { runId, resolved: 1, remaining: 0 });
+      assert.deepEqual(await reconcile(), { runId, resolved: 0, remaining: 0 });
+      assert.equal((await retry("after")).status, "denied");
+      assert.equal(reads, 1);
+      assert.equal((await store.toolReceipt(lease, "write")).result.output, "exported-v7");
+      assert.equal((await store.results.delivery(target, { runId })).status, "interrupted");
+      assert.equal(await readFile(marker, "utf8"), log);
+    },
+  );
+
   test(
     kind +
       " SIGKILL after an external write leaves one interruption, no repeated effect and no live approval",

@@ -1,4 +1,4 @@
-import { digest, fail, id, json } from "./store-values.mjs";
+import { digest, fail, json } from "./store-values.mjs";
 import { lookupWithDeadline, receiptPolicy } from "./receipt-policy.mjs";
 
 // All downstream identifiers are derived from trusted persisted operations.
@@ -91,16 +91,15 @@ export function recovery(
         const safe = async () =>
           !signal.aborted &&
           (!allowTool || (await allowTool(structuredClone(call), { ...lease })) === true);
-        if (!(await safe())) return denied();
+        if (!(await safe()) || signal.aborted) return denied();
+        let businessKey = null;
         if (effectKey) {
-          const businessKey = await effectKey(structuredClone(call), { ...lease });
-          if (
-            businessKey !== null &&
-            !(await lookup.reserveEffect(lease, call, id(businessKey)))
-          )
-            return denied();
-          if (!(await safe())) return denied();
+          businessKey = await effectKey(structuredClone(call), { ...lease });
+          if (!(await safe()) || signal.aborted) return denied();
         }
+        // The lease can be recovered while either policy callback is awaiting
+        // I/O. Recheck the original pending claim after the last callback.
+        if (!(await lookup.reserveEffect(lease, call, businessKey))) return denied();
         if (signal.aborted) return denied();
         const ticket = {
           lease,

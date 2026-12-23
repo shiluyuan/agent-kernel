@@ -63,6 +63,8 @@ export function createSupervisorStore(tx, lockSession, clock, lock) {
           claim.request_hash !== digest([call.tool, call.input])
         )
           fail("CONFLICT");
+        // A keyless invocation still needs the lease and claim checks above.
+        if (businessKey === null) return true;
         const effect = digest([...scope(lease), id(businessKey)]);
         const [row] = await q(
           `INSERT INTO ak_host_v1_effects(effect,lease_key,operation_id)

@@ -40,7 +40,7 @@ jobs:
         run: |
           node test/runtime-pool-load.mjs
           node test/codex-pool-load.mjs
-      - name: Verify holder-specific expiry and schema migration on PostgreSQL
+      - name: Verify lease expiry, migration and tool recovery on PostgreSQL
         run: |
           set -euo pipefail
           pg_bin="$(pg_config --bindir)"
@@ -51,7 +51,9 @@ jobs:
           trap '"$pg_bin/pg_ctl" -D "$work/data" -m fast -w stop' EXIT
           export AGENT_HOST_TEST_PG_URL="postgresql:///postgres?host=$work"
           export AGENT_HOST_TEST_PG_MODULE="$work/node_modules/pg/esm/index.mjs"
-          node --test test/lease-deadline.test.mjs test/host-store.test.mjs
+          KERNEL_BIN="$PWD/target/release/agent-kernel" node --test \
+            test/lease-deadline.test.mjs test/host-store.test.mjs \
+            test/supervisor.test.mjs test/workspace-process.test.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - name: Verify the extracted distribution as a new consumer

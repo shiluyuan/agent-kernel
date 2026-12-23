@@ -108,6 +108,65 @@ async function waitFor(fn) {
 }
 const dbs = process.env.AGENT_HOST_TEST_PG_URL ? ["SQLite", "PostgreSQL"] : ["SQLite"];
 for (const db of dbs) {
+  test(db + " supervisor checks pending claims even without policy hooks", async (t) => {
+    const open = await connect(t, db),
+      store = await open(),
+      lease = await begin(store);
+    let writes = 0;
+    const supervisor = createWorkspaceSupervisor({ store, authorize: () => true });
+    const invoke = supervisor.protectTool(() => {
+      writes++;
+      return { status: "succeeded" };
+    });
+    await assert.rejects(invoke(call, signal, lease), { code: "CONFLICT" });
+    const handler = createToolHandler(store, lease, invoke);
+    assert.equal((await handler(call, signal)).status, "succeeded");
+    await assert.rejects(invoke(call, signal, lease), { code: "CONFLICT" });
+    assert.equal(writes, 1);
+  });
+  for (const keyed of [true, false]) {
+    test(
+      db +
+        " recovered worker cannot write after delayed tool authorization " +
+        (keyed ? "with a business key" : "without a business key"),
+      { timeout: 15000 },
+      async (t) => {
+        const open = await connect(t, db),
+          worker = await open(),
+          standby = await open(),
+          lease = await begin(worker);
+        const checking = Promise.withResolvers(),
+          resume = Promise.withResolvers();
+        let checks = 0,
+          writes = 0;
+        const supervisor = createWorkspaceSupervisor({
+          store: worker,
+          authorize: () => true,
+          effectKey: keyed ? () => "order-7" : undefined,
+          async allowTool() {
+            if (++checks === (keyed ? 2 : 1)) {
+              checking.resolve();
+              await resume.promise;
+            }
+            return true;
+          },
+        });
+        const invoke = supervisor.protectTool(() => {
+          writes++;
+          return { status: "succeeded" };
+        });
+        const pending = createToolHandler(worker, lease, invoke)(call, signal);
+        await checking.promise;
+        assert.deepEqual(await standby.recover({ before: Number.MAX_SAFE_INTEGER }), [lease]);
+        const replacement = await begin(standby, 2);
+        resume.resolve();
+        await assert.rejects(pending, { code: "STALE_LEASE" });
+        assert.equal(writes, 0);
+        assert.deepEqual(await standby.toolReceipt(lease, "op"), { status: "unknown" });
+        assert.deepEqual((await standby.history(user)).active, replacement);
+      },
+    );
+  }
   test(
     db +
       " settled downstream write with lost response is queried once after restart, never written twice",
