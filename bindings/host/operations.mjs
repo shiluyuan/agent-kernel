@@ -277,8 +277,16 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const target = id(request.queueRequestId);
           const from = rows.findIndex((row) => read(row).clientRequestId === target);
           if (from < 0) fail("NOT_FOUND");
-          const [item] = rows.splice(from, 1);
           const anchor = request.beforeRequestId ?? request.afterRequestId;
+          // Dragging an item onto itself is a valid no-op. Keeping this
+          // idempotent avoids a transient NOT_FOUND when clients emit the
+          // final drop target before they detect that the index did not move.
+          if (anchor !== undefined && id(anchor) === target)
+            return {
+              state: "accepted",
+              items: rows.map((row, index) => queueRow(row, index)),
+            };
+          const [item] = rows.splice(from, 1);
           if (anchor !== undefined) {
             const at = rows.findIndex((row) => read(row).clientRequestId === id(anchor));
             if (at < 0) fail("NOT_FOUND");
