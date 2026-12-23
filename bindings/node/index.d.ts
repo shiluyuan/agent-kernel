@@ -212,9 +212,62 @@ export interface RuntimePool {
   close(): Promise<void>;
 }
 export function createRuntimePool(options?: RuntimePoolOptions): RuntimePool;
+export interface RuntimeProfileInput {
+  ownerId: string;
+  actorId?: string;
+  revision?: string;
+  backend: Backend;
+  sessionId: string;
+  agentRef?: string;
+  workspaceRef: string;
+  policyRef: string;
+  credentialRef?: string;
+  model?: string;
+  modeId?: string;
+  skills?: string[];
+  botRef?: string;
+  extensions?: string[];
+  extensionRevision?: number;
+  requiredCapabilities?: string[];
+  tools?: { name: string; transport: "mcp" | "callback" }[];
+}
+export interface RuntimeProfileSpec {
+  backend: Backend;
+  sessionId: string;
+  agentRef?: string;
+  workspaceRef: string;
+  policyRef: string;
+  credentialRef?: string;
+  model?: string;
+  modeId?: string;
+  skills: string[];
+  botRef?: string;
+  extensions: string[];
+  extensionRevision?: number;
+  requiredCapabilities: string[];
+  tools?: { name: string; transport: "mcp" | "callback" }[];
+}
+export interface RuntimeProfile {
+  readonly kind: "agent-kernel.runtime-profile";
+  readonly version: 1;
+  readonly ownerId: string;
+  readonly actorId?: string;
+  readonly revision?: string;
+  readonly runtimeSpec: RuntimeProfileSpec;
+  forSession(sessionId: string): RuntimeProfile;
+}
+export function createRuntimeProfile(input: RuntimeProfileInput): RuntimeProfile;
+export function runtimeProfileOptions(profile: RuntimeProfile): {
+  runtimeOwnerId: string;
+  runtimeActorId?: string;
+  runtimeRevision?: string;
+  runtimeSpec: RuntimeProfileSpec;
+};
+
 export interface KernelClientOptions {
   /** The trusted Agent Host fills in the runtime scope and spec for each lease. */
   runtimePool?: RuntimePool;
+  runtimeProfile?: RuntimeProfile;
   runtimeOwnerId?: string;
   runtimeActorId?: string;
   runtimeRevision?: string;

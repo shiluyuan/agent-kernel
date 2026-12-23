@@ -6,6 +6,8 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { dispatchHostTool } from "./host-tool.mjs";
 import { readWorkerFrames } from "./worker-frames.mjs";
+import { runtimeProfileOptions } from "./runtime-profile.mjs";
+export { createRuntimeProfile, runtimeProfileOptions } from "./runtime-profile.mjs";
 
 export class KernelCloseTimeoutError extends Error {
   constructor(lease, committed, acknowledged) {
@@ -22,7 +24,7 @@ export class KernelCloseTimeoutError extends Error {
 export async function createKernelClient({
   binary,
   config,
-  runtimePool, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+  runtimePool, runtimeProfile, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
   commitEvent,
   invokeTool,
   env = process.env,
@@ -46,6 +48,12 @@ export async function createKernelClient({
     (!Number.isSafeInteger(toolTimeoutMs) || toolTimeoutMs < 1 || toolTimeoutMs > 86400000)
   )
     throw RangeError("toolTimeoutMs must be between 1 and 86400000");
+  if (runtimeProfile !== undefined) {
+    if (runtimeSpec !== undefined || runtimeOwnerId !== undefined || runtimeActorId !== undefined || runtimeRevision !== undefined)
+      throw Error("Use runtimeProfile instead of individual runtime identity fields");
+    ({ runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision } =
+      runtimeProfileOptions(runtimeProfile));
+  }
   const lifetime = new AbortController();
   const tools = new AbortController();
   const child = runtimePool ? await openRuntime(runtimePool, {

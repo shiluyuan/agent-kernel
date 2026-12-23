@@ -81,6 +81,39 @@ export async function openService({ database, binary, authorizeRoute }) {
 
 模型网关、工具回调和权限上下文如果按每轮动态创建，不能仅把同一个 `runtimePool` 传入每次 `createKernelClient` 来实现复用。池会按配置、环境和策略摘要判断是否属于同一运行时，动态摘要会主动阻止复用。需要复用时，应由可信服务端为一个稳定运行时配置建立 Route Multiplexer，为每条池通道绑定独立的执行租约、模型请求和工具回调，再把不可变的配置路径和路由环境交给池。不能保证路由、工具和权限隔离时，继续使用每轮独立 client 更安全。
 
+可以用 `createRuntimeProfile` 固定产品适配层的稳定身份，减少 MRI 数据项目或 Loom 任务接入时漏传字段的风险。它只描述可信服务端的路由，不包含用户输入、运行编号、原生会话编号、历史和附件。
+
+```js
+import {
+  createKernelClient,
+  createRuntimeProfile,
+} from "@shiluyuan/agent-kernel-client"
+
+const profile = createRuntimeProfile({
+  ownerId: "team-a",
+  actorId: "operator-1",
+  revision: "tool-policy-7",
+  backend: "dsh",
+  sessionId: "mri-project-42",
+  workspaceRef: "mri-project",
+  policyRef: "analysis-readonly",
+  model: "configured-model",
+  requiredCapabilities: ["stream", "callback-tools"],
+  tools: [{ name: "read_volume", transport: "callback" }],
+})
+
+const client = await createKernelClient({
+  binary,
+  config,
+  runtimePool,
+  runtimeProfile: profile,
+  commitEvent,
+  invokeTool,
+})
+```
+
+同一稳定路由下切换会话时调用 `profile.forSession(nextSessionId)`。权限、模型、工具或工作区变化时创建新 `revision`，不要修改已有 profile。这个 API 不会自动创建运行池，也不会让动态网关变成可共享路由。共享前仍需完成 Route Multiplexer，并为每条通道绑定独立执行租约。
+
 - Host 自动填写运行时归属和执行配置。同一会话只允许一个活动执行。重复提交同一个请求 ID 返回原回执。直接提交另一轮会得到 `BUSY`。要排队时用[工作区服务](workspace-service.md)。
 - 直接调用 `createKernelClient` 时，可信服务端必须传 `runtimeOwnerId` 和包含 `sessionId` 的 `runtimeSpec`，按需传 `runtimeActorId`、`runtimeRevision`、`runtimeSignal`。业务方负责核实原生 ID 归属，必须在 finally 中关闭每个客户端。直接调用不会自动获得 Host 的持久化保护。
 - 池按所有者、操作者、版本、路径、配置文件、进程环境与执行参数分组。Rust 再次核对解析后的工作区、策略、模型和工具等。共享进程无法隔离同一目录内的文件修改。需隔离写入时，请使用独立工作区或 worktree。
