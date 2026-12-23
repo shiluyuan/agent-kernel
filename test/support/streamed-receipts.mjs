@@ -21,7 +21,16 @@ export function receiptRelay(model) {
     "Use the authorized HTTPS Responses endpoint",
   );
   let remaining = 32;
-  return async ({ prompts, previous, body, res }, cancel) => {
+  const state = {
+    requests: 0,
+    cancelled: 0,
+    upstreamCompleted: 0,
+    upstreamAborted: 0,
+    errors: 0,
+  };
+  const stream = async ({ prompts, previous, body, res }, cancel) => {
+    state.requests++;
+
     assert.ok(remaining-- > 0, "Acceptance request limit reached");
     const input = [];
     if (previous.length)
@@ -30,16 +39,50 @@ export function receiptRelay(model) {
         { role: "assistant", content: previous[0] },
       );
     input.push({ role: "user", content: prompts.at(-1) });
-    const response = await fetch(url, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(45000),
-      headers: {
-        Authorization: "Bearer " + key,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ model, stream: true, input, store: false }),
+    const upstream = new AbortController();
+    let closed = false,
+      reader;
+    res.once("close", () => {
+      closed = true;
+      if (res.writableEnded) return;
+      if (reader) void reader.cancel().catch(() => {});
+      else {
+        try {
+          upstream.abort();
+        } catch {}
+      }
     });
+    const requestInput = [...input];
+    if (cancel)
+      requestInput.push({
+        role: "user",
+        content:
+          "Continue with a long synthetic stream of at least 4000 short numbered tokens after the receipt. Keep streaming until the host cancels.",
+      });
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.any([upstream.signal, AbortSignal.timeout(45000)]),
+        headers: {
+          Authorization: "Bearer " + key,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          stream: true,
+          input: requestInput,
+          store: false,
+        }),
+      });
+    } catch (error) {
+      if (upstream.signal.aborted || error?.name === "AbortError") {
+        state.upstreamAborted++;
+        return "";
+      }
+      throw error;
+    }
     assert.ok(
       response.ok &&
         response.headers.get("content-type")?.includes("text/event-stream"),
@@ -58,12 +101,16 @@ export function receiptRelay(model) {
           "\n\n",
       );
     const decoder = new TextDecoder();
+    reader = response.body.getReader();
     let tail = "",
       text = "",
       observed = false,
-      output = 0;
-    for await (const piece of response.body) {
-      const lines = (tail + decoder.decode(piece, { stream: true })).split(
+      output = 0,
+      draining = false;
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      const lines = (tail + decoder.decode(next.value, { stream: true })).split(
         "\n",
       );
       tail = lines.pop();
@@ -88,7 +135,25 @@ export function receiptRelay(model) {
         // of the response from the engine to test caller cancellation.
         const hold = cancel && text.length > 0;
         text += delta;
-        if (hold) continue;
+        if (hold) {
+          state.cancelled++;
+          // Return the first visible delta so the caller can issue cancel.
+          // Keep draining in the background. The response close handler then
+          // aborts the upstream request and records whether the provider saw it.
+          draining = true;
+          void (async () => {
+            try {
+              while (!(await reader.read()).done) {}
+              if (closed) state.upstreamAborted++;
+              else state.upstreamCompleted++;
+            } catch (error) {
+              if (upstream.signal.aborted || error?.name === "AbortError")
+                state.upstreamAborted++;
+              else state.errors++;
+            }
+          })();
+          return text;
+        }
         if (!body.messages) event(packet.type, packet);
         else if (packet.type === "response.created") {
           // Claude Code expects Messages. Only text is adapted for this test.
@@ -123,6 +188,7 @@ export function receiptRelay(model) {
         }
       }
     }
+    if (!draining) reader.releaseLock();
     if (!cancel) res.end();
     assert.ok(
       observed && Number.isSafeInteger(output) && output > 0,
@@ -130,4 +196,6 @@ export function receiptRelay(model) {
     );
     return text;
   };
+  stream.state = state;
+  return stream;
 }

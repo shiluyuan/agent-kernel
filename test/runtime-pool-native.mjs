@@ -41,8 +41,10 @@ const follow =
 
 async function load() {
   if (remote) {
-    const { receiptRelay } = await import("./support/streamed-receipts.mjs");
-    return { stream: receiptRelay(wireModel), close() {} };
+    const stream = (
+      await import("./support/streamed-receipts.mjs")
+    ).receiptRelay(wireModel);
+    return { stream, state: stream.state, close() {} };
   }
   if (!qwen)
     return {
@@ -155,6 +157,8 @@ async function exercise(backend, inference) {
   let inputs,
     start,
     round = 0;
+  const cancelBase = inference.state?.cancelled ?? 0;
+  const abortBase = inference.state?.upstreamAborted ?? 0;
   const server = createServer(async (req, res) => {
     try {
       const auth = req.headers.authorization ?? req.headers["x-api-key"];
@@ -227,8 +231,11 @@ async function exercise(backend, inference) {
   async function generate(i) {
     const request = requests.get(i);
     if (inference.stream) {
-      const answer = await inference.stream(request, round === 3 && i === 0);
-      assert.ok(answer === codes[i], "Wrong response or native history");
+      const cancelled = round === 3 && i === 0;
+      const answer = await inference.stream(request, cancelled);
+      if (cancelled)
+        assert.ok(answer.length > 0, "Cancellation needs a visible prefix");
+      else assert.ok(answer === codes[i], "Wrong response or native history");
       return;
     }
     const answer = await inference.answer(request);
@@ -438,6 +445,22 @@ async function exercise(backend, inference) {
             );
         }
         assert.notEqual(nativeIds.get(0), nativeIds.get(1));
+        if (remote && round === 3 && inference.state) {
+          await until(
+            () =>
+              inference.state.upstreamAborted > abortBase ||
+              inference.state.errors > 0,
+          );
+          assert.equal(inference.state.cancelled, cancelBase + 1);
+          // The caller closes the withheld stream immediately after the first
+          // delta. The relay must observe that close and abort the provider
+          // request instead of waiting for a hidden final answer.
+          assert.ok(
+            inference.state.upstreamAborted > abortBase,
+            "provider stream was not aborted after host cancellation",
+          );
+          assert.equal(inference.state.errors, 0);
+        }
         console.log(
           JSON.stringify({
             backend,
