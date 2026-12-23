@@ -18,6 +18,16 @@ export {
 } from "./agent-bundle.mjs";
 export { createCapabilityRegistry } from "./capability-registry.mjs";
 export { createSessionResourceManager } from "./resource-manager.mjs";
+export {
+  createMcpCapabilitySnapshot,
+  hashMcpCapabilitySnapshot,
+  validateMcpCapabilitySnapshot,
+} from "./mcp-snapshot.mjs";
+export {
+  builtinDrivers,
+  createCanonicalEventLog,
+  createDriverRegistry,
+} from "./driver-spi.mjs";
 export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
 
 export class KernelCloseTimeoutError extends Error {

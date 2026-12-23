@@ -28,6 +28,8 @@
     "agent-bundle.mjs",
     "capability-registry.mjs",
     "resource-manager.mjs",
+    "driver-spi.mjs",
+    "mcp-snapshot.mjs",
     "runtime-route.mjs",
     "host-tool.mjs",
     "index.d.ts",

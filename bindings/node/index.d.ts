@@ -525,6 +525,100 @@ export function createSessionResourceManager(options?: {
   resources?: SessionResource[];
 }): SessionResourceManager;
 
+export type McpSnapshotTransport = "stdio" | "http" | "sse" | "callback";
+export interface McpSnapshotServer {
+  readonly id: string;
+  readonly name: string;
+  readonly transport: McpSnapshotTransport;
+  readonly version?: string;
+}
+export interface McpSnapshotTool {
+  readonly name: string;
+  readonly description: string;
+  readonly serverId: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly requiredCapability: "mcp" | "callback-tools";
+}
+export interface McpCapabilitySnapshot {
+  readonly kind: "agent-kernel.mcp-capability-snapshot";
+  readonly version: 1;
+  readonly policyRef: string;
+  readonly workspaceRef: string;
+  readonly revision: number;
+  readonly servers: readonly McpSnapshotServer[];
+  readonly tools: readonly McpSnapshotTool[];
+  readonly permissions: {
+    readonly allowedCapabilities: readonly ("mcp" | "callback-tools")[];
+    readonly deniedCapabilities: readonly ("mcp" | "callback-tools")[];
+  };
+  readonly hash: string;
+}
+export function createMcpCapabilitySnapshot(options: {
+  policyRef: string;
+  workspaceRef: string;
+  revision?: number;
+  servers?: McpSnapshotServer[];
+  tools?: McpSnapshotTool[];
+  permissions?: {
+    allowedCapabilities?: ("mcp" | "callback-tools")[];
+    deniedCapabilities?: ("mcp" | "callback-tools")[];
+  };
+}): McpCapabilitySnapshot;
+export function hashMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): string;
+export function validateMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): McpCapabilitySnapshot;
+
+export type DriverBackend = Backend;
+export type DriverSessionStrategy = "shared" | "session" | "ephemeral";
+export type DriverResumeMode = "native" | "replay" | "none";
+export type DriverCapability =
+  | "stream"
+  | "resume"
+  | "cancel"
+  | "approval"
+  | "mcp"
+  | "callback-tools"
+  | "skills"
+  | "steer";
+export interface DriverSpec {
+  backend: DriverBackend;
+  version: number;
+  sessionStrategy: DriverSessionStrategy;
+  resume: DriverResumeMode;
+  capabilities: readonly DriverCapability[];
+}
+export interface DriverRegistry {
+  get(backend: DriverBackend): DriverSpec | null;
+  supports(backend: DriverBackend, capability: DriverCapability): boolean;
+  list(): readonly DriverSpec[];
+  snapshot(): { kind: "agent-kernel.driver-registry"; version: 1; drivers: readonly DriverSpec[] };
+}
+export const builtinDrivers: readonly DriverSpec[];
+export function createDriverRegistry(options?: { drivers?: readonly DriverSpec[] }): DriverRegistry;
+export interface CanonicalEventLogSnapshot {
+  kind: "agent-kernel.canonical-event-log";
+  version: 1;
+  backend?: DriverBackend;
+  driverVersion?: number;
+  sessionId: string;
+  runId: string;
+  executionId: string;
+  epoch: string;
+  through: string;
+  state: "idle" | "running" | "ended" | "closed";
+  closed: boolean;
+  cancelRequested: "turn" | "session" | null;
+  pendingApprovals: readonly string[];
+  eventCount: number;
+}
+export function createCanonicalEventLog(
+  source: Pick<Execution, "sessionId" | "runId" | "executionId" | "epoch">,
+  options?: { driver?: DriverSpec },
+): {
+  record(event: RuntimeEvent): { accepted: boolean; duplicate: boolean; through: string };
+  requestCancel(scope?: "turn" | "session"): { scope: "turn" | "session"; through: string };
+  snapshot(): CanonicalEventLogSnapshot;
+};
+
 export class RuntimeRouteError extends Error {
   readonly code: string;
 }

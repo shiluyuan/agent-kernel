@@ -47,7 +47,7 @@ Hello from Agent Kernel
 | 为一个助手保留上下文 | [单 Agent 记忆与分支](docs/single-agent.md) · [跨轮续接和工具回传](docs/agent-turns.md) · [记忆召回](docs/memory-recall.md) |
 | 实现工作台、并行助手或断线恢复 | [Host SDK 实例](docs/host-sdk.md) · [SQLite 与 PostgreSQL 存储](docs/host-store.md) · [配置版本与回滚](docs/preference-store.md) |
 | 搭建对话、文档侧栏、浮窗或改写界面 | [生成独立应用](docs/product-quickstart.md#生成独立应用)，或[在两个布局之间切换](docs/product-quickstart.md#启动两个界面) |
-| 快速组装新的 Agent | [Agent Bundle](docs/agent-bundles.md) · [Session Resource Manager](docs/session-resources.md) · [Runtime Manager 接入约定](docs/runtime-manager-integration.md) |
+| 快速组装新的 Agent | [Agent Bundle](docs/agent-bundles.md) · [Capability Registry](docs/capability-center.md) · [MCP Snapshot](docs/mcp-snapshots.md) · [Session Resource Manager](docs/session-resources.md) · [Driver SPI](docs/driver-spi.md) · [Runtime Manager 接入约定](docs/runtime-manager-integration.md) |
 | 从其他语言控制 worker | 在标准输入输出上实现 [agent-kernel.host/1](docs/host-protocol.md)，按[运行时事件](docs/runtime-events.md)提交、确认与重放 |
 
 ## 选择版本
