@@ -46,15 +46,49 @@ async function insert(q, s, op, clock) {
   let created = now;
   // Order accepted queue entries by database serialization even in the same millisecond.
   if (op.receipt.state === "queued") {
-    const [row] = await q(
-      `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
-      ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
-       WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
-       ELSE excluded.stamp END RETURNING stamp`,
-      ...scope(s),
-      now,
-    );
-    created = Number(row.stamp);
+    if (op.position === "next") {
+      // A next turn belongs after the active run and before every already
+      // queued turn. The active run is never touched here. Keeping the
+      // position in the durable table also makes this survive restart and
+      // multiple workers.
+      const [head] = await q(
+        "SELECT MIN(created) AS created FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued' AND expires>" + clock,
+        ...scope(s),
+      );
+      if (head?.created !== null && head?.created !== undefined) {
+        created = Number(head.created) - 1;
+        const [clockRow] = await q(
+          "SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?",
+          ...scope(s),
+        );
+        const nextStamp = Math.max(Number(clockRow?.stamp ?? 0), now) + 1;
+        await q(
+          "INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?) ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=excluded.stamp",
+          ...scope(s),
+          nextStamp,
+        );
+      } else {
+        const [row] = await q(
+          `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
+          ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
+           WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
+           ELSE excluded.stamp END RETURNING stamp`,
+          ...scope(s),
+          now,
+        );
+        created = Number(row.stamp);
+      }
+    } else {
+      const [row] = await q(
+        `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
+        ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
+         WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
+         ELSE excluded.stamp END RETURNING stamp`,
+        ...scope(s),
+        now,
+      );
+      created = Number(row.stamp);
+    }
   }
   const { receipt, signature, kind, body, lease, unique, expires } = op;
   const [row] = await q(
@@ -127,6 +161,18 @@ function unpack(row) {
     signature: row.signature,
     expires: Number(row.expires),
     leaseKey: row.lease_key,
+  };
+}
+function queueRow(row, position) {
+  const receipt = read(row);
+  const body = row.body ? JSON.parse(row.body) : {};
+  const input = body.input ?? {};
+  return {
+    clientRequestId: receipt.clientRequestId,
+    text: typeof input.text === "string" ? input.text : "",
+    createdAt: Number(row.created),
+    position,
+    receipt,
   };
 }
 export function createOperations(tx, lockSession, dbClock, lock) {
@@ -206,6 +252,83 @@ export function createOperations(tx, lockSession, dbClock, lock) {
        ORDER BY created,actor_id,request_id LIMIT 32`);
           return rows.map(unpack);
         }, true);
+      },
+      queued(s) {
+        return tx(async (q) => {
+          const rows = await q(
+            "SELECT * FROM " + table +
+              " WHERE owner_id=? AND session_id=? AND actor_id=? AND state='queued' AND expires>" + dbClock +
+              " ORDER BY created,request_id",
+            ...scope(s),
+            id(s.actorId),
+          );
+          return rows.map((row, index) => queueRow(row, index));
+        }, true);
+      },
+      reorderQueued(s, request) {
+        return tx(async (q) => {
+          const rows = await q(
+            "SELECT * FROM " + table +
+              " WHERE owner_id=? AND session_id=? AND actor_id=? AND state='queued' AND expires>" + dbClock +
+              " ORDER BY created,request_id",
+            ...scope(s),
+            id(s.actorId),
+          );
+          const target = id(request.queueRequestId);
+          const from = rows.findIndex((row) => read(row).clientRequestId === target);
+          if (from < 0) fail("NOT_FOUND");
+          const [item] = rows.splice(from, 1);
+          const anchor = request.beforeRequestId ?? request.afterRequestId;
+          if (anchor !== undefined) {
+            const at = rows.findIndex((row) => read(row).clientRequestId === id(anchor));
+            if (at < 0) fail("NOT_FOUND");
+            rows.splice(request.beforeRequestId !== undefined ? at : at + 1, 0, item);
+          } else rows.push(item);
+          const [clock] = await q("SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?", ...scope(s));
+          const maxCreated = rows.reduce((max, row) => Math.max(max, Number(row.created)), 0);
+          let stamp = Math.max(Number(clock?.stamp ?? 0), maxCreated, Number(await now(q))) + 1;
+          await q(
+            "INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?) ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=excluded.stamp",
+            ...scope(s),
+            stamp + rows.length - 1,
+          );
+          for (const row of rows) {
+            await q(
+              "UPDATE " + table + " SET created=? WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND state='queued'",
+              stamp++,
+              ...args(s, read(row)),
+            );
+          }
+          return {
+            state: "accepted",
+            items: rows.map((row, index) =>
+              queueRow({ ...row, created: stamp - rows.length + index }, index),
+            ),
+          };
+        });
+      },
+      cancelQueued(s, request) {
+        return tx(async (q) => {
+          const requestId = id(request.queueRequestId);
+          const [row] = await q(
+            "SELECT * FROM " + table + " WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=?",
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          if (!row) fail("NOT_FOUND");
+          const current = read(row);
+          if (row.state !== "queued") return current;
+          const receipt = { ...current, state: "cancelled", reason: "user_cancelled" };
+          await q(
+            "UPDATE " + table + " SET state='cancelled',receipt=?,body=NULL,reserved=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND state='queued'",
+            json(receipt),
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          return receipt;
+        });
       },
       claim(lease, op) {
         return tx(async (q) => {

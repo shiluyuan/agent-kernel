@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createWorkspaceService, openSqliteStore } from "../bindings/host/index.mjs";
+import { workspaceAccess } from "../bindings/host/workspace-service.mjs";
+
+const scope = { ownerId: "queue-owner", sessionId: "queue-session", actorId: "queue-user" };
+
+async function seed(store) {
+  for (const [clientRequestId, text] of [["one", "first"], ["two", "second"], ["three", "third"]]) {
+    await store.operations.enqueue(scope, {
+      signature: "signature-" + clientRequestId,
+      body: { input: { text } },
+      receipt: { clientRequestId, sessionId: scope.sessionId, state: "queued" },
+      ttl: 86400000,
+    });
+  }
+}
+
+test("queued turns expose stable positions and can be reordered transactionally", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  await seed(store);
+
+  assert.deepEqual(
+    (await store.operations.queued(scope)).map((item) => item.clientRequestId),
+    ["one", "two", "three"],
+  );
+  const moved = await store.operations.reorderQueued(scope, {
+    queueRequestId: "three",
+    beforeRequestId: "one",
+  });
+  assert.equal(moved.state, "accepted");
+  assert.deepEqual(moved.items.map((item) => item.clientRequestId), ["three", "one", "two"]);
+  assert.deepEqual(
+    (await store.operations.queued(scope)).map((item) => item.position),
+    [0, 1, 2],
+  );
+});
+
+test("next insertion stays queued ahead of existing work", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  await seed(store);
+  const now = await store.operations.now();
+  const receipt = { clientRequestId: "urgent", sessionId: scope.sessionId, state: "queued" };
+  await store.operations.enqueue(scope, {
+    signature: "signature-urgent",
+    body: { input: { text: "run next" } },
+    receipt,
+    position: "next",
+    ttl: 86400000,
+  });
+  assert.deepEqual(
+    (await store.operations.queued(scope)).map((item) => item.clientRequestId),
+    ["urgent", "one", "two", "three"],
+  );
+  assert.ok((await store.operations.now()) >= now);
+});
+
+test("queued cancellation is idempotent and removes the body from persistence", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  await seed(store);
+
+  const cancelled = await store.operations.cancelQueued(scope, { queueRequestId: "two" });
+  assert.deepEqual(cancelled, {
+    clientRequestId: "two",
+    sessionId: scope.sessionId,
+    state: "cancelled",
+    reason: "user_cancelled",
+  });
+  assert.deepEqual(await store.operations.cancelQueued(scope, { queueRequestId: "two" }), cancelled);
+  assert.deepEqual(
+    (await store.operations.queued(scope)).map((item) => item.clientRequestId),
+    ["one", "three"],
+  );
+  const row = await store.operations.receipt(scope, { clientRequestId: "two" });
+  assert.equal(row.state, "cancelled");
+});
+
+test("workspace service returns queued rows and applies drag reorder", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const lease = {
+    ownerId: scope.ownerId,
+    sessionId: scope.sessionId,
+    runId: "seed-run",
+    executionId: "seed-execution",
+    epoch: "1",
+  };
+  await store.begin({
+    ...lease,
+    actorId: scope.actorId,
+    clientRequestId: "seed",
+    input: "seed",
+    events: [
+      { type: "run.started", data: { engine: "bridge-v1" } },
+      { type: "message.completed", data: { role: "user", messageId: "seed-user", text: "seed" } },
+    ],
+  });
+  await store.finish(lease, "succeeded", [{ type: "run.status", data: { status: "succeeded" } }]);
+  const api = {
+    store,
+    draining: false,
+    running: () => [],
+    configure: async () => ({ execution: { backend: "bridge-v1" } }),
+  };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api },
+    authorize: () => true,
+    prepareTurn: (_scope, input, settings) => ({ settings, input: input.text }),
+  });
+  t.after(() => service.close());
+  const call = (method, input) => service.call(scope, method, input);
+  for (const [clientRequestId, text] of [["a", "A"], ["b", "B"], ["c", "C"]])
+    await call("submitTurn", { sessionId: scope.sessionId, clientRequestId, text, mode: "queue" });
+  assert.deepEqual(
+    (await call("readTurnWindow", { sessionId: scope.sessionId })).queued.map((row) => row.clientRequestId),
+    ["a", "b", "c"],
+  );
+  await call("reorderQueuedTurn", {
+    sessionId: scope.sessionId,
+    queueRequestId: "c",
+    beforeRequestId: "a",
+  });
+  await call("cancelQueuedTurn", { sessionId: scope.sessionId, queueRequestId: "b" });
+  assert.deepEqual(
+    (await call("readTurnWindow", { sessionId: scope.sessionId })).queued.map((row) => row.clientRequestId),
+    ["c", "a"],
+  );
+});
+
+test("submitTurn insert queues after the active run without steering it", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const lease = {
+    ownerId: scope.ownerId,
+    sessionId: "insert-session",
+    runId: "active-run",
+    executionId: "active-execution",
+    epoch: "1",
+  };
+  await store.begin({
+    ...lease,
+    actorId: scope.actorId,
+    clientRequestId: "active",
+    input: "active",
+    events: [{ type: "run.started", data: { engine: "codex" } }],
+  });
+  let steered = false;
+  const task = {
+    lease,
+    nativeTurnId: "native-turn",
+    features: new Set(["steer"]),
+    settled: false,
+    stopping: false,
+    offers: new Map(),
+    client: {
+      steerAndWait: async (turnId, text, requestId) => {
+        steered = true;
+        return { state: "accepted" };
+      },
+    },
+  };
+  const api = {
+    store,
+    draining: false,
+    running: () => [task],
+    local: () => task,
+    configure: async () => ({ execution: { backend: "codex" } }),
+  };
+  const service = createWorkspaceService({ host: { [workspaceAccess]: api }, authorize: () => true });
+  t.after(() => service.close());
+  const request = {
+    sessionId: lease.sessionId,
+    clientRequestId: "insert-1",
+    text: "补充当前任务",
+    mode: "insert",
+  };
+  assert.equal((await service.call(scope, "submitTurn", request)).state, "queued");
+  assert.equal(steered, false);
+  const page = await service.call(scope, "readTurnWindow", { sessionId: lease.sessionId });
+  assert.deepEqual(page.queued.map((row) => row.clientRequestId), ["insert-1"]);
+});

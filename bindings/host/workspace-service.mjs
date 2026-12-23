@@ -35,6 +35,8 @@ const controls = new Set([
   ...supervisorMethods,
   "submitTurn",
   "submitControl",
+  "reorderQueuedTurn",
+  "cancelQueuedTurn",
   "getReceipt",
   "describeSession",
 ]);
@@ -253,12 +255,13 @@ export function createWorkspaceService({
           (p.revise?.kind === "regenerate" ? p.revise.questionId : randomUUID()),
         ...ready.info,
       };
-      if (p.mode === "queue") {
+      if (p.mode === "queue" || p.mode === "insert") {
         if (api.draining) fail("CLOSED");
         return await ops.enqueue(s, {
           signature,
           body: { input: p, binding: ready.binding },
           receipt: { ...receipt, state: "queued" },
+          position: p.mode === "insert" ? "next" : "back",
           ttl: queueMs,
         });
       }
@@ -297,6 +300,22 @@ export function createWorkspaceService({
       lease: active,
       ttl: timeout,
     });
+  }
+  async function reorderQueued(s, p) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) fail("INVALID_INPUT");
+    id(p.queueRequestId);
+    if (p.beforeRequestId !== undefined) id(p.beforeRequestId);
+    if (p.afterRequestId !== undefined) id(p.afterRequestId);
+    if (p.beforeRequestId !== undefined && p.afterRequestId !== undefined)
+      fail("INVALID_INPUT");
+    await guard(s, "reorderQueuedTurn", p);
+    return ops.reorderQueued(s, p);
+  }
+  async function cancelQueued(s, p) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) fail("INVALID_INPUT");
+    id(p.queueRequestId);
+    await guard(s, "cancelQueuedTurn", p);
+    return ops.cancelQueued(s, p);
   }
   async function dispatch(lease, op) {
     try {
@@ -487,6 +506,8 @@ export function createWorkspaceService({
     let out;
     if (method === "submitTurn") return submit(s, p);
     if (method === "submitControl") return control(s, p);
+    if (method === "reorderQueuedTurn") return reorderQueued(s, p);
+    if (method === "cancelQueuedTurn") return cancelQueued(s, p);
     if (method === "getReceipt") out = await ops.receipt(s, p);
     else if (method === "describeSession") {
       const { active } = await store.history(s, { limit: 1 });
@@ -518,9 +539,15 @@ export function createWorkspaceService({
             !!t.nativeTurnId &&
             (await permits(s, "submitControl", p)) &&
             (await permits(s, "steer", p)),
+          insert:
+            !api.draining && (await permits(s, "submitTurn", { ...p, mode: "insert" })),
           share: await permits(s, "createAnswerShare", p),
           queue: !api.draining && (await permits(s, "submitTurn", { ...p, mode: "queue" })),
           send: !api.draining && (await permits(s, "submitTurn", { ...p, mode: "send" })),
+          reorderQueue:
+            !api.draining && (await permits(s, "reorderQueuedTurn", p)),
+          cancelQueued:
+            !api.draining && (await permits(s, "cancelQueuedTurn", p)),
           cancel:
             !!active &&
             (await permits(s, "submitControl", p)) &&
@@ -541,6 +568,7 @@ export function createWorkspaceService({
       }
       if (method === "readTurnWindow") {
         out.pendingRequests = await allowedPending(out.pendingRequests);
+        out.queued = await ops.queued(s);
         const summaries = await store.results.summaries(
           s,
           out.items.map((row) => row.runId),

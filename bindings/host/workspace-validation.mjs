@@ -35,12 +35,13 @@ export function validateTurn(p) {
     "skills",
   ]);
   id(p.clientRequestId);
-  if (!["send", "queue", undefined].includes(p.mode)) fail();
+  if (!["send", "queue", "insert", undefined].includes(p.mode)) fail();
   if (p.resumeRunId !== undefined) {
     id(p.resumeRunId);
     if (p.useMemory !== undefined) fail("UNSUPPORTED");
     if (
       p.mode === "queue" ||
+      p.mode === "insert" ||
       p.skills?.length ||
       p.modelId !== undefined ||
       p.references?.length ||

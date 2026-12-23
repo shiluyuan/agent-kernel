@@ -77,14 +77,18 @@ JS
 | 操作 | 输入与状态 |
 | --- | --- |
 | `describeSession` | 传入 sessionId，按当前授权和执行返回可用功能。补充本轮只在掌握原生轮次的执行实例上展示，跨实例可按运行路由能力查询 |
-| `submitTurn` | sessionId、clientRequestId、text。默认直接发送，mode 也可为 queue。返回对应问题和配置回执。accepted 表示执行已登记，queued 只表示排队已保存 |
+| `submitTurn` | sessionId、clientRequestId、text。默认直接发送，mode 可为 queue 或 insert。queue 追加到队尾，insert 插入当前排队队首。两者都保留当前执行，当前执行结束后再启动下一轮。返回排队回执 |
 | `getReceipt` | 同一操作者提供原 sessionId 和 clientRequestId。返回原回执或 null。不同意图复用同一 ID 会冲突 |
 | `submitControl` | 同时绑定 runId。approve 带 requestId 和 optionId，answer 带 requestId 和 answers，steer 带 expectedTurnId 和 text，cancel 绑定原运行。submitted 表示已登记，取消必须等已确认终态 |
-| `readTurnWindow` | 最近 10 轮，携带交付概况与可读文件版本。旧游标失效时按 questionId 重新定位。大文件和过程详情分别按需获取 |
+| `reorderQueuedTurn` | 传入 queueRequestId 和 beforeRequestId 或 afterRequestId。事务内重新排列当前操作者的排队轮次，返回新的 position 列表 |
+| `cancelQueuedTurn` | 传入 queueRequestId。只撤销尚未开始的队列项，重复调用返回同一个 cancelled 回执 |
+| `readTurnWindow` | 最近 10 轮，携带交付概况、可读文件版本和 queued 列表。旧游标失效时按 questionId 重新定位。大文件和过程详情分别按需获取 |
 
 `prepareTurn(scope, request, settings)` 负责把引用解析为获准的文件、选区和技能，并返回 `{settings, input, references, skills, configRevision}`。版本必须来自实际解析结果。请求的 `modelId` 需要与选定的模型相符。配置可通过 `expectedConfigRevision` 固定。未提供解析器时引用、技能与固定配置会被拒绝。引用上限 64 个，解析后的输入上限 20,000 个 UTF-16 代码单元。大文件只传入所需摘要和获准的结果引用。
 
 队列按数据库记录顺序处理，默认保留 24 小时。再次调度时重查权限、版本、实际输入和执行配置摘要。解析器应保持确定性且不执行外部写入。队列会在数据库暂存用户原文与引用，请为数据库设置适当的访问控制与保留策略。每个 Host 使用一个服务实例，默认每 500 毫秒检查一次。控制请求默认 60 秒过期。实例间使用同一 PostgreSQL 库，本机可用 SQLite。调度、续租、回收均依赖数据库时间。控制回执丢失时保留 unconfirmed，不自动重发已转交的决定。
+
+`insert` 是“下一条执行”，它只调整持久化队列顺序，不调用当前执行的 `steer`，也不会取消或改变当前 run。当前没有活动执行时，`insert` 与普通排队一样由调度器启动。`submitControl` 的 `steer` 仍然是独立的主动干预能力，只有用户明确选择中断或改写当前回合时才使用。拖动排序只允许修改仍处于 queued 状态的项，执行已登记或已经启动的项会返回失效错误。
 
 ## 中断、结果和续答
 

@@ -40,7 +40,7 @@ export interface WorkspaceTurnInput extends WorkspaceRequest {
   modelId?: string;
   skills?: readonly WorkspaceSkill[];
   resumeRunId?: string;
-  mode?: "send" | "queue";
+  mode?: "send" | "queue" | "insert";
   references?: readonly WorkspaceReference[];
   expectedConfigRevision?: string;
   required?: readonly ("versionedReferences" | "pinnedConfig")[];
@@ -52,7 +52,7 @@ export type WorkspaceControl = WorkspaceRequest & { runId: string } & (
     | { type: "cancel" }
   );
 export interface WorkspaceReceipt extends WorkspaceRequest {
-  state: "accepted" | "queued" | "submitted" | "unconfirmed" | "rejected" | "expired";
+  state: "accepted" | "queued" | "submitted" | "unconfirmed" | "rejected" | "expired" | "cancelled";
   contextRevision?: number;
   resumeRunId?: string;
   runId?: string;
@@ -80,7 +80,17 @@ export interface WorkspaceDescription {
     share: boolean;
     send: boolean;
     cancel: boolean;
+    insert: boolean;
+    reorderQueue: boolean;
+    cancelQueued: boolean;
   };
+}
+export interface QueuedTurn {
+  clientRequestId: string;
+  text: string;
+  createdAt: number;
+  position: number;
+  receipt: WorkspaceReceipt;
 }
 export type WorkspaceSessionPage = Omit<WorkspaceTurnPage, "items"> & {
   items: (WorkspaceTurnPage["items"][number] & {
@@ -133,6 +143,13 @@ type WorkspaceInputs = SupervisorInputs & {
   };
   submitTurn: WorkspaceTurnInput;
   submitControl: WorkspaceControl;
+  reorderQueuedTurn: {
+    sessionId: string;
+    queueRequestId: string;
+    beforeRequestId?: string;
+    afterRequestId?: string;
+  };
+  cancelQueuedTurn: { sessionId: string; queueRequestId: string };
   getReceipt: WorkspaceRequest;
   describeSession: { sessionId: string };
 };
@@ -141,12 +158,14 @@ type WorkspaceOutputs = SupervisorOutputs & {
   changeMemory: MemorySnapshot;
 } & {
   [K in keyof Operations]: K extends "readTurnWindow"
-    ? WorkspaceSessionPage
+    ? WorkspaceSessionPage & { queued: QueuedTurn[] }
     : Awaited<ReturnType<Operations[K]>>;
 } & {
   listAnswerVersions: { items: WorkspaceTurnPage["items"]; before: number | null };
   submitTurn: WorkspaceReceipt;
   submitControl: WorkspaceReceipt;
+  reorderQueuedTurn: { state: "accepted"; items: QueuedTurn[] };
+  cancelQueuedTurn: WorkspaceReceipt;
   getReceipt: WorkspaceReceipt | null;
   describeSession: WorkspaceDescription;
 };
