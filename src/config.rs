@@ -256,7 +256,8 @@ impl Config {
         if let Some(route) = &model {
             if let Some(gateway_name) = &route.gateway {
                 ensure!(
-                    policy.model_gateways.is_empty() || policy.model_gateways.contains(gateway_name),
+                    policy.model_gateways.is_empty()
+                        || policy.model_gateways.contains(gateway_name),
                     "model gateway not permitted"
                 );
                 let gateway = self
@@ -283,12 +284,14 @@ impl Config {
                 for (key, value) in &gateway.env {
                     program.env.insert(key.clone(), value.clone());
                 }
-                program
-                    .env
-                    .insert("AGENT_KERNEL_MODEL_GATEWAY_URL".into(), gateway.base_url.clone());
-                program
-                    .env
-                    .insert("AGENT_KERNEL_MODEL_PROTOCOL".into(), gateway.protocol.clone());
+                program.env.insert(
+                    "AGENT_KERNEL_MODEL_GATEWAY_URL".into(),
+                    gateway.base_url.clone(),
+                );
+                program.env.insert(
+                    "AGENT_KERNEL_MODEL_PROTOCOL".into(),
+                    gateway.protocol.clone(),
+                );
                 if let Some(provider) = &gateway.provider {
                     program
                         .env
@@ -328,7 +331,9 @@ impl Config {
                     }
                     _ => {}
                 }
-                program.inherit_env.extend(gateway.inherit_env.iter().cloned());
+                program
+                    .inherit_env
+                    .extend(gateway.inherit_env.iter().cloned());
                 program.inherit_env.sort();
                 program.inherit_env.dedup();
             }

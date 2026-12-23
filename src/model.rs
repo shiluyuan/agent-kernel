@@ -73,7 +73,10 @@ impl ModelGateway {
             self.base_url.starts_with("http://") || self.base_url.starts_with("https://"),
             "model gateway baseUrl must be an http(s) URL"
         );
-        ensure!(!self.base_url.contains('\n') && !self.base_url.contains('\r'), "invalid model gateway URL");
+        ensure!(
+            !self.base_url.contains('\n') && !self.base_url.contains('\r'),
+            "invalid model gateway URL"
+        );
         ensure!(
             matches!(
                 self.protocol.as_str(),
@@ -105,7 +108,10 @@ impl ModelGateway {
 
 impl ModelProfile {
     pub fn validate(&self) -> Result<()> {
-        ensure!(!self.model.trim().is_empty(), "model profile model is empty");
+        ensure!(
+            !self.model.trim().is_empty(),
+            "model profile model is empty"
+        );
         for value in &self.reasoning_efforts {
             validate_effort(value)?;
         }
@@ -144,13 +150,14 @@ pub fn resolve(
     if let Some(p) = profile {
         p.validate()?;
     }
-    let gateway_name = provider_ref
-        .or_else(|| profile.map(|p| p.gateway.as_str()));
-    let gateway = gateway_name.map(|name| {
-        gateways
-            .get(name)
-            .ok_or_else(|| anyhow::anyhow!("unknown model gateway: {name}"))
-    }).transpose()?;
+    let gateway_name = provider_ref.or_else(|| profile.map(|p| p.gateway.as_str()));
+    let gateway = gateway_name
+        .map(|name| {
+            gateways
+                .get(name)
+                .ok_or_else(|| anyhow::anyhow!("unknown model gateway: {name}"))
+        })
+        .transpose()?;
     if let Some(g) = gateway {
         g.validate()?;
     }
@@ -191,7 +198,9 @@ pub fn catalog_for_policy(
 ) -> serde_json::Value {
     let gateways = gateways
         .iter()
-        .filter(|(name, _)| gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed == name))
+        .filter(|(name, _)| {
+            gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed == name)
+        })
         .map(|(name, gateway)| {
             (
                 name.clone(),
@@ -207,7 +216,10 @@ pub fn catalog_for_policy(
         .iter()
         .filter(|(name, profile)| {
             (profile_allow.is_empty() || profile_allow.iter().any(|allowed| allowed == name))
-                && (gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed == &profile.gateway))
+                && (gateway_allow.is_empty()
+                    || gateway_allow
+                        .iter()
+                        .any(|allowed| allowed == &profile.gateway))
         })
         .map(|(name, profile)| {
             (
