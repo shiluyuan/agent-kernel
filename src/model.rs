@@ -199,7 +199,10 @@ pub fn catalog_for_policy(
     let gateways = gateways
         .iter()
         .filter(|(name, _)| {
-            gateway_allow.is_empty() || gateway_allow.iter().any(|allowed| allowed.as_str() == name.as_str())
+            gateway_allow.is_empty()
+                || gateway_allow
+                    .iter()
+                    .any(|allowed| allowed.as_str() == name.as_str())
         })
         .map(|(name, gateway)| {
             (
@@ -215,7 +218,10 @@ pub fn catalog_for_policy(
     let profiles = profiles
         .iter()
         .filter(|(name, profile)| {
-            (profile_allow.is_empty() || profile_allow.iter().any(|allowed| allowed.as_str() == name.as_str()))
+            (profile_allow.is_empty()
+                || profile_allow
+                    .iter()
+                    .any(|allowed| allowed.as_str() == name.as_str()))
                 && (gateway_allow.is_empty()
                     || gateway_allow
                         .iter()
