@@ -486,6 +486,45 @@ export function createCapabilityRegistry(client: Pick<KernelClient, "catalog" | 
   }): Promise<CapabilityCheck>;
 };
 
+export type SessionResourceKind =
+  | "workspace"
+  | "repository"
+  | "file"
+  | "dataset"
+  | "sandbox";
+export interface SessionResource {
+  kind: SessionResourceKind;
+  ref: string;
+  access: "read_only" | "read_write";
+  revision?: string;
+}
+export interface SessionResourceSnapshot {
+  readonly kind: "agent-kernel.session-resource-snapshot";
+  readonly version: 1;
+  readonly revision: number;
+  readonly hash: string;
+  readonly resources: readonly SessionResource[];
+}
+export interface SessionResourceUpdate {
+  readonly revision: number;
+  readonly applyOnNextSession: boolean;
+  readonly snapshot: SessionResourceSnapshot;
+}
+export interface SessionResourceManager {
+  openSession(sessionId: string, resources?: SessionResource[]): SessionResourceSnapshot;
+  closeSession(sessionId: string): boolean;
+  getSession(sessionId: string): SessionResourceSnapshot | null;
+  update(
+    resources: SessionResource[],
+    options?: { expectedRevision?: number; applyOnNextSession?: boolean },
+  ): SessionResourceUpdate;
+  stats(): { revision: number; sessions: number; resources: number; closed: boolean };
+  close(): void;
+}
+export function createSessionResourceManager(options?: {
+  resources?: SessionResource[];
+}): SessionResourceManager;
+
 export class RuntimeRouteError extends Error {
   readonly code: string;
 }

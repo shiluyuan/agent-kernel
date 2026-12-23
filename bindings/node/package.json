@@ -27,6 +27,7 @@
     "runtime-profile.mjs",
     "agent-bundle.mjs",
     "capability-registry.mjs",
+    "resource-manager.mjs",
     "runtime-route.mjs",
     "host-tool.mjs",
     "index.d.ts",

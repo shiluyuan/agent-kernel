@@ -17,6 +17,7 @@ export {
   validateAgentBundle,
 } from "./agent-bundle.mjs";
 export { createCapabilityRegistry } from "./capability-registry.mjs";
+export { createSessionResourceManager } from "./resource-manager.mjs";
 export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
 
 export class KernelCloseTimeoutError extends Error {
