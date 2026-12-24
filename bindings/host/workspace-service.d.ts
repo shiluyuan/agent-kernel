@@ -63,7 +63,17 @@ export interface WorkspaceReceipt extends WorkspaceRequest {
   modelId?: string;
   skills?: readonly WorkspaceSkill[];
   references?: readonly WorkspaceReference[];
+  delivery?: PromptInjectionDelivery;
 }
+export type PromptInjectionDelivery = "deferred" | "applied";
+export interface WorkspacePromptInjection {
+  clientRequestId: string;
+  runId: string;
+  text: string;
+  createdAt: number;
+  receipt: WorkspaceReceipt;
+}
+
 export interface WorkspaceDescription {
   version: 1;
   sessionId: string;
@@ -82,6 +92,7 @@ export interface WorkspaceDescription {
     send: boolean;
     cancel: boolean;
     insert: boolean;
+    promptInjection: boolean;
     reorderQueue: boolean;
     cancelQueued: boolean;
   };
@@ -144,6 +155,9 @@ type WorkspaceInputs = SupervisorInputs & {
   };
   submitTurn: WorkspaceTurnInput;
   submitControl: WorkspaceControl;
+  injectPrompt: { sessionId: string; runId: string; clientRequestId: string; text: string };
+  readPromptInjections: { sessionId: string; runId: string; limit?: number };
+  applyPromptInjection: { sessionId: string; runId: string; clientRequestId: string };
   reorderQueuedTurn: {
     sessionId: string;
     queueRequestId: string;
@@ -166,6 +180,9 @@ type WorkspaceOutputs = SupervisorOutputs & {
   listAnswerVersions: { items: WorkspaceTurnPage["items"]; before: number | null };
   submitTurn: WorkspaceReceipt;
   submitControl: WorkspaceReceipt;
+  injectPrompt: WorkspaceReceipt;
+  readPromptInjections: WorkspacePromptInjection[];
+  applyPromptInjection: WorkspaceReceipt;
   reorderQueuedTurn: { state: "accepted"; revision: number; items: QueuedTurn[] };
   cancelQueuedTurn: WorkspaceReceipt;
   getReceipt: WorkspaceReceipt | null;
