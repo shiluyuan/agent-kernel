@@ -365,6 +365,12 @@ export async function createAgentHost({
         starting.delete(job);
       }
     },
+    async injectPrompt(scope, { runId, input, clientRequestId = randomUUID() }) {
+      const task = local(scope, runId);
+      if (typeof task.client?.injectPrompt !== "function") fail("UNSUPPORTED");
+      if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+      return task.client.injectPrompt(input, clientRequestId);
+    },
     async cancel(scope, runId) {
       const task = local(scope, runId);
       if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
