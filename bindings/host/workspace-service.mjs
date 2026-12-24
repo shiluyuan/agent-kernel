@@ -425,7 +425,7 @@ export function createWorkspaceService({
           typeof t.client?.injectPrompt !== "function"
         ) fail("UNSUPPORTED");
         started = true;
-        const result = await t.client.injectPrompt(p.text, opId);
+        const result = await t.client.injectPrompt(p.text, p.clientRequestId);
         const delivery = result?.state === "applied" ? "applied" : "deferred";
         // The adapter owns provider acknowledgement. A deferred result is a
         // durable handoff and remains visible as delivery=deferred.
