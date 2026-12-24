@@ -10,9 +10,33 @@ import {
   installPromptInjection,
   installSteering,
 } from "../bridges/sdk-node/dsh-host-plugin.mjs";
+import { openHost } from "../bridges/sdk-node/dsh-host.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 
 
+test("DSH host exposes durable injection step and apply routes", async (t) => {
+  const host = await openHost({ tools: [], callbackTools: [], capabilities: [] });
+  t.after(() => host.close());
+  const route = await host.bind("session-1", { event() {} });
+  t.after(() => route.release());
+  route.inject({ clientRequestId: "host-inject-1", text: "来自 host" });
+  const endpoint = (path, body) =>
+    fetch(`http://127.0.0.1:\${host.env.AGENT_KERNEL_DSH_INJECT_PORT}\${path}`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + host.env.AGENT_KERNEL_DSH_INJECT_TOKEN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sessionId: "session-1", ...body }),
+    });
+  const step = await endpoint("/v1/inject/step", {}).then((response) => response.json());
+  assert.deepEqual(step, [{ clientRequestId: "host-inject-1", text: "来自 host" }]);
+  const applied = await endpoint("/v1/inject/apply", {
+    clientRequestIds: ["host-inject-1"],
+  }).then((response) => response.json());
+  assert.equal(applied.state, "applied");
+  assert.deepEqual(await endpoint("/v1/inject/step", {}).then((response) => response.json()), []);
+});
 test("DSH prompt injection is model-facing and acknowledged after provider acceptance", async (t) => {
   const calls = [];
   let queue = [{ clientRequestId: "inject-1", text: "补充约束" }];
