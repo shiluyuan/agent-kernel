@@ -416,7 +416,7 @@ export function createWorkspaceService({
       if (op.kind === "injection") {
         await guard(s, "promptInjection", p);
         if (
-          !t.features?.has?.("promptInjection") ||
+          (t.backend !== "claude" && t.client?.supportsPromptInjection !== true) ||
           typeof t.client?.injectPrompt !== "function"
         ) fail("UNSUPPORTED");
         started = true;
