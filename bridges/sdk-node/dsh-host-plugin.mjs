@@ -39,6 +39,9 @@ export async function apply(ctx) {
   if (process.env.AGENT_KERNEL_DSH_STEER_PORT) {
     installSteering(ctx, process.env);
   }
+  if (process.env.AGENT_KERNEL_DSH_INJECT_PORT) {
+    installPromptInjection(ctx, process.env);
+  }
   for (const tool of tools) {
     ctx.tools.register({
       name: tool.name,
@@ -113,6 +116,69 @@ export function installSteering(ctx, env) {
   });
 }
 
+// Prompt injection is a durable model-facing inbox. The pre-step reads FIFO
+// items without waking a run. They are acknowledged only after the provider
+// emits an assistant stream frame, which proves the model request was accepted.
+export function installPromptInjection(ctx, env) {
+  const port = Number(env.AGENT_KERNEL_DSH_INJECT_PORT);
+  const token = env.AGENT_KERNEL_DSH_INJECT_TOKEN;
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
+    throw Error("Invalid prompt injection host");
+  let root;
+  const pending = new WeakMap();
+  async function pull(agent, signal) {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/inject/step`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+      },
+      redirect: "error",
+      body: JSON.stringify({ sessionId: agent.session?.id }),
+      signal,
+    });
+    if (!response.ok) throw Error("Prompt injection host unavailable");
+    const items = await response.json();
+    if (!Array.isArray(items)) throw Error("Invalid prompt injection batch");
+    return items.map((item) => ({
+      id: item.clientRequestId ?? item.id,
+      role: "user",
+      source: { kind: "injected" },
+      content: [{ type: "text", text: item.text }],
+    }));
+  }
+  async function apply(agent, items) {
+    if (!items?.length) return;
+    const response = await fetch(`http://127.0.0.1:${port}/v1/inject/apply`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+      },
+      redirect: "error",
+      body: JSON.stringify({
+        sessionId: agent.session?.id,
+        clientRequestIds: items.map((item) => item.id),
+      }),
+    });
+    if (!response.ok) throw Error("Prompt injection acknowledgement failed");
+    pending.delete(agent);
+  }
+  ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
+    root ??= agent;
+    const decision = await next();
+    if (agent !== root || decision.kind !== "enter") return decision;
+    const batch = await pull(agent, signal);
+    const seen = new Set(decision.messages.map((message) => message.id));
+    const extra = batch.filter((message) => message.id && !seen.has(message.id));
+    if (extra.length) pending.set(agent, extra);
+    return { ...decision, messages: [...decision.messages, ...extra] };
+  });
+  ctx.on("agent/assistant-stream", async ({ agent, frame }) => {
+    if (agent !== root || frame?.type !== "chunk") return;
+    await apply(agent, pending.get(agent));
+  });
+}
 // SDK RPC cancellation only abandons a request. Inside the native process a
 // per-agent cancel stops the actual model/tool work without closing peer lanes.
 function installCancellation(ctx, post) {
