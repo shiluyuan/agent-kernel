@@ -42,16 +42,25 @@ async function openQuery(config) {
       throw Error("Claude session is unavailable in requested workspace");
   }
 
-  let inbox = Promise.withResolvers();
+  const promptQueue = [];
+  let wakePrompts, closed = false;
+  function enqueuePrompt(content) {
+    if (closed) return { state: "rejected" };
+    promptQueue.push(content);
+    wakePrompts?.();
+    wakePrompts = undefined;
+    return { state: "deferred" };
+  }
   async function* prompts() {
     while (true) {
-      const text = await inbox.promise;
-      if (text === undefined) return;
-      inbox = Promise.withResolvers();
+      while (!promptQueue.length && !closed)
+        await new Promise((resolve) => (wakePrompts = resolve));
+      if (closed && !promptQueue.length) return;
+      const content = promptQueue.shift();
       yield {
         type: "user",
         session_id: sessionId,
-        message: { role: "user", content: text },
+        message: { role: "user", content },
         parent_tool_use_id: null,
       };
     }
@@ -118,7 +127,8 @@ async function openQuery(config) {
   };
   const queryHandle = query({ prompt: prompts(), options });
   function close() {
-    inbox.resolve(undefined);
+    closed = true;
+    wakePrompts?.();
     abortController.abort();
     queryHandle.close();
   }
@@ -136,6 +146,10 @@ async function openQuery(config) {
     async cancel() {
       await queryHandle.interrupt();
     },
+    injectPrompt(text) {
+      if (typeof text !== "string" || !text.trim()) throw Error("Invalid prompt injection");
+      return enqueuePrompt({ role: "user", content: text });
+    },
     bind(out) {
       output = out;
       denied.clear();
@@ -150,7 +164,7 @@ async function openQuery(config) {
               source: { type: "base64", media_type: b.mimeType, data: b.data },
             },
       );
-      inbox.resolve(
+      enqueuePrompt(
         blocks.length
           ? [...(prompt ? [{ type: "text", text: prompt }] : []), ...blocks]
           : prompt,
