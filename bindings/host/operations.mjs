@@ -431,8 +431,13 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           return rows.length === 1;
         });
       },
-      settle(op, state, reason) {
-        const receipt = { ...op.receipt, state, ...(reason ? { reason } : {}) };
+      settle(op, state, reason, delivery) {
+        const receipt = {
+          ...op.receipt,
+          state,
+          ...(reason ? { reason } : {}),
+          ...(delivery ? { delivery } : {}),
+        };
         return tx(async (q) => {
           if (op.leaseKey) {
             // Serialize against lease recovery. A paused worker cannot acknowledge a
