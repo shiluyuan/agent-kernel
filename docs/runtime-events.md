@@ -25,6 +25,18 @@ Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可�
 | `usage.observed` | 来源、统计口径、本轮或会话范围、修订号和已知计数 | 可选用量面板；宿主负责计价 |
 | `session.state_observed`、`diagnostic` | 原生会话动态及结构化诊断 | 按权限显示会话状态或记录诊断，原始供应商帧不会自动成为 UI 事件 |
 
+## Harness 原生进度映射
+
+Kernel 只投影供应商明确标记为可观察的活动，不把私有推理、原始提示词或未授权的工具载荷转发到宿主。
+
+| Harness | 原生来源 | Kernel 公开事件 |
+| --- | --- | --- |
+| Codex | `item/commandExecution/outputDelta`、`item/fileChange/outputDelta`、`turn/plan/updated`、`item/mcpToolCall/progress` | `terminal.output`、`diff.updated`、`activity.snapshot`、`tool.progress` |
+| Claude | `task_started`、`task_progress`、`task_notification`、`tool_progress` | `delegation.observed`、`tool.progress` |
+| DSH | `session.status`、`turn/*`、`step/*`、`subagent.started/finished`、`tool/call`、`tool/result` | `activity.snapshot`、`delegation.observed`、`tool.started`、`tool.completed` |
+
+供应商的增量和快照语义必须保持不变。`terminal.output` 的 `delta` 片段按顺序追加，`snapshot` 覆盖同一终端的已有输出。文件差异以 `changeId` 覆盖同一实体，调用结果使用 `callId` 与开始事件配对。宿主若要做历史回放，应持久化已脱敏的投影事件和连续游标，而不是仅持久化 Token 或字节计数。
+
 ## 最容易投影错的三个地方
 
 - **参数完整 → 审批 → 执行。** 收到工具参数末尾只发 `tool.input.ready`。只有看见实际开工才发 `tool.started`。审批批准后仍要等真正的执行回执。

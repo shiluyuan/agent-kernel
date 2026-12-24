@@ -1,6 +1,17 @@
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 
+const bounded = (value, limit = 512) =>
+  typeof value === "string" && value.trim() ? value.slice(0, limit) : undefined;
+const taskStatus = (status) =>
+  status === "completed"
+    ? "succeeded"
+    : status === "failed"
+      ? "failed"
+      : status === "stopped"
+        ? "interrupted"
+        : "unknown";
+
 // Only the final SDK result carries the turn's stop reason. A partial
 // assistant block or a transient provider error may be followed by a retry.
 export async function reportClaudeResult(packet, out) {
@@ -180,7 +191,55 @@ async function openQuery(config) {
         if (done) throw Error("Claude ended without a result");
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
-        if (packet.type === "system" || packet.parent_tool_use_id) continue;
+        if (packet.type === "system") {
+          // Claude's task notifications are the provider's public lifecycle
+          // stream. Keep the stable task identity, phase and bounded summary,
+          // while deliberately omitting prompts, output files and raw SDK data.
+          if (packet.subtype === "task_started") {
+            void out.event("delegation.observed", {
+              nativeChildId: packet.task_id,
+              phase: "started",
+              status: "running",
+              ...(bounded(packet.subagent_type) && {
+                agentId: bounded(packet.subagent_type),
+              }),
+              ...(packet.is_backgrounded === true && { background: true }),
+            });
+          } else if (packet.subtype === "task_progress") {
+            const callId = packet.tool_use_id ?? packet.task_id;
+            const message = bounded(packet.description) ?? bounded(packet.last_tool_name);
+            if (callId && message)
+              void out.event("tool.progress", { callId, message });
+            void out.event("delegation.observed", {
+              nativeChildId: packet.task_id,
+              phase: "updated",
+              status: "running",
+            });
+          } else if (packet.subtype === "task_notification") {
+            void out.event("delegation.observed", {
+              nativeChildId: packet.task_id,
+              phase: "ended",
+              status: taskStatus(packet.status),
+            });
+          }
+          continue;
+        }
+        if (packet.type === "tool_progress") {
+          const callId = packet.tool_use_id;
+          if (callId) {
+            const seconds = Number(packet.elapsed_time_seconds);
+            const label = bounded(packet.description) ?? bounded(packet.tool_name) ?? "工具执行中";
+            const message = Number.isFinite(seconds) && seconds >= 0
+              ? `${label} · ${Math.round(seconds)}s`
+              : label;
+            void out.event("tool.progress", { callId, message });
+          }
+          continue;
+        }
+        // Child assistant packets can repeat the parent turn's visible text.
+        // Their task_progress/task_notification records above are the stable
+        // activity surface, so do not duplicate private child transcript text.
+        if (packet.parent_tool_use_id) continue;
         if (!accepted) {
           await out.accepted();
           accepted = true;
