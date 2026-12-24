@@ -457,6 +457,20 @@ export function createWorkspaceService({
       }
       await ops.settle(op, state);
     } catch (e) {
+      // A native bridge may reject run.inject before the provider sees it, or
+      // the transport may fail after sending. Keep the durable body in either
+      // case so the adapter can read and reconcile it later.
+      if (
+        op.kind === "injection" &&
+        (started || e.code === "UNSUPPORTED" || e.kind === "unsupported_capability")
+      ) {
+        return ops.deferPromptInjection(
+          s,
+          op,
+          p,
+          e.code ?? e.kind ?? "VERIFY_RECEIPT",
+        );
+      }
       await ops.settle(
         op,
         started ? "unconfirmed" : e.code === "STALE_LEASE" ? "expired" : "rejected",
