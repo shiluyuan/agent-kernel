@@ -202,3 +202,76 @@ test("submitTurn insert persists model-facing context without waking a new turn"
     [],
   );
 });
+
+test("active Claude adapter receives injection without creating a queued turn", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const lease = {
+    ownerId: scope.ownerId,
+    sessionId: "dispatch-session",
+    runId: "dispatch-run",
+    executionId: "dispatch-execution",
+    epoch: "1",
+  };
+  await store.begin({
+    ...lease,
+    actorId: scope.actorId,
+    clientRequestId: "dispatch-active",
+    input: "active",
+    events: [{ type: "run.started", data: { engine: "claude" } }],
+  });
+  const seen = [];
+  const task = {
+    lease,
+    backend: "claude",
+    settled: false,
+    stopping: false,
+    client: {
+      async injectPrompt(text, clientRequestId) {
+        seen.push({ text, clientRequestId });
+        return { state: "deferred" };
+      },
+    },
+  };
+  const api = {
+    store,
+    draining: false,
+    running: () => [lease],
+    local: () => task,
+    configure: async () => ({ execution: { backend: "claude" } }),
+  };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api },
+    authorize: () => true,
+    pollMs: 20,
+  });
+  t.after(() => service.close());
+  const request = {
+    sessionId: lease.sessionId,
+    clientRequestId: "dispatch-inject-1",
+    text: "插入当前模型上下文",
+    mode: "insert",
+  };
+  const submitted = await service.call(scope, "submitTurn", request);
+  assert.equal(submitted.state, "submitted");
+  assert.equal(submitted.delivery, "deferred");
+  await service.flush();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(seen, [{
+    text: request.text,
+    clientRequestId: request.clientRequestId,
+  }]);
+  const receipt = await service.call(scope, "getReceipt", {
+    sessionId: lease.sessionId,
+    clientRequestId: request.clientRequestId,
+  });
+  assert.equal(receipt.state, "accepted");
+  assert.equal(receipt.delivery, "deferred");
+  assert.deepEqual(
+    await service.call(scope, "readPromptInjections", {
+      sessionId: lease.sessionId,
+      runId: lease.runId,
+    }),
+    [],
+  );
+});
