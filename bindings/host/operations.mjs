@@ -278,7 +278,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             }));
         }, true);
       },
-      deferPromptInjection(s, op, body) {
+      deferPromptInjection(s, op, body, reason = "VERIFY_RECEIPT") {
         return tx(async (q) => {
           const requestId = id(op.receipt.clientRequestId);
           const [row] = await q(
@@ -293,11 +293,12 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const current = read(row);
           const receipt = {
             ...current,
-            state: "submitted",
+            state: "unconfirmed",
             delivery: "deferred",
+            reason: id(reason),
           };
           await q(
-            "UPDATE " + table + " SET state='submitted',receipt=?,body=? WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='dispatching'",
+            "UPDATE " + table + " SET state='submitted',lease_key=NULL,receipt=?,body=? WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='dispatching'",
             json(receipt),
             json(body),
             ...scope(s),
