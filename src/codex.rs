@@ -259,7 +259,8 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             "turn/plan/updated" => {
                 plan_revision += 1;
                 let steps=data["plan"].as_array().into_iter().flatten().enumerate().map(|(i,v)|json!({"id":format!("step-{i}"),"label":v["step"],"status":match v["status"].as_str(){Some("completed")=>"succeeded",Some("inProgress")=>"running",_=>"pending"}})).collect::<Vec<_>>();
-                plan_complete = !steps.is_empty() && steps.iter().all(|step| step["status"] == "succeeded");
+                plan_complete =
+                    !steps.is_empty() && steps.iter().all(|step| step["status"] == "succeeded");
                 s.emit("activity.snapshot",json!({"activityId":"turn-plan","revision":plan_revision,"kind":"plan","title":"Plan","status":"running","steps":steps})).await?;
             }
             "turn/completed" => {
