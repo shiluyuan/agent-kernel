@@ -19,6 +19,23 @@ const endStatus = (reason) =>
       : reason === "failed" || reason === "error"
         ? "failed"
         : "unknown";
+// Activity snapshots use the kernel's closed status vocabulary. DSH emits
+// several lifecycle labels that are useful to the SDK but are not protocol
+// statuses, such as `ended`, `idle`, and provider-specific values. Keep those
+// labels at the bridge boundary instead of leaking invalid events downstream.
+const activityStatus = (reason) =>
+  reason === "running"
+    ? "running"
+    : reason === "completed" ||
+        reason === "success"
+      ? "succeeded"
+      : reason === "aborted" ||
+          reason === "cancelled" ||
+          reason === "canceled"
+        ? "interrupted"
+        : reason === "failed" || reason === "error"
+          ? "failed"
+          : undefined;
 export async function openRuntime(config, pooled = false, retire) {
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
@@ -239,12 +256,8 @@ async function runTurn(session, host, out, input, attachments = []) {
     onNotification({ method, params }) {
       if (!params) return;
       if (method === "session.status" && params.sessionId === session.id) {
-        activity(
-          "dsh-session",
-          "progress",
-          "DSH 会话",
-          params.status === "running" ? "running" : "ended",
-        );
+        const status = activityStatus(params.status);
+        if (status) activity("dsh-session", "progress", "DSH 会话", status);
         return;
       }
       if (
@@ -290,12 +303,9 @@ async function runTurn(session, host, out, input, attachments = []) {
       } else if (type === "turn/start") {
         activity(`dsh-turn-${data.turn}`, "step", `第 ${data.turn} 轮`, "running");
       } else if (type === "turn/end") {
-        activity(
-          `dsh-turn-${data.turn}`,
-          "step",
-          `第 ${data.turn} 轮`,
-          endStatus(data.reason),
-        );
+        const status = activityStatus(data.reason);
+        if (status)
+          activity(`dsh-turn-${data.turn}`, "step", `第 ${data.turn} 轮`, status);
       } else if (type === "step/start") {
         activity(
           `dsh-step-${data.turn}-${data.step}`,
@@ -304,12 +314,14 @@ async function runTurn(session, host, out, input, attachments = []) {
           "running",
         );
       } else if (type === "step/end") {
-        activity(
-          `dsh-step-${data.turn}-${data.step}`,
-          "step",
-          `第 ${data.turn} 轮 · 步骤 ${data.step}`,
-          "succeeded",
-        );
+        const status = activityStatus(data.reason ?? "completed");
+        if (status)
+          activity(
+            `dsh-step-${data.turn}-${data.step}`,
+            "step",
+            `第 ${data.turn} 轮 · 步骤 ${data.step}`,
+            status,
+          );
       } else if (type === "tool/call") {
         tools.set(data.callId, data.name);
         let value;
