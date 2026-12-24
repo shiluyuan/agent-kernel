@@ -9,6 +9,16 @@ const visible = (blocks) =>
     .filter((b) => b.type === "text")
     .map((b) => b.text)
     .join("");
+const bounded = (value, limit = 65536) =>
+  typeof value === "string" ? value.slice(0, limit) : value;
+const endStatus = (reason) =>
+  reason === "completed" || reason === "success"
+    ? "succeeded"
+    : reason === "aborted" || reason === "cancelled"
+      ? "interrupted"
+      : reason === "failed" || reason === "error"
+        ? "failed"
+        : "unknown";
 export async function openRuntime(config, pooled = false, retire) {
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
@@ -210,11 +220,58 @@ async function runTurn(session, host, out, input, attachments = []) {
     throw Error("Native commands are unavailable");
   let accepted = false;
   const tools = new Map();
+  const revisions = new Map();
+  const activity = (activityId, kind, title, status) => {
+    const revision = (revisions.get(activityId) ?? 0) + 1;
+    revisions.set(activityId, revision);
+    out.event("activity.snapshot", {
+      activityId,
+      revision,
+      kind,
+      title,
+      status,
+    });
+  };
   const content = attachments.length
     ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
     : input;
   const result = await session.run(content, {
     onNotification({ method, params }) {
+      if (!params) return;
+      if (method === "session.status" && params.sessionId === session.id) {
+        activity(
+          "dsh-session",
+          "progress",
+          "DSH 会话",
+          params.status === "running" ? "running" : "ended",
+        );
+        return;
+      }
+      if (
+        method === "subagent.started" &&
+        params.parentSessionId === session.id
+      ) {
+        out.event("delegation.observed", {
+          nativeChildId: params.childSessionId,
+          phase: "started",
+          status: "running",
+        });
+        return;
+      }
+      if (
+        method === "subagent.finished" &&
+        params.parentSessionId === session.id
+      ) {
+        out.event("delegation.observed", {
+          nativeChildId: params.childSessionId,
+          phase: "ended",
+          status: endStatus(params.status),
+          ...(typeof params.provider === "string" && {
+            agentId: params.provider.slice(0, 512),
+          }),
+        });
+        return;
+      }
       if (method !== "session.event" || params.sessionId !== session.id) return;
       const { type, data, seq } = params.event;
       if (!accepted && (type === "user/message" || type === "turn/start")) {
@@ -230,6 +287,29 @@ async function runTurn(session, host, out, input, attachments = []) {
             role: "assistant",
             text,
           });
+      } else if (type === "turn/start") {
+        activity(`dsh-turn-${data.turn}`, "step", `第 ${data.turn} 轮`, "running");
+      } else if (type === "turn/end") {
+        activity(
+          `dsh-turn-${data.turn}`,
+          "step",
+          `第 ${data.turn} 轮`,
+          endStatus(data.reason),
+        );
+      } else if (type === "step/start") {
+        activity(
+          `dsh-step-${data.turn}-${data.step}`,
+          "step",
+          `第 ${data.turn} 轮 · 步骤 ${data.step}`,
+          "running",
+        );
+      } else if (type === "step/end") {
+        activity(
+          `dsh-step-${data.turn}-${data.step}`,
+          "step",
+          `第 ${data.turn} 轮 · 步骤 ${data.step}`,
+          "succeeded",
+        );
       } else if (type === "tool/call") {
         tools.set(data.callId, data.name);
         let value;
@@ -243,6 +323,14 @@ async function runTurn(session, host, out, input, attachments = []) {
           name: data.name,
           input: value,
         });
+        // DSH's tool/call is emitted only after the harness has admitted the
+        // invocation. It is the first reliable execution boundary available
+        // to this SDK, so expose it separately from input.ready.
+        out.event("tool.started", {
+          callId: data.callId,
+          name: data.name,
+          input: value,
+        });
       } else if (type === "tool/result") {
         const msg = data.message;
         out.event("tool.completed", {
@@ -251,7 +339,7 @@ async function runTurn(session, host, out, input, attachments = []) {
           status:
             host?.toolStatus(msg.toolCallId, msg.isError) ??
             (msg.isError ? "failed" : "succeeded"),
-          output: visible(msg.content),
+          output: bounded(visible(msg.content)),
         });
       }
     },
