@@ -278,6 +278,35 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             }));
         }, true);
       },
+      deferPromptInjection(s, op, body) {
+        return tx(async (q) => {
+          const requestId = id(op.receipt.clientRequestId);
+          const [row] = await q(
+            "SELECT * FROM " + table +
+              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND request_id=?",
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          if (!row) fail("NOT_FOUND");
+          if (row.state !== "dispatching") return read(row);
+          const current = read(row);
+          const receipt = {
+            ...current,
+            state: "submitted",
+            delivery: "deferred",
+          };
+          await q(
+            "UPDATE " + table + " SET state='submitted',receipt=?,body=? WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='dispatching'",
+            json(receipt),
+            json(body),
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          return receipt;
+        });
+      },
       applyPromptInjection(s, request) {
         return tx(async (q) => {
           const requestId = id(request.clientRequestId);
