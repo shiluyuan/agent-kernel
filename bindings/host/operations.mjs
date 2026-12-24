@@ -159,6 +159,7 @@ function unpack(row) {
     receipt: read(row),
     body: JSON.parse(row.body),
     signature: row.signature,
+    kind: row.kind,
     expires: Number(row.expires),
     leaseKey: row.lease_key,
   };
