@@ -250,7 +250,7 @@ export function createWorkspaceService({
       typeof p.text !== "string" ||
       !p.text.trim() ||
       !p.text.isWellFormed() ||
-      p.text.includes("\\0") ||
+      p.text.includes("\0") ||
       p.text.length > 20000
     )
       fail("INVALID_INPUT");
