@@ -315,6 +315,9 @@ export async function openRuntime() {
           sessionId: current.sessionId,
           run: current.run,
           cancel: current.cancel,
+          // Durable prompt injection enters the existing prompts() generator.
+          // It never starts a second run or interrupts the active request.
+          injectPrompt: current.injectPrompt,
           release() {
             current.bind(undefined);
             busy = false;
