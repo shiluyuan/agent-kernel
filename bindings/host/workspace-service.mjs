@@ -642,7 +642,8 @@ export function createWorkspaceService({
         out.pendingRequests = await allowedPending(out.pendingRequests);
         out.queued = await ops.queued(s);
         out.queuedRevision = await ops.queueRevision(s);
-        if (out.active?.runId) out.promptInjections = await ops.promptInjections(s, out.active.runId);
+        const current = await store.history(s, { limit: 1 });
+        if (current.active?.runId) out.promptInjections = await ops.promptInjections(s, current.active.runId);
         const summaries = await store.results.summaries(
           s,
           out.items.map((row) => row.runId),
