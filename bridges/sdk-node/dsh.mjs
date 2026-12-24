@@ -169,6 +169,13 @@ export async function openRuntime(config, pooled = false, retire) {
         return {
           sessionId: session.id,
           cancel: () => host.cancel(),
+          ...(host
+            ? {
+                injectPrompt(text, clientRequestId) {
+                  return host.inject({ clientRequestId, text });
+                },
+              }
+            : {}),
           async release() {
             await host?.release();
             active.delete(session.id);
