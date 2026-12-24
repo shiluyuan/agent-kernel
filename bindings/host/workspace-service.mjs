@@ -464,11 +464,14 @@ export function createWorkspaceService({
         op.kind === "injection" &&
         (started || e.code === "UNSUPPORTED" || e.kind === "unsupported_capability")
       ) {
+        const unsupported =
+          e.code === "UNSUPPORTED" || e.kind === "unsupported_capability";
         return ops.deferPromptInjection(
           s,
           op,
           p,
           e.code ?? e.kind ?? "VERIFY_RECEIPT",
+          unsupported ? "submitted" : "unconfirmed",
         );
       }
       await ops.settle(
