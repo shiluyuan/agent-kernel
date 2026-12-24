@@ -37,6 +37,9 @@ const controls = new Set([
   "submitControl",
   "reorderQueuedTurn",
   "cancelQueuedTurn",
+  "injectPrompt",
+  "readPromptInjections",
+  "applyPromptInjection",
   "getReceipt",
   "describeSession",
 ]);
@@ -52,6 +55,7 @@ const reads = new Set([
   "pendingRequests",
   "listSessions",
   "readDirectoryChanges",
+  "readPromptInjections",
 ]);
 const commandKey = (s, r) => digest([s.ownerId, s.actorId, s.sessionId, r.clientRequestId]);
 const timeout = 60_000;
@@ -238,6 +242,65 @@ export function createWorkspaceService({
     );
     return ops.receipt(s, p, sub.signature);
   }
+  function validatePromptInjection(p) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) fail("INVALID_INPUT");
+    id(p.runId);
+    id(p.clientRequestId);
+    if (
+      typeof p.text !== "string" ||
+      !p.text.trim() ||
+      !p.text.isWellFormed() ||
+      p.text.includes("\\0") ||
+      p.text.length > 20000
+    )
+      fail("INVALID_INPUT");
+    if (p.sessionId !== undefined) id(p.sessionId);
+    if (p.limit !== undefined && (!Number.isSafeInteger(p.limit) || p.limit < 1 || p.limit > 128))
+      fail("INVALID_INPUT");
+  }
+  async function injectPrompt(s, p, signature = digest(["promptInjection", p])) {
+    validatePromptInjection(p);
+    await guard(s, "promptInjection", p);
+    const { active } = await store.history(s, { limit: 1 });
+    if (!active || active.runId !== p.runId) fail("STALE_LEASE");
+    const old = await ops.receipt(s, p, signature);
+    if (old) return old;
+    const receipt = {
+      sessionId: s.sessionId,
+      runId: p.runId,
+      clientRequestId: p.clientRequestId,
+      state: "submitted",
+      delivery: "deferred",
+    };
+    return ops.enqueue(s, {
+      signature,
+      kind: "injection",
+      body: { runId: p.runId, text: p.text, source: "user" },
+      receipt,
+      ttl: queueMs,
+    });
+  }
+  async function insertTurn(s, p, signature) {
+    const { active } = await store.history(s, { limit: 1 });
+    if (!active) fail("STALE_LEASE");
+    return injectPrompt(s, {
+      runId: active.runId,
+      clientRequestId: p.clientRequestId,
+      text: p.text,
+    }, signature);
+  }
+  async function readPromptInjections(s, p) {
+    validatePromptInjection({ ...p, clientRequestId: p.clientRequestId ?? "read-" + randomUUID(), text: p.text ?? "read" });
+    await guard(s, "readPromptInjections", p);
+    return ops.promptInjections(s, p.runId, p.limit);
+  }
+  async function applyPromptInjection(s, p) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) fail("INVALID_INPUT");
+    id(p.runId);
+    id(p.clientRequestId);
+    await guard(s, "applyPromptInjection", p);
+    return ops.applyPromptInjection(s, p);
+  }
   async function submit(s, p) {
     validateTurn(p);
     validateRevision(p);
@@ -246,6 +309,7 @@ export function createWorkspaceService({
       old = await ops.receipt(s, p, signature);
     if (old) return old;
     try {
+      if (p.mode === "insert") return await insertTurn(s, p, signature);
       const ready = await prepare(s, p);
       const receipt = {
         sessionId: s.sessionId,
@@ -255,7 +319,7 @@ export function createWorkspaceService({
           (p.revise?.kind === "regenerate" ? p.revise.questionId : randomUUID()),
         ...ready.info,
       };
-      if (p.mode === "queue" || p.mode === "insert") {
+      if (p.mode === "queue") {
         if (api.draining) fail("CLOSED");
         return await ops.enqueue(s, {
           signature,
@@ -509,6 +573,9 @@ export function createWorkspaceService({
     let out;
     if (method === "submitTurn") return submit(s, p);
     if (method === "submitControl") return control(s, p);
+    if (method === "injectPrompt") return injectPrompt(s, p);
+    if (method === "readPromptInjections") return readPromptInjections(s, p);
+    if (method === "applyPromptInjection") return applyPromptInjection(s, p);
     if (method === "reorderQueuedTurn") return reorderQueued(s, p);
     if (method === "cancelQueuedTurn") return cancelQueued(s, p);
     if (method === "getReceipt") out = await ops.receipt(s, p);
@@ -544,6 +611,8 @@ export function createWorkspaceService({
             (await permits(s, "steer", p)),
           insert:
             !api.draining && (await permits(s, "submitTurn", { ...p, mode: "insert" })),
+          promptInjection:
+            !!active && (await permits(s, "promptInjection", { ...p, runId: active.runId })),
           share: await permits(s, "createAnswerShare", p),
           queue: !api.draining && (await permits(s, "submitTurn", { ...p, mode: "queue" })),
           send: !api.draining && (await permits(s, "submitTurn", { ...p, mode: "send" })),
@@ -573,6 +642,7 @@ export function createWorkspaceService({
         out.pendingRequests = await allowedPending(out.pendingRequests);
         out.queued = await ops.queued(s);
         out.queuedRevision = await ops.queueRevision(s);
+        if (out.active?.runId) out.promptInjections = await ops.promptInjections(s, out.active.runId);
         const summaries = await store.results.summaries(
           s,
           out.items.map((row) => row.runId),
