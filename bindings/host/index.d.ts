@@ -263,6 +263,10 @@ export interface AgentHost {
       clientRequestId: string;
     },
   ): Promise<{ runId: string; status: RunStatus; created: boolean }>;
+  injectPrompt(
+    scope: SessionScope,
+    request: { runId: string; input: string; clientRequestId?: string },
+  ): Promise<{ state: "deferred" | "accepted" | "applied" }>;
   cancel(scope: SessionScope, runId: string): Promise<{ requested: true }>;
   resolve(scope: SessionScope, request: ResolveRequest): ReturnType<KernelClient["answer"]>;
   /** Drain the host before closing the application-owned store. */
