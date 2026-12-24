@@ -27,10 +27,7 @@ const activityStatus = (reason) =>
   reason === "running"
     ? "running"
     : reason === "completed" ||
-        reason === "success" ||
-        reason === "idle" ||
-        reason === "ready" ||
-        reason === "ended"
+        reason === "success"
       ? "succeeded"
       : reason === "aborted" ||
           reason === "cancelled" ||
