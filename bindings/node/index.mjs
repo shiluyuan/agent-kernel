@@ -291,6 +291,13 @@ export async function createKernelClient({
       return ack;
     },
     replay: (after = "0") => request("events.replay", { ...lease, after }),
+    async injectPrompt(input, clientRequestId = randomUUID()) {
+      return request("run.inject", {
+        ...lease,
+        input,
+        clientRequestId,
+      });
+    },
     steerAndWait,
     steer: (expectedTurnId, input, clientRequestId) =>
       request("run.steer", {
