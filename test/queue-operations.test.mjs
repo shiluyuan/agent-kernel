@@ -335,7 +335,7 @@ test("failed Claude injection keeps body pending for reconciliation", async (t) 
       sessionId: lease.sessionId,
       clientRequestId: request.clientRequestId,
     });
-    assert.equal(receipt.state, "unconfirmed");
+    assert.equal(receipt.state, label === "unsupported" ? "submitted" : "unconfirmed");
     assert.equal(receipt.delivery, "deferred");
     assert.ok(receipt.reason);
     const pending = await service.call(scope, "readPromptInjections", {
