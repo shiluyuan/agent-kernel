@@ -272,7 +272,7 @@ export function createWorkspaceService({
     try {
       const task = api.local(s, p.runId);
       if (
-        (["claude", "dsh"].includes(task.backend) || task.client?.supportsPromptInjection === true) &&
+        (task.backend === "claude" || task.client?.supportsPromptInjection === true) &&
         typeof task.client?.injectPrompt === "function"
       ) lease = task.lease;
     } catch {}
@@ -421,7 +421,7 @@ export function createWorkspaceService({
       if (op.kind === "injection") {
         await guard(s, "promptInjection", p);
         if (
-          (!["claude", "dsh"].includes(t.backend) && t.client?.supportsPromptInjection !== true) ||
+          (t.backend !== "claude" && t.client?.supportsPromptInjection !== true) ||
           typeof t.client?.injectPrompt !== "function"
         ) fail("UNSUPPORTED");
         started = true;
