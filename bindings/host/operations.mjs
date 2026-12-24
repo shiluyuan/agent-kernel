@@ -195,6 +195,8 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           )
             return receipt;
           const pending = ["dispatching", "unconfirmed"].includes(row.state);
+          const retainedInjection =
+            row.kind === "injection" && receipt.state === "unconfirmed";
           if (row.lease_key) {
             const [run] = await q(
               "SELECT status FROM ak_host_v1_runs WHERE lease_key=?",
@@ -222,8 +224,10 @@ export function createOperations(tx, lockSession, dbClock, lock) {
                   ? "unconfirmed"
                   : "expired"
                 : pending
-                  ? "submitted"
-                  : row.state,
+                  ? "unconfirmed"
+                  : retainedInjection
+                    ? "unconfirmed"
+                    : row.state,
           };
         }, true);
       },
