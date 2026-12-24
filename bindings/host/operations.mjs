@@ -289,7 +289,13 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             }));
         }, true);
       },
-      deferPromptInjection(s, op, body, reason = "VERIFY_RECEIPT") {
+      deferPromptInjection(
+        s,
+        op,
+        body,
+        reason = "VERIFY_RECEIPT",
+        state = "unconfirmed",
+      ) {
         return tx(async (q) => {
           const requestId = id(op.receipt.clientRequestId);
           const [row] = await q(
@@ -304,7 +310,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const current = read(row);
           const receipt = {
             ...current,
-            state: "unconfirmed",
+            state: state === "submitted" ? "submitted" : "unconfirmed",
             delivery: "deferred",
             reason: id(reason),
           };
