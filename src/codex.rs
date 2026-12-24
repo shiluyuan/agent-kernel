@@ -271,12 +271,16 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     _ => bail!("unknown Codex outcome"),
                 };
                 if plan_revision != 0 && (outcome != "succeeded" || plan_complete) {
-                    s.emit("activity.delta",json!({
-                        "activityId":"turn-plan",
-                        "baseRevision":plan_revision,
-                        "revision":plan_revision + 1,
-                        "changes":{"status":outcome},
-                    })).await?;
+                    s.emit(
+                        "activity.delta",
+                        json!({
+                            "activityId":"turn-plan",
+                            "baseRevision":plan_revision,
+                            "revision":plan_revision + 1,
+                            "changes":{"status":outcome},
+                        }),
+                    )
+                    .await?;
                 }
                 return if outcome == "failed" {
                     bail!("Codex reported a failed turn")
