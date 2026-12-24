@@ -199,6 +199,10 @@ export interface KernelClient {
   }>;
   start(spec: Execution): Promise<unknown>;
   replay(after?: string): Promise<{ through: string }>;
+  injectPrompt(
+    input: string,
+    clientRequestId?: string,
+  ): Promise<{ state: "deferred" | "accepted" | "applied" }>;
   steerAndWait(
     expectedTurnId: string,
     input: string,
