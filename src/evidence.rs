@@ -135,9 +135,8 @@ impl EvidenceGate {
                 }
             }
         }
-        result.passed = result.missing.is_empty()
-            && result.pending.is_empty()
-            && result.failed.is_empty();
+        result.passed =
+            result.missing.is_empty() && result.pending.is_empty() && result.failed.is_empty();
         Ok(result)
     }
 }
@@ -183,7 +182,10 @@ mod tests {
         assert_eq!(result.pending, vec!["review"]);
         assert_eq!(result.missing, vec!["security"]);
         records.insert("review".into(), evidence("review", EvidenceStatus::Passed));
-        records.insert("security".into(), evidence("security", EvidenceStatus::Failed));
+        records.insert(
+            "security".into(),
+            evidence("security", EvidenceStatus::Failed),
+        );
         assert_eq!(gate.evaluate(&records).unwrap().failed, vec!["security"]);
     }
 
