@@ -145,7 +145,7 @@ test("workspace service returns queued rows and applies drag reorder", async (t)
   );
 });
 
-test("submitTurn insert queues after the active run without steering it", async (t) => {
+test("submitTurn insert persists model-facing context without waking a new turn", async (t) => {
   const store = await openSqliteStore(":memory:");
   t.after(() => store.close());
   const lease = {
@@ -162,26 +162,13 @@ test("submitTurn insert queues after the active run without steering it", async 
     input: "active",
     events: [{ type: "run.started", data: { engine: "codex" } }],
   });
-  let steered = false;
-  const task = {
-    lease,
-    nativeTurnId: "native-turn",
-    features: new Set(["steer"]),
-    settled: false,
-    stopping: false,
-    offers: new Map(),
-    client: {
-      steerAndWait: async (turnId, text, requestId) => {
-        steered = true;
-        return { state: "accepted" };
-      },
-    },
-  };
   const api = {
     store,
     draining: false,
-    running: () => [task],
-    local: () => task,
+    running: () => [],
+    local: () => {
+      throw new Error("not needed for durable injection");
+    },
     configure: async () => ({ execution: { backend: "codex" } }),
   };
   const service = createWorkspaceService({ host: { [workspaceAccess]: api }, authorize: () => true });
@@ -192,8 +179,26 @@ test("submitTurn insert queues after the active run without steering it", async 
     text: "补充当前任务",
     mode: "insert",
   };
-  assert.equal((await service.call(scope, "submitTurn", request)).state, "queued");
-  assert.equal(steered, false);
-  const page = await service.call(scope, "readTurnWindow", { sessionId: lease.sessionId });
-  assert.deepEqual(page.queued.map((row) => row.clientRequestId), ["insert-1"]);
+  const receipt = await service.call(scope, "submitTurn", request);
+  assert.equal(receipt.state, "submitted");
+  assert.equal(receipt.delivery, "deferred");
+  const pending = await service.call(scope, "readPromptInjections", {
+    sessionId: lease.sessionId,
+    runId: lease.runId,
+  });
+  assert.deepEqual(pending.map((row) => row.text), ["补充当前任务"]);
+  const applied = await service.call(scope, "applyPromptInjection", {
+    sessionId: lease.sessionId,
+    runId: lease.runId,
+    clientRequestId: "insert-1",
+  });
+  assert.equal(applied.state, "applied");
+  assert.equal(applied.delivery, "applied");
+  assert.deepEqual(
+    await service.call(scope, "readPromptInjections", {
+      sessionId: lease.sessionId,
+      runId: lease.runId,
+    }),
+    [],
+  );
 });
