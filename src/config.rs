@@ -151,7 +151,10 @@ impl ToolDescriptor {
         }
         if let Some(sandbox) = &self.sandbox {
             ensure!(
-                matches!(sandbox.as_str(), "read-only" | "workspace-write" | "isolated"),
+                matches!(
+                    sandbox.as_str(),
+                    "read-only" | "workspace-write" | "isolated"
+                ),
                 "invalid tool descriptor sandbox"
             );
         }
