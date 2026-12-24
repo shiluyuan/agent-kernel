@@ -138,8 +138,7 @@ impl ToolDescriptor {
                     matches!(
                         effect.as_str(),
                         "read" | "write" | "network" | "process" | "unknown"
-                    )
-                        && seen.insert(effect),
+                    ) && seen.insert(effect),
                     "invalid tool descriptor side effect"
                 );
             }
