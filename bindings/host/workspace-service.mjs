@@ -272,7 +272,7 @@ export function createWorkspaceService({
     try {
       const task = api.local(s, p.runId);
       if (
-        task.features?.has?.("promptInjection") &&
+        (task.backend === "claude" || task.client?.supportsPromptInjection === true) &&
         typeof task.client?.injectPrompt === "function"
       ) lease = task.lease;
     } catch {}
