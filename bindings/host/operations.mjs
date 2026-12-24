@@ -45,7 +45,7 @@ async function insert(q, s, op, clock) {
   const now = Number(time.stamp);
   let created = now;
   // Order accepted queue entries by database serialization even in the same millisecond.
-  if (op.receipt.state === "queued") {
+  if (op.receipt.state === "queued" || op.kind === "injection") {
     if (op.position === "next") {
       // A next turn belongs after the active run and before every already
       // queued turn. The active run is never touched here. Keeping the
@@ -189,7 +189,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const receipt = read(row, signature);
           if (
             !row ||
-            (!["submitted", "dispatching", "queued"].includes(row.state) &&
+            (!["submitted", "dispatching", "queued", "applied"].includes(row.state) &&
               !(row.kind === "cancel" && row.state === "unconfirmed"))
           )
             return receipt;
@@ -228,7 +228,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
       },
       enqueue(s, op) {
         return tx(async (q) => {
-          if (!op.lease) return insert(q, s, { ...op, kind: "turn" }, dbClock);
+          if (!op.lease) return insert(q, s, { ...op, kind: op.kind ?? "turn" }, dbClock);
           await lockSession(q, op.lease);
           const unique = ["approve", "answer"].includes(op.kind)
             ? digest([key(op.lease), op.body.requestId])
@@ -245,13 +245,69 @@ export function createOperations(tx, lockSession, dbClock, lock) {
                   " WHERE lease_key=? AND state='submitted' ORDER BY created,request_id LIMIT 20",
                 key(lease),
               )
-            : await q(`SELECT * FROM ak_host_v1_operations o WHERE o.state='queued'
+            : await q(`SELECT * FROM ak_host_v1_operations o WHERE o.kind='turn' AND o.state='queued'
        AND NOT EXISTS(SELECT 1 FROM ak_host_v1_sessions s WHERE s.owner_id=o.owner_id AND s.session_id=o.session_id AND s.active_lease IS NOT NULL)
        AND NOT EXISTS(SELECT 1 FROM ak_host_v1_operations p WHERE p.owner_id=o.owner_id AND p.session_id=o.session_id AND p.state='queued' AND
          (p.created<o.created OR (p.created=o.created AND (p.actor_id<o.actor_id OR (p.actor_id=o.actor_id AND p.request_id<o.request_id)))))
        ORDER BY created,actor_id,request_id LIMIT 32`);
           return rows.map(unpack);
         }, true);
+      },
+      promptInjections(s, runId, limit = 32) {
+        return tx(async (q) => {
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) fail("INVALID_INPUT");
+          const rows = await q(
+            "SELECT * FROM " + table +
+              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND state='submitted' AND expires>" + dbClock +
+              " ORDER BY created,request_id LIMIT 128",
+            ...scope(s),
+            id(s.actorId),
+          );
+          const expected = id(runId);
+          return rows
+            .map((row) => ({ row, body: row.body ? JSON.parse(row.body) : {} }))
+            .filter(({ body }) => body.runId === expected)
+            .slice(0, limit)
+            .map(({ row, body }) => ({
+              clientRequestId: read(row).clientRequestId,
+              runId: expected,
+              text: typeof body.text === "string" ? body.text : "",
+              createdAt: Number(row.created),
+              receipt: read(row),
+            }));
+        }, true);
+      },
+      applyPromptInjection(s, request) {
+        return tx(async (q) => {
+          const requestId = id(request.clientRequestId);
+          const expectedRunId = id(request.runId);
+          const [row] = await q(
+            "SELECT * FROM " + table +
+              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND request_id=?",
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          if (!row) fail("NOT_FOUND");
+          const body = row.body ? JSON.parse(row.body) : {};
+          if (body.runId !== expectedRunId) fail("STALE_LEASE");
+          const current = read(row);
+          if (row.state === "applied") return current;
+          if (row.state !== "submitted") fail("CONFLICT");
+          const receipt = {
+            ...current,
+            state: "applied",
+            delivery: "applied",
+          };
+          await q(
+            "UPDATE " + table + " SET state='applied',receipt=?,body=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='submitted'",
+            json(receipt),
+            ...scope(s),
+            id(s.actorId),
+            requestId,
+          );
+          return receipt;
+        });
       },
       queued(s) {
         return tx(async (q) => {
