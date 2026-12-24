@@ -170,10 +170,20 @@ export async function openHost(config, out, pooled = false) {
         result = await route.monitor(res);
       } else if (req.url === "/frames" && stream) {
         for (const f of body.frames) lookup(f)?.frame(f);
-      } else if (req.url === "/v1/inject/step" && route) {
-        result = route.injectionStep();
-      } else if (req.url === "/v1/inject/apply" && route) {
-        result = route.applyInjections(body.clientRequestIds);
+      } else if (req.url === "/v1/inject/step") {
+        const injectionRoute = routes.get(body.sessionId);
+        if (!injectionRoute) {
+          res.writeHead(404).end();
+          return;
+        }
+        result = injectionRoute.injectionStep();
+      } else if (req.url === "/v1/inject/apply") {
+        const injectionRoute = routes.get(body.sessionId);
+        if (!injectionRoute) {
+          res.writeHead(404).end();
+          return;
+        }
+        result = injectionRoute.applyInjections(body.clientRequestIds);
       } else if (
         req.url === "/call" &&
         route &&
