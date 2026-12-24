@@ -21,7 +21,7 @@ test("DSH host exposes durable injection step and apply routes", async (t) => {
   t.after(() => route.release());
   route.inject({ clientRequestId: "host-inject-1", text: "来自 host" });
   const endpoint = (path, body) =>
-    fetch(`http://127.0.0.1:\${host.env.AGENT_KERNEL_DSH_INJECT_PORT}\${path}`, {
+    fetch(`http://127.0.0.1:${host.env.AGENT_KERNEL_DSH_INJECT_PORT}${path}`, {
       method: "POST",
       headers: {
         authorization: "Bearer " + host.env.AGENT_KERNEL_DSH_INJECT_TOKEN,
