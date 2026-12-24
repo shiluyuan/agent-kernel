@@ -174,7 +174,7 @@ type WorkspaceOutputs = SupervisorOutputs & {
   changeMemory: MemorySnapshot;
 } & {
   [K in keyof Operations]: K extends "readTurnWindow"
-    ? WorkspaceSessionPage & { queued: QueuedTurn[]; queuedRevision: number }
+    ? WorkspaceSessionPage & { queued: QueuedTurn[]; queuedRevision: number; promptInjections?: WorkspacePromptInjection[] }
     : Awaited<ReturnType<Operations[K]>>;
 } & {
   listAnswerVersions: { items: WorkspaceTurnPage["items"]; before: number | null };
