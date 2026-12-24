@@ -6,8 +6,59 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { createKernelClient } from "../bindings/node/index.mjs";
-import { installSteering } from "../bridges/sdk-node/dsh-host-plugin.mjs";
+import {
+  installPromptInjection,
+  installSteering,
+} from "../bridges/sdk-node/dsh-host-plugin.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
+
+
+test("DSH prompt injection is model-facing and acknowledged after provider acceptance", async (t) => {
+  const calls = [];
+  let queue = [{ clientRequestId: "inject-1", text: "补充约束" }];
+  const server = createServer(async (req, res) => {
+    let bytes = "";
+    for await (const chunk of req) bytes += chunk;
+    calls.push([req.url, bytes ? JSON.parse(bytes) : null]);
+    if (req.url === "/v1/inject/step") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(queue));
+    }
+    if (req.url === "/v1/inject/apply") {
+      const body = JSON.parse(bytes);
+      queue = queue.filter((item) => !body.clientRequestIds.includes(item.clientRequestId));
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ state: "applied" }));
+    }
+    res.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const listeners = {};
+  const ctx = { on: (name, fn) => (listeners[name] = fn) };
+  installPromptInjection(ctx, {
+    AGENT_KERNEL_DSH_INJECT_PORT: server.address().port,
+    AGENT_KERNEL_DSH_INJECT_TOKEN: "private",
+  });
+  const agent = { session: { id: "session-1" }, steer() { throw Error("unexpected steer"); } };
+  const enter = async () => ({ kind: "enter", messages: [] });
+  const decision = await listeners["agent/pre-step"]({ agent }, enter);
+  assert.deepEqual(decision.messages, [{
+    id: "inject-1",
+    role: "user",
+    source: { kind: "injected" },
+    content: [{ type: "text", text: "补充约束" }],
+  }]);
+  // No acknowledgement occurs before the provider has accepted the request.
+  assert.equal(calls.filter(([url]) => url === "/v1/inject/apply").length, 0);
+  await listeners["agent/assistant-stream"]({
+    agent,
+    frame: { type: "chunk", chunk: { type: "text-delta", text: "ok" } },
+  });
+  assert.equal(calls.filter(([url]) => url === "/v1/inject/apply").length, 1);
+  assert.deepEqual(await listeners["agent/pre-step"]({ agent }, enter), await enter());
+});
 
 test("DSH steering reaches the same agent once at tool and stop boundaries", async (t) => {
   const calls = [];
