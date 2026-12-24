@@ -265,6 +265,17 @@ export function createWorkspaceService({
     if (!active || active.runId !== p.runId) fail("STALE_LEASE");
     const old = await ops.receipt(s, p, signature);
     if (old) return old;
+    // A runtime that explicitly advertises promptInjection can receive the
+    // durable item through dispatch. Other adapters consume the same item via
+    // readPromptInjections at their next model step, so it stays deferred.
+    let lease;
+    try {
+      const task = api.local(s, p.runId);
+      if (
+        task.features?.has?.("promptInjection") &&
+        typeof task.client?.injectPrompt === "function"
+      ) lease = task.lease;
+    } catch {}
     const receipt = {
       sessionId: s.sessionId,
       runId: p.runId,
@@ -277,6 +288,7 @@ export function createWorkspaceService({
       kind: "injection",
       body: { runId: p.runId, text: p.text, source: "user" },
       receipt,
+      ...(lease ? { lease } : {}),
       ttl: queueMs,
     });
   }
@@ -395,14 +407,33 @@ export function createWorkspaceService({
     let started = false;
     try {
       if ((await ops.now()) >= op.expires) return ops.settle(op, "expired");
-      await guard(s, "submitControl", p);
-      await guard(s, p.type, p);
       const t = api.local(s, p.runId);
       if (t.lease !== lease || t.settled || t.stopping) fail("STALE_LEASE");
       if (!(await store.heartbeat(lease))) fail("STALE_LEASE");
       if ((await ops.now()) >= op.expires || t.settled || t.stopping) fail("STALE_LEASE");
       const opId = commandKey(s, p);
       let state = "accepted";
+      if (op.kind === "injection") {
+        await guard(s, "promptInjection", p);
+        if (
+          !t.features?.has?.("promptInjection") ||
+          typeof t.client?.injectPrompt !== "function"
+        ) fail("UNSUPPORTED");
+        started = true;
+        const result = await t.client.injectPrompt(p.text, opId);
+        const delivery = result?.state === "applied" ? "applied" : "deferred";
+        // The adapter owns provider acknowledgement. A deferred result is a
+        // durable handoff and remains visible as delivery=deferred.
+        await ops.settle(
+          op,
+          delivery === "applied" ? "applied" : "accepted",
+          undefined,
+          delivery,
+        );
+        return;
+      }
+      await guard(s, "submitControl", p);
+      await guard(s, p.type, p);
       if (p.type === "cancel") {
         started = true;
         await host.cancel(s, p.runId);
