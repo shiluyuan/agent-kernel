@@ -83,6 +83,16 @@ export function validateTurn(p) {
   )
     fail("UNSUPPORTED");
   if (p.required?.includes("pinnedConfig") && !p.expectedConfigRevision) fail("CONFLICT");
+  if (p.mode === "insert" && (
+    p.references?.length ||
+    p.expectedConfigRevision !== undefined ||
+    p.required?.length ||
+    p.resumeRunId !== undefined ||
+    p.modelId !== undefined ||
+    p.useMemory !== undefined ||
+    p.revise !== undefined ||
+    p.skills?.length
+  )) fail("UNSUPPORTED");
 }
 export function validateControl(p) {
   const fields = {
