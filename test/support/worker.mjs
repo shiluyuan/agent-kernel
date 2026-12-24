@@ -62,6 +62,9 @@ export async function setup(t, opts = {}) {
               },
             },
           },
+          ...(opts.toolDescriptor
+            ? { toolDescriptors: { lookup: opts.toolDescriptor } }
+            : {}),
         },
       },
       backends: {

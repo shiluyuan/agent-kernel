@@ -212,3 +212,29 @@ test("policy catalog and custom bridge isolate aliases and invoke a registered h
     "done",
   );
 });
+
+test("catalog exposes optional tool boundary metadata without exposing implementation details", async (t) => {
+  const { worker } = await setup(t, {
+    toolDescriptor: {
+      kind: "callback",
+      sideEffects: ["read"],
+      approval: "never",
+      sandbox: "read-only",
+      timeoutMs: 5000,
+      idempotency: "request",
+      version: "lookup-v1",
+      owner: "mri-service",
+    },
+  });
+  const catalog = await worker.catalog("p", "test");
+  assert.deepEqual(catalog.tools[0].descriptor, {
+    kind: "callback",
+    sideEffects: ["read"],
+    approval: "never",
+    sandbox: "read-only",
+    timeoutMs: 5000,
+    idempotency: "request",
+    version: "lookup-v1",
+    owner: "mri-service",
+  });
+});

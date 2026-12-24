@@ -283,7 +283,7 @@ await next.completion;
 await next.close();
 ```
 
-`continue` 要求新 profile 保持相同的 `ownerId` 和 `sessionId`。历史必须来自受信的对话 Store，并且只包含 `user` 和 `assistant` 消息。工具回执、审批和文件状态应由产品按自己的持久化协议重新注入。这样切换模型时保留的是对话事实，切换 Harness 时不会泄漏上一套引擎的 native 状态。
+`continue` 要求新 profile 保持相同的 `ownerId` 和 `sessionId`。历史必须来自受信的对话 Store，并且只包含 `user` 和 `assistant` 消息。需要保留工具调用、审批、文件差异和产物引用时，可以传入结构化 `transcript`，由 Runtime Manager 转换成可移植历史。工具事实只会被重放为上下文，不会重新执行副作用。详细字段和限制见[跨 Harness 的可移植工具历史](portable-transcript.md)。这样切换模型时保留的是对话事实，切换 Harness 时不会泄漏上一套引擎的 native 状态。
 
 省略 `runtimePool` 时 Manager 会创建并拥有一个池，`manager.close()` 会等待打开中的 route、关闭所有 lease、再关闭池。传入外部 Pool 时由应用决定池的最后关闭时机，也可显式设置 `ownsPool: true`。Manager 的 `sessions` 和 `opening` 是本进程视图，不能代替多实例全局配额。
 

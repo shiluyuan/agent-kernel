@@ -1,7 +1,7 @@
 use crate::catalog::executable;
 use crate::model::{ModelGateway, ModelProfile, ResolvedModel};
 use anyhow::{Context, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -68,6 +68,9 @@ pub struct Policy {
     pub model_gateways: Vec<String>,
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
+    /// Optional non-executable metadata for catalogs and event projections.
+    #[serde(default)]
+    pub tool_descriptors: BTreeMap<String, ToolDescriptor>,
     #[serde(default)]
     pub tool_timeout_ms: Option<u64>,
     #[serde(default)]
@@ -90,6 +93,91 @@ pub struct Tool {
     pub input_schema: Value,
     #[serde(default)]
     pub mcp_server: Option<String>,
+}
+/// Describes a tool boundary without containing commands, credentials, or
+/// implementation details. Existing policies may omit it during migration.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ToolDescriptor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side_effects: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+impl ToolDescriptor {
+    pub fn validate(&self) -> Result<()> {
+        if let Some(kind) = &self.kind {
+            ensure!(
+                matches!(
+                    kind.as_str(),
+                    "native" | "callback" | "mcp" | "skill" | "filesystem"
+                ),
+                "invalid tool descriptor kind"
+            );
+        }
+        if let Some(effects) = &self.side_effects {
+            ensure!(
+                !effects.is_empty() && effects.len() <= 4,
+                "invalid tool descriptor sideEffects"
+            );
+            let mut seen = std::collections::BTreeSet::new();
+            for effect in effects {
+                ensure!(
+                    matches!(
+                        effect.as_str(),
+                        "read" | "write" | "network" | "process" | "unknown"
+                    )
+                        && seen.insert(effect),
+                    "invalid tool descriptor side effect"
+                );
+            }
+        }
+        if let Some(approval) = &self.approval {
+            ensure!(
+                matches!(approval.as_str(), "never" | "once" | "always"),
+                "invalid tool descriptor approval"
+            );
+        }
+        if let Some(sandbox) = &self.sandbox {
+            ensure!(
+                matches!(sandbox.as_str(), "read-only" | "workspace-write" | "isolated"),
+                "invalid tool descriptor sandbox"
+            );
+        }
+        if let Some(timeout) = self.timeout_ms {
+            ensure!(
+                (1..=86_400_000).contains(&timeout),
+                "invalid tool descriptor timeoutMs"
+            );
+        }
+        if let Some(idempotency) = &self.idempotency {
+            ensure!(
+                matches!(idempotency.as_str(), "none" | "request" | "business"),
+                "invalid tool descriptor idempotency"
+            );
+        }
+        for (name, value) in [("version", &self.version), ("owner", &self.owner)] {
+            if let Some(value) = value {
+                ensure!(
+                    !value.trim().is_empty() && value.len() <= 256,
+                    "invalid tool descriptor {name}"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Default, Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -173,6 +261,15 @@ impl Config {
             c.timeout_seconds > 0 && c.timeout_seconds <= 86400,
             "invalid timeoutSeconds"
         );
+        for policy in c.policies.values() {
+            for (name, descriptor) in &policy.tool_descriptors {
+                ensure!(
+                    policy.tools.contains_key(name),
+                    "tool descriptor references unknown tool"
+                );
+                descriptor.validate()?;
+            }
+        }
         Ok(c)
     }
     pub fn prepare(&self, mut spec: Input) -> Result<Launch> {

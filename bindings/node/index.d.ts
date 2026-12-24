@@ -51,6 +51,16 @@ export interface RuntimeEvent {
   type: string;
   data: Record<string, unknown>;
 }
+export interface ToolDescriptor {
+  kind?: "native" | "callback" | "mcp" | "skill" | "filesystem";
+  sideEffects?: Array<"read" | "write" | "network" | "process" | "unknown">;
+  approval?: "never" | "once" | "always";
+  sandbox?: "read-only" | "workspace-write" | "isolated";
+  timeoutMs?: number;
+  idempotency?: "none" | "request" | "business";
+  version?: string;
+  owner?: string;
+}
 export interface ToolRequest {
   executionId: string;
   epoch: string;
@@ -176,6 +186,7 @@ export interface KernelClient {
       inputSchema: Record<string, unknown>;
       transport: "mcp" | "callback";
       requiredCapability: "mcp" | "callback-tools";
+      descriptor?: ToolDescriptor;
     }[];
     mcpServers: {
       name: string;
@@ -289,12 +300,37 @@ export interface RuntimeContinuationOptions {
   /** New immutable route. ownerId and sessionId must match the previous lease. */
   profile: RuntimeProfile;
   /** Durable conversation messages replayed as user/assistant context. */
-  history: Array<{ role: "user" | "assistant"; content: string; agentId?: string }>;
+  history?: Array<{ role: "user" | "assistant"; content: string; agentId?: string }>;
+  /** Structured facts replayed as portable user/assistant context. Use this or history. */
+  transcript?: PortableTranscriptSegment[];
   /** A fresh Kernel execution spec. nativeSessionId and history are rejected. */
   start: Record<string, unknown>;
   route?: Partial<RuntimeManagerRoute>;
   runtimeSignal?: AbortSignal;
 }
+
+export type PortableTranscriptSegment =
+  | { kind: "message"; role: "user" | "assistant"; content: string; agentId?: string }
+  | { kind: "prompt-injection"; content: string }
+  | { kind: "tool-call"; callId: string; name: string; input?: unknown }
+  | { kind: "tool-result"; callId: string; status: string; output?: unknown }
+  | { kind: "approval"; requestId: string; status: string; summary?: string }
+  | {
+      kind: "file-diff";
+      path: string;
+      status?: string;
+      summary?: string;
+      diff?: string;
+    }
+  | { kind: "artifact"; ref: string; label?: string; mediaType?: string };
+export declare function portableTranscriptToHistory(
+  transcript: PortableTranscriptSegment[],
+): Array<{ role: "user" | "assistant"; content: string; agentId?: string }>;
+export declare const portableTranscriptLimits: {
+  readonly maxSegments: 4096;
+  readonly maxSegmentBytes: 65536;
+  readonly maxHistoryBytes: 262144;
+};
 export interface ManagedRuntime {
   readonly leaseId: string;
   readonly ownerId: string;

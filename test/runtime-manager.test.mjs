@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
 import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
+import { portableTranscriptToHistory } from "../bindings/node/portable-transcript.mjs";
 
 function profile(
   sessionId,
@@ -321,5 +322,59 @@ test("continues one conversation through DSH, Codex and Claude routes", async ()
   ]);
   assert.deepEqual(starts[0].history, history);
   assert.equal(starts[1].history.length, 3);
+  await manager.close();
+});
+
+test("continues with a portable transcript without replaying tool side effects", async () => {
+  const pool = fakePool();
+  const starts = [];
+  const manager = createRuntimeManager({
+    runtimePool: pool,
+    binary: "/kernel",
+    config: "/config",
+    createClient: async () => ({
+      completion: Promise.resolve(),
+      async start(spec) {
+        starts.push(spec);
+      },
+      async close() {},
+    }),
+  });
+  const first = await manager.open({
+    profile: profile("portable-1", "rev-1", "owner-a", "dsh"),
+    commitEvent() {},
+  });
+  const transcript = [
+    { kind: "message", role: "user", content: "Inspect the volume" },
+    { kind: "tool-call", callId: "read-1", name: "read_volume", input: { id: "case-1" } },
+    { kind: "tool-result", callId: "read-1", status: "succeeded", output: { voxels: 42 } },
+    { kind: "file-diff", path: "report.md", status: "applied", summary: "Added volume summary" },
+    { kind: "artifact", ref: "artifact://report-1", label: "Report" },
+  ];
+  const second = await manager.continue(first, {
+    profile: profile("portable-1", "rev-2", "owner-a", "codex", "high"),
+    transcript,
+    start: {
+      executionId: "exec-portable",
+      epoch: "2",
+      runId: "run-portable",
+      input: "Continue from the recorded result",
+    },
+  });
+  assert.equal(second.profile.runtimeSpec.backend, "codex");
+  assert.deepEqual(starts[0].history, portableTranscriptToHistory(transcript));
+  assert.match(starts[0].history[1].content, /read_volume/);
+  assert.match(starts[0].history[2].content, /succeeded/);
+  assert.match(starts[0].history[3].content, /report\.md/);
+  assert.match(starts[0].history[4].content, /artifact:\/\/report-1/);
+  await assert.rejects(
+    manager.continue(second, {
+      profile: profile("portable-1", "rev-3", "owner-a", "claude"),
+      history: [],
+      transcript,
+      start: { executionId: "exec-conflict", epoch: "3", runId: "run-conflict", input: "x" },
+    }),
+    /either continuation history or transcript/,
+  );
   await manager.close();
 });

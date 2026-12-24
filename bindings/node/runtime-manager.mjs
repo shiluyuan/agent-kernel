@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createRuntimePool } from "./runtime-pool.mjs";
 import { runtimeProfileOptions } from "./runtime-profile.mjs";
+import { portableTranscriptToHistory } from "./portable-transcript.mjs";
 
 function managerError(code, message = code) {
   return Object.assign(new Error(message), { code });
@@ -310,7 +311,13 @@ export function createRuntimeManager({
         "RUNTIME_CONTINUATION_SCOPE",
         "continuation must keep the same logical owner and session",
       );
-    const history = continuationHistory(options.history);
+    if (options.history !== undefined && options.transcript !== undefined)
+      throw new TypeError("pass either continuation history or transcript, not both");
+    const history = continuationHistory(
+      options.transcript === undefined
+        ? options.history
+        : portableTranscriptToHistory(options.transcript),
+    );
     const start = continuationStart(options.start);
     optionalSignal(options.runtimeSignal);
     if (options.route !== undefined && (typeof options.route !== "object" || options.route === null || Array.isArray(options.route)))

@@ -159,13 +159,17 @@ impl Config {
             .tools
             .iter()
             .map(|(name, tool)| {
-                json!({
+                let mut item = json!({
                     "name": name,
                     "description": tool.description,
                     "inputSchema": tool.input_schema,
                     "transport": if tool.mcp_server.is_some() { "mcp" } else { "callback" },
                     "requiredCapability": if tool.mcp_server.is_some() { "mcp" } else { "callback-tools" },
-                })
+                });
+                if let Some(descriptor) = policy.tool_descriptors.get(name) {
+                    item["descriptor"] = json!(descriptor);
+                }
+                item
             })
             .collect::<Vec<_>>();
         let mcp_servers = policy

@@ -387,3 +387,4 @@ export * from "./telemetry.mjs";
 export * from "./provider.mjs";
 export * from "./public-summary.mjs";
 export * from "./process-recorder.mjs";
+export * from "./portable-transcript.mjs";
