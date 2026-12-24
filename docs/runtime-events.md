@@ -19,7 +19,7 @@ Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可�
 | `tool.started`、`tool.progress`、`tool.completed` | 实际开工、可观察进度、结果及结果确定性 | 同名 UI 事件；若只得到结果，可直接完成卡片 |
 | `interaction.requested / answered / expired` | 一组结构化问题，绑定 requestId | 问答卡，回调为 `interaction.answer` |
 | `approval.requested / resolved / expired` | 请求批准的动作、选项作用域、实际决定 | 审批卡，回调为 `approval.resolve` |
-| `activity.snapshot`、`activity.delta` | 同一 activityId 的计划/进度，带实体修订号 | 有效修订覆盖同一张卡；缺失基础版本时请求快照 |
+| `activity.snapshot`、`activity.delta` | 同一 activityId 的计划/进度，带实体修订号；计划在运行终态可收到一次收尾 delta | 有效修订覆盖同一张卡；缺失基础版本时请求快照 |
 | `input.receipt` | 当前轮的追加输入、原生 turn 和客户端请求标识 | 依据 accepted、rejected 或 unconfirmed 完成宿主交付回执 |
 | `delegation.observed` | 原生子 Agent 标识、阶段和可证明的父子关系 | 宿主绑定子 Run 后发 `run.started` 和 `parentRunId`；后台业务任务另行绑定 taskId |
 | `usage.observed` | 来源、统计口径、本轮或会话范围、修订号和已知计数 | 可选用量面板；宿主负责计价 |

@@ -103,6 +103,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     let mut pending = JoinSet::<(Option<String>, Value)>::new();
     let mut buffered = std::collections::VecDeque::from(rpc.take_buffer());
     let mut plan_revision = 0;
+    let mut plan_complete = false;
     let mut usage_revision = 0;
     loop {
         let f = if let Some(v) = buffered.pop_front() {
@@ -258,14 +259,28 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             "turn/plan/updated" => {
                 plan_revision += 1;
                 let steps=data["plan"].as_array().into_iter().flatten().enumerate().map(|(i,v)|json!({"id":format!("step-{i}"),"label":v["step"],"status":match v["status"].as_str(){Some("completed")=>"succeeded",Some("inProgress")=>"running",_=>"pending"}})).collect::<Vec<_>>();
+                plan_complete = !steps.is_empty() && steps.iter().all(|step| step["status"] == "succeeded");
                 s.emit("activity.snapshot",json!({"activityId":"turn-plan","revision":plan_revision,"kind":"plan","title":"Plan","status":"running","steps":steps})).await?;
             }
             "turn/completed" => {
-                return match data["turn"]["status"].as_str() {
-                    Some("completed") => Ok("succeeded"),
-                    Some("interrupted") => Ok("interrupted"),
-                    Some("failed") => bail!("Codex reported a failed turn"),
+                let outcome = match data["turn"]["status"].as_str() {
+                    Some("completed") => "succeeded",
+                    Some("interrupted") => "interrupted",
+                    Some("failed") => "failed",
                     _ => bail!("unknown Codex outcome"),
+                };
+                if plan_revision != 0 && (outcome != "succeeded" || plan_complete) {
+                    s.emit("activity.delta",json!({
+                        "activityId":"turn-plan",
+                        "baseRevision":plan_revision,
+                        "revision":plan_revision + 1,
+                        "changes":{"status":outcome},
+                    })).await?;
+                }
+                return if outcome == "failed" {
+                    bail!("Codex reported a failed turn")
+                } else {
+                    Ok(outcome)
                 };
             }
             _ => {}
