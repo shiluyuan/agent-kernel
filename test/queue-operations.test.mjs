@@ -276,6 +276,79 @@ test("active Claude adapter receives injection without creating a queued turn", 
   );
 });
 
+
+test("failed Claude injection keeps body pending for reconciliation", async (t) => {
+  for (const [label, error] of [
+    ["unsupported", Object.assign(Error("run.inject unsupported"), { code: "UNSUPPORTED" })],
+    ["transport", Error("transport disconnected")],
+  ]) {
+    const store = await openSqliteStore(":memory:");
+    t.after(() => store.close());
+    const lease = {
+      ownerId: scope.ownerId,
+      sessionId: "failed-" + label,
+      runId: "failed-run-" + label,
+      executionId: "failed-execution-" + label,
+      epoch: "1",
+    };
+    await store.begin({
+      ...lease,
+      actorId: scope.actorId,
+      clientRequestId: "failed-active-" + label,
+      input: "active",
+      events: [{ type: "run.started", data: { engine: "claude" } }],
+    });
+    const task = {
+      lease,
+      backend: "claude",
+      settled: false,
+      stopping: false,
+      client: {
+        async injectPrompt() {
+          throw error;
+        },
+      },
+    };
+    const api = {
+      store,
+      draining: false,
+      running: () => [lease],
+      local: () => task,
+      configure: async () => ({ execution: { backend: "claude" } }),
+    };
+    const service = createWorkspaceService({
+      host: { [workspaceAccess]: api },
+      authorize: () => true,
+      pollMs: 20,
+    });
+    const request = {
+      sessionId: lease.sessionId,
+      clientRequestId: "failed-inject-" + label,
+      text: "保留这段上下文",
+      mode: "insert",
+    };
+    const submitted = await service.call(scope, "submitTurn", request);
+    assert.equal(submitted.delivery, "deferred");
+    await service.flush();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const receipt = await service.call(scope, "getReceipt", {
+      sessionId: lease.sessionId,
+      clientRequestId: request.clientRequestId,
+    });
+    assert.equal(receipt.state, "unconfirmed");
+    assert.equal(receipt.delivery, "deferred");
+    assert.ok(receipt.reason);
+    const pending = await service.call(scope, "readPromptInjections", {
+      sessionId: lease.sessionId,
+      runId: lease.runId,
+    });
+    assert.deepEqual(pending.map((item) => item.text), [request.text]);
+    assert.equal(pending[0].receipt.delivery, "deferred");
+    assert.deepEqual(await store.operations.waiting(lease), []);
+    await service.close();
+  }
+});
+
 test("DSH injection stays durable until a pre-step consumer is available", async (t) => {
   const store = await openSqliteStore(":memory:");
   t.after(() => store.close());
