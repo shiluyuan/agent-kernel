@@ -275,3 +275,64 @@ test("active Claude adapter receives injection without creating a queued turn", 
     [],
   );
 });
+
+test("DSH injection stays durable until a pre-step consumer is available", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const lease = {
+    ownerId: scope.ownerId,
+    sessionId: "dsh-deferred-session",
+    runId: "dsh-deferred-run",
+    executionId: "dsh-deferred-execution",
+    epoch: "1",
+  };
+  await store.begin({
+    ...lease,
+    actorId: scope.actorId,
+    clientRequestId: "dsh-deferred-active",
+    input: "active",
+    events: [{ type: "run.started", data: { engine: "dsh" } }],
+  });
+  const seen = [];
+  const task = {
+    lease,
+    backend: "dsh",
+    settled: false,
+    stopping: false,
+    client: {
+      async injectPrompt(...args) {
+        seen.push(args);
+        throw Error("run.inject is unsupported");
+      },
+    },
+  };
+  const api = {
+    store,
+    draining: false,
+    running: () => [lease],
+    local: () => task,
+    configure: async () => ({ execution: { backend: "dsh" } }),
+  };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api },
+    authorize: () => true,
+    pollMs: 20,
+  });
+  t.after(() => service.close());
+  const request = {
+    sessionId: lease.sessionId,
+    clientRequestId: "dsh-deferred-inject",
+    text: "保留给下一次模型步骤",
+    mode: "insert",
+  };
+  const receipt = await service.call(scope, "submitTurn", request);
+  assert.equal(receipt.state, "submitted");
+  await service.flush();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(seen, []);
+  const pending = await service.call(scope, "readPromptInjections", {
+    sessionId: lease.sessionId,
+    runId: lease.runId,
+  });
+  assert.deepEqual(pending.map((item) => item.text), [request.text]);
+});
