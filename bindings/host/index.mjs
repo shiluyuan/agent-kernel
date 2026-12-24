@@ -178,6 +178,7 @@ export async function createAgentHost({
           }
         },
       };
+      t.backend = settings.execution.backend;
       t.client = await createClient(
         supervisor ? supervisor.clientOptions(lease, settings, clientOptions) : clientOptions,
       );
