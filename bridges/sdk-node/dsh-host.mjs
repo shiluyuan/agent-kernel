@@ -6,7 +6,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 function createRoute(out, stream, mcp) {
   const messages = new Map(),
     ended = new Map(),
-    visible = new Set();
+    visible = new Set(),
+    injections = new Map();
   const outcomes = new Map();
   const monitoring = new Set();
   let cancelled = false;
@@ -79,6 +80,30 @@ function createRoute(out, stream, mcp) {
         return status;
       return errored ? "failed" : "succeeded";
     },
+    inject(item) {
+      if (
+        !item ||
+        typeof item.clientRequestId !== "string" ||
+        !item.clientRequestId ||
+        typeof item.text !== "string" ||
+        !item.text.trim()
+      )
+        throw Error("Invalid prompt injection");
+      if (!injections.has(item.clientRequestId))
+        injections.set(item.clientRequestId, {
+          clientRequestId: item.clientRequestId,
+          text: item.text,
+        });
+      return { state: "deferred" };
+    },
+    injectionStep() {
+      return [...injections.values()];
+    },
+    applyInjections(clientRequestIds) {
+      if (!Array.isArray(clientRequestIds)) throw Error("Invalid prompt injection receipt");
+      for (const id of clientRequestIds) injections.delete(id);
+      return { state: "applied" };
+    },
     completed(seq, text) {
       if (!stream) {
         if (text)
@@ -145,6 +170,10 @@ export async function openHost(config, out, pooled = false) {
         result = await route.monitor(res);
       } else if (req.url === "/frames" && stream) {
         for (const f of body.frames) lookup(f)?.frame(f);
+      } else if (req.url === "/v1/inject/step" && route) {
+        result = route.injectionStep();
+      } else if (req.url === "/v1/inject/apply" && route) {
+        result = route.applyInjections(body.clientRequestIds);
       } else if (
         req.url === "/call" &&
         route &&
@@ -177,6 +206,8 @@ export async function openHost(config, out, pooled = false) {
     env: {
       AGENT_KERNEL_DSH_PORT: String(server.address().port),
       AGENT_KERNEL_DSH_TOKEN: token,
+      AGENT_KERNEL_DSH_INJECT_PORT: String(server.address().port),
+      AGENT_KERNEL_DSH_INJECT_TOKEN: token,
     },
     async bind(id, output = out) {
       const client = pooled ? await connect(config) : mcp;
