@@ -52,7 +52,7 @@ export type WorkspaceControl = WorkspaceRequest & { runId: string } & (
     | { type: "cancel" }
   );
 export interface WorkspaceReceipt extends WorkspaceRequest {
-  state: "accepted" | "queued" | "submitted" | "unconfirmed" | "rejected" | "expired" | "cancelled";
+  state: "accepted" | "queued" | "submitted" | "applied" | "unconfirmed" | "rejected" | "expired" | "cancelled";
   contextRevision?: number;
   resumeRunId?: string;
   runId?: string;
