@@ -37,6 +37,7 @@ pub enum EvidenceStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Evidence {
     pub schema_version: u32,
     pub id: String,
@@ -74,6 +75,7 @@ impl Evidence {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct EvidenceGate {
     pub schema_version: u32,
     pub id: String,
@@ -102,6 +104,7 @@ impl EvidenceGate {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct GateResult {
     pub gate_id: String,
     pub passed: bool,

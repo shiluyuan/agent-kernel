@@ -43,6 +43,8 @@
     "telemetry.mjs",
     "process-recorder.mjs",
     "portable-transcript.mjs",
+    "evidence-gates.mjs",
+    "evidence-gates.d.ts",
     "process-recorder.d.ts",
     "provider.mjs",
     "public-summary.mjs",

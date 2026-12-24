@@ -17,6 +17,13 @@ export {
   validateAgentBundle,
 } from "./agent-bundle.mjs";
 export { createCapabilityRegistry } from "./capability-registry.mjs";
+export {
+  assertEvidenceGate,
+  evaluateEvidenceGate,
+  normalizeEvidence,
+  normalizeEvidenceGate,
+  evidenceSchemaVersion,
+} from "./evidence-gates.mjs";
 export { createSessionResourceManager } from "./resource-manager.mjs";
 export {
   createMcpCapabilitySnapshot,

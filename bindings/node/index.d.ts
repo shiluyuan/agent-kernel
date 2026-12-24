@@ -824,6 +824,7 @@ export interface KernelClientOptions {
 export function createKernelClient(options: KernelClientOptions): Promise<KernelClient>;
 
 export * from "./workflow.js";
+export * from "./evidence-gates.js";
 export * from "./context.js";
 export * from "./task-context/index.js";
 export * from "./local-mcp/index.js";
