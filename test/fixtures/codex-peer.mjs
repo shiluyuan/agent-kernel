@@ -74,6 +74,22 @@ for await (const line of createInterface({ input: process.stdin })) {
       notice("turn/completed", { turn: { id: turn, status: "completed" } });
       continue;
     }
+    if (text === "plan") {
+      notice("turn/plan/updated", {
+        plan: [
+          { step: "Inspect files", status: "inProgress" },
+          { step: "Run tests", status: "pending" },
+        ],
+      });
+      notice("turn/plan/updated", {
+        plan: [
+          { step: "Inspect files", status: "completed" },
+          { step: "Run tests", status: "completed" },
+        ],
+      });
+      notice("turn/completed", { turn: { id: turn, status: "completed" } });
+      continue;
+    }
     if (text === "workspace") {
       notice("item/started", {
         item: {

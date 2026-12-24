@@ -189,3 +189,15 @@ test("Codex projects Tower-compatible web searches and public summaries without 
   ]);
   assert.equal(events.find(e => e.type === "tool.started").data.input, "example");
 });
+test("Codex closes a completed native plan with a monotonic activity revision", async (t) => {
+  const { worker, events, run } = await setup(t);
+  await run("plan", { backend: "codex" });
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  assert.deepEqual(
+    events.filter((e) => e.type === "activity.snapshot").map((e) => [e.data.revision, e.data.status, e.data.steps.map((step) => step.status)]),
+    [[1, "running", ["running", "pending"]], [2, "running", ["succeeded", "succeeded"]]],
+  );
+  assert.deepEqual(events.filter((e) => e.type === "activity.delta").map((e) => e.data), [
+    { activityId: "turn-plan", baseRevision: 2, revision: 3, changes: { status: "succeeded" } },
+  ]);
+});
