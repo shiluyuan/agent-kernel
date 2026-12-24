@@ -15,6 +15,7 @@ mod mcp;
 mod model;
 mod native;
 pub mod process;
+pub mod evidence;
 mod prompt;
 mod runtime;
 mod session;

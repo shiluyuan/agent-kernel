@@ -1,6 +1,6 @@
 use crate::catalog::executable;
 use crate::model::{ModelGateway, ModelProfile, ResolvedModel};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::PathBuf};
@@ -105,6 +105,10 @@ pub struct ToolDescriptor {
     pub side_effects: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<String>,
+    /// Runtime admission policy for the selected tool. Omitted keeps the
+    /// backwards-compatible allow behavior for existing configurations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,6 +151,12 @@ impl ToolDescriptor {
             ensure!(
                 matches!(approval.as_str(), "never" | "once" | "always"),
                 "invalid tool descriptor approval"
+            );
+        }
+        if let Some(policy) = &self.policy {
+            ensure!(
+                matches!(policy.as_str(), "allow" | "ask" | "deny"),
+                "invalid tool descriptor policy"
             );
         }
         if let Some(sandbox) = &self.sandbox {
@@ -541,6 +551,17 @@ impl Config {
         for tool in &spec.tools {
             ensure!(names.insert(&tool.name), "duplicate tool");
             let t = policy.tools.get(&tool.name).context("tool not permitted")?;
+            if let Some(descriptor) = policy.tool_descriptors.get(&tool.name) {
+                match descriptor.policy.as_deref() {
+                    Some("deny") => bail!("tool denied by policy"),
+                    Some("ask") => ensure!(
+                        features.iter().any(|x| x == "approval"),
+                        "tool requires approval capability"
+                    ),
+                    Some("allow") | None => {}
+                    Some(_) => unreachable!("tool descriptor policy validated at config load"),
+                }
+            }
             let cap = if tool.transport == "callback" {
                 "callback-tools"
             } else {

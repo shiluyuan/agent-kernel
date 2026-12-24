@@ -238,3 +238,21 @@ test("catalog exposes optional tool boundary metadata without exposing implement
     owner: "mri-service",
   });
 });
+
+test("tool policy denies a selected tool before the harness starts", async (t) => {
+  const { worker, run } = await setup(t, {
+    toolDescriptor: {
+      kind: "callback",
+      policy: "deny",
+    },
+  });
+  const catalog = await worker.catalog("p", "test");
+  assert.equal(catalog.tools[0].descriptor.policy, "deny");
+  await assert.rejects(
+    run("custom", {
+      backend: "codex",
+      tools: [{ name: "lookup", transport: "callback" }],
+    }),
+    /tool denied by policy/,
+  );
+});

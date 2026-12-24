@@ -55,6 +55,7 @@ export interface ToolDescriptor {
   kind?: "native" | "callback" | "mcp" | "skill" | "filesystem";
   sideEffects?: Array<"read" | "write" | "network" | "process" | "unknown">;
   approval?: "never" | "once" | "always";
+  policy?: "allow" | "ask" | "deny";
   sandbox?: "read-only" | "workspace-write" | "isolated";
   timeoutMs?: number;
   idempotency?: "none" | "request" | "business";
