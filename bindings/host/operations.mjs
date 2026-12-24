@@ -38,7 +38,14 @@ const find = async (q, s, r) => (await q("SELECT * FROM " + table + where, ...ar
 function read(row, signature) {
   if (!row) return null;
   if (signature && row.signature !== signature) fail("CONFLICT");
-  return { ...JSON.parse(row.receipt), state: row.state };
+  const receipt = JSON.parse(row.receipt);
+  return {
+    ...receipt,
+    state:
+      row.kind === "injection" && receipt.state === "unconfirmed"
+        ? "unconfirmed"
+        : row.state,
+  };
 }
 async function insert(q, s, op, clock) {
   const [time] = await q("SELECT " + clock + " AS stamp");
