@@ -286,7 +286,12 @@ export function createWorkspaceService({
     return ops.enqueue(s, {
       signature,
       kind: "injection",
-      body: { runId: p.runId, text: p.text, source: "user" },
+      body: {
+        runId: p.runId,
+        clientRequestId: p.clientRequestId,
+        text: p.text,
+        source: "user",
+      },
       receipt,
       ...(lease ? { lease } : {}),
       ttl: queueMs,
