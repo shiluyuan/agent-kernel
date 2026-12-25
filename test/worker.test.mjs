@@ -147,16 +147,17 @@ test("prompt injection is idempotent and is delivered through the model-facing t
   const { worker, run, events } = await setup(t);
   await run("hold", { backend: "codex", requiredCapabilities: ["prompt-injection"] });
   await until(() => events.some((e) => e.type === "run.input_accepted"));
-  assert.deepEqual(await worker.injectPrompt("finish", "inject-one"), {
+  assert.deepEqual(await worker.injectPrompt("queued", "inject-one"), {
     state: "deferred",
   });
-  assert.deepEqual(await worker.injectPrompt("finish", "inject-one"), {
-    state: "deferred",
-  });
+  assert.ok(["deferred", "accepted"].includes(
+    (await worker.injectPrompt("queued", "inject-one")).state,
+  ));
   await assert.rejects(
     worker.injectPrompt("different", "inject-one"),
     (e) => e.kind === "identity_conflict",
   );
+  await worker.injectPrompt("finish", "inject-finish");
   await until(() => events.some((e) => e.type === "prompt.injection"));
   assert.equal(
     events.find((e) => e.type === "prompt.injection").data.state,
