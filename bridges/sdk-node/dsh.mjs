@@ -202,6 +202,35 @@ export async function prepare(config, out) {
   }
 }
 
+export function createDshActivityProjector(out) {
+  const activities = new Map();
+  function observe(type, data = {}) {
+    if (!["turn/start", "step/start", "step/end", "turn/end"].includes(type)) return;
+    const kind = type.startsWith("turn") ? "plan" : "step";
+    const field = kind === "plan" ? "turn" : "step";
+    const rawId = String(data[field] || data[field + "Id"] || "unknown");
+    const id = kind === "step" && !data.stepId ? String(data.turn || "unknown") + ":" + rawId : rawId;
+    const activityId = "dsh-" + kind + "-" + id;
+    if (type.endsWith("/start")) {
+      const title = data.title || data.name || data.label || kind + " " + id;
+      const steps = kind === "step" ? [{ id: activityId, label: title, status: "running" }] : undefined;
+      out.event("activity.snapshot", { activityId, revision: 1, kind, title, status: "running", ...(steps ? { steps } : {}) });
+      activities.set(activityId, { revision: 1, title });
+      return;
+    }
+    const previous = activities.get(activityId);
+    if (!previous) return;
+    const raw = String(data.status || data.reason || data.outcome || "succeeded").toLowerCase();
+    const status = raw === "failed" || raw === "error" ? "failed" : raw === "cancelled" || raw === "canceled" || raw === "aborted" ? "cancelled" : raw === "interrupted" || raw === "timeout" || raw === "length" ? "interrupted" : "succeeded";
+    const revision = previous.revision + 1;
+    const changes = { status };
+    if (kind === "step") changes.steps = [{ id: activityId, label: previous.title, status }];
+    out.event("activity.delta", { activityId, baseRevision: previous.revision, revision, changes });
+    previous.revision = revision;
+  }
+  return { observe };
+}
+
 async function runTurn(session, host, out, input, attachments = []) {
   // The high-level SDK routes leading slashes to native commands even inside text blocks.
   const firstText =
@@ -210,19 +239,38 @@ async function runTurn(session, host, out, input, attachments = []) {
     throw Error("Native commands are unavailable");
   let accepted = false;
   const tools = new Map();
+  const projectActivity = createDshActivityProjector(out);
   const content = attachments.length
     ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
     : input;
   const result = await session.run(content, {
     onNotification({ method, params }) {
+      if (method === "session.status" && params.sessionId === session.id) {
+        const observed = params.status || params.state;
+        const state = ["running", "idle", "requires_action"].includes(observed) ? observed : "unknown";
+        out.event("session.state_observed", { nativeSessionId: session.id, state });
+        return;
+      }
+      if ((method === "subagent.started" || method === "subagent.finished") && params.sessionId === session.id) {
+        const nativeChildId = params.childId || params.agentId || params.id || params.subagentId;
+        if (typeof nativeChildId === "string" && nativeChildId) {
+          const phase = method === "subagent.started" ? "started" : "ended";
+          const observed = String(params.status || "closed").toLowerCase();
+          const status = phase === "started" ? "running" :
+            ["pending", "running", "succeeded", "failed", "interrupted", "closed", "unknown"].includes(observed) ? observed : "unknown";
+          out.event("delegation.observed", { nativeChildId, phase, status });
+        }
+        return;
+      }
       if (method !== "session.event" || params.sessionId !== session.id) return;
       const { type, data, seq } = params.event;
+      projectActivity.observe(type, data);
       if (!accepted && (type === "user/message" || type === "turn/start")) {
         accepted = true;
         out.accepted();
       }
       if (type === "assistant/message") {
-        const text = visible(data.message.content);
+        const text = visible((data.message && data.message.content) || data.content);
         if (host) host.completed(seq, text);
         else if (text)
           out.event("message.completed", {
@@ -234,8 +282,9 @@ async function runTurn(session, host, out, input, attachments = []) {
         tools.set(data.callId, data.name);
         let value;
         try {
-          value = JSON.parse(data.arguments);
+          value = typeof data.arguments === "string" ? JSON.parse(data.arguments) : data.arguments;
         } catch {
+          out.event("diagnostic", { code: "dsh.tool_arguments_invalid", severity: "warning", message: "DSH tool arguments could not be decoded." });
           return;
         }
         out.event("tool.input.ready", {
@@ -244,14 +293,19 @@ async function runTurn(session, host, out, input, attachments = []) {
           input: value,
         });
       } else if (type === "tool/result") {
-        const msg = data.message;
-        out.event("tool.completed", {
-          callId: msg.toolCallId,
-          name: tools.get(msg.toolCallId) ?? "tool",
+        const msg = data.message || data;
+        const callId = msg.toolCallId || data.callId;
+        if (typeof callId !== "string" || !callId) {
+          out.event("diagnostic", { code: "dsh.tool_result_missing_call", severity: "warning", message: "DSH tool result had no call id." });
+          return;
+        }
+        if (!host || host.completeTool(callId)) out.event("tool.completed", {
+          callId,
+          name: tools.get(callId) ?? data.name ?? "tool",
           status:
-            host?.toolStatus(msg.toolCallId, msg.isError) ??
-            (msg.isError ? "failed" : "succeeded"),
-          output: visible(msg.content),
+            host?.toolStatus(callId, Boolean(msg.isError || data.error)) ??
+            (msg.isError || data.error ? "failed" : "succeeded"),
+          output: visible(msg.content || data.content) || (typeof data.error === "string" ? data.error.slice(0, 512) : ""),
         });
       }
     },
