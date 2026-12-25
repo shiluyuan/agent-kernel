@@ -9,6 +9,8 @@ function createRoute(out, stream, mcp) {
     visible = new Set(),
     injections = new Map();
   const outcomes = new Map();
+  const startedTools = new Set();
+  const completedTools = new Set();
   const monitoring = new Set();
   let cancelled = false;
   function finish(seq) {
@@ -67,11 +69,28 @@ function createRoute(out, stream, mcp) {
     },
     async call({ callId, tool, input }, remote) {
       if (cancelled) throw Error("Inactive callback");
-      const result = remote
-        ? await mcp.invoke(tool, input)
-        : await out.ask("tool", { callId, tool, input });
-      outcomes.set(callId, result.status);
-      return result;
+      if (!startedTools.has(callId)) {
+        startedTools.add(callId);
+        out?.event?.("tool.started", { callId, name: tool, input });
+      }
+      try {
+        const result = remote
+          ? await mcp.invoke(tool, input)
+          : await out.ask("tool", { callId, tool, input });
+        outcomes.set(callId, result.status);
+        return result;
+      } catch (error) {
+        if (!completedTools.has(callId)) {
+          completedTools.add(callId);
+          out?.event?.("tool.completed", {
+            callId,
+            name: tool,
+            status: "failed",
+            output: error instanceof Error ? error.message.slice(0, 512) : "Tool failed",
+          });
+        }
+        throw error;
+      }
     },
     toolStatus(id, errored) {
       const status = outcomes.get(id);
@@ -79,6 +98,11 @@ function createRoute(out, stream, mcp) {
       if (status === "denied" || status === "unknown" || status === "failed")
         return status;
       return errored ? "failed" : "succeeded";
+    },
+    completeTool(id) {
+      if (completedTools.has(id)) return false;
+      completedTools.add(id);
+      return true;
     },
     inject(item) {
       if (
