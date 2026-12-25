@@ -31,17 +31,17 @@ impl PromptInjection {
         let (tx, rx) = mpsc::channel(256);
         self.sender = Some(tx.clone());
         for (id, delivery) in &self.deliveries {
-            if delivery.state == "deferred" && !delivery.sent {
-                if tx
+            if delivery.state == "deferred"
+                && !delivery.sent
+                && tx
                     .try_send(Input {
                         id: id.clone(),
                         text: delivery.text.clone(),
                     })
                     .is_ok()
-                {
-                    // The message is now owned by the adapter receiver. Keep
-                    // `sent` false until that receiver writes it to the SDK.
-                }
+            {
+                // The message is now owned by the adapter receiver. Keep
+                // `sent` false until that receiver writes it to the SDK.
             }
         }
         rx
