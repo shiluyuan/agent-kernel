@@ -83,6 +83,7 @@ pub(super) async fn item(s: &Session, v: &Value, ended: bool, phase: Option<&str
         "dynamicToolCall",
         "fileChange",
         "webSearch",
+        "imageGeneration",
     ]
     .contains(&typ)
     {
@@ -119,6 +120,9 @@ pub(super) async fn item(s: &Session, v: &Value, ended: bool, phase: Option<&str
                 v.get("arguments").or(v.get("command")).or(v.get("changes"))
             };
             let data = json!({"callId":id,"name":name,"input":input});
+            if input.is_some() {
+                s.emit("tool.input.ready", data.clone()).await?;
+            }
             s.emit("tool.started", data).await?;
         }
     }
