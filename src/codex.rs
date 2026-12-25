@@ -165,9 +165,8 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
         };
         let method = f["method"].as_str().unwrap_or("");
         if method.is_empty() {
-            if let Some((_, (client_id, injection, _))) = f["id"]
-                .as_u64()
-                .and_then(|id| requests.remove_entry(&id))
+            if let Some((_, (client_id, injection, _))) =
+                f["id"].as_u64().and_then(|id| requests.remove_entry(&id))
             {
                 let state = if f.get("error").is_some() {
                     "rejected"

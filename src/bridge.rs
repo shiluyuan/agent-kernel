@@ -57,7 +57,8 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
         "op":"run",
         "input":spec.input,
         "attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()
-    })).await?;
+    }))
+    .await?;
     let mut accepted = false;
     let mut incomplete = false;
     let mut pending = JoinSet::new();
@@ -85,21 +86,15 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     .context("missing injection request ID")?;
                 match f["state"].as_str() {
                     Some("accepted") | Some("applied") => {
-                        if let Some(receipt) = s
-                            .prompt_injection()
-                            .lock()
-                            .await
-                            .resolve(id, "accepted")
+                        if let Some(receipt) =
+                            s.prompt_injection().lock().await.resolve(id, "accepted")
                         {
                             s.emit("prompt.injection", receipt).await?;
                         }
                     }
                     Some("rejected") => {
-                        if let Some(receipt) = s
-                            .prompt_injection()
-                            .lock()
-                            .await
-                            .resolve(id, "rejected")
+                        if let Some(receipt) =
+                            s.prompt_injection().lock().await.resolve(id, "rejected")
                         {
                             s.emit("prompt.injection", receipt).await?;
                         }

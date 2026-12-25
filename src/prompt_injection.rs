@@ -102,12 +102,7 @@ impl PromptInjection {
             .deliveries
             .iter()
             .filter(|(_, d)| matches!(d.state, "deferred" | "submitted"))
-            .map(|(id, d)| {
-                (
-                    id.clone(),
-                    if d.sent { "unconfirmed" } else { "rejected" },
-                )
-            })
+            .map(|(id, d)| (id.clone(), if d.sent { "unconfirmed" } else { "rejected" }))
             .collect();
         pending
             .into_iter()
@@ -115,4 +110,3 @@ impl PromptInjection {
             .collect()
     }
 }
-
