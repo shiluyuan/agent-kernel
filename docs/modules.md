@@ -32,7 +32,7 @@
 | CLI、配置与可用能力 | `src/main.rs`、`src/config.rs`、`src/catalog.rs` | `test/worker.test.mjs` |
 | 多路连接、原生引擎与回收 | `src/host/pooled.rs`、`src/runtime/`、`bridges/sdk-node/pool.mjs` | `test/runtime-pool.test.mjs`、`test/runtime-pool-native.mjs`、`test/sdk-pool.test.mjs` |
 | 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mjs`、`test/client-scope.test.mjs`、`test/worker-frames.test.mjs` |
-| 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs` |
+| 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs`、`src/prompt_injection.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs`、`test/worker.test.mjs` |
 | Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mjs`、`test/native-worktree.mjs` |
 | SDK 进程与自定义 bridge | `src/bridge.rs`、`bridges/sdk-node/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
 | DSH 配置、工具和执行中补充 | `bridges/sdk-node/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |

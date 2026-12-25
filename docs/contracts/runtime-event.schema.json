@@ -42,6 +42,7 @@
         "session.state_observed",
         "diagnostic",
         "input.receipt",
+        "prompt.injection",
         "diff.updated",
         "terminal.output",
         "run.options"
@@ -441,6 +442,15 @@
       "required": ["clientRequestId", "nativeTurnId", "state"],
       "additionalProperties": false
     },
+    "prompt.injection": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "state": {"enum": ["deferred", "accepted", "applied", "rejected", "unconfirmed"]}
+      },
+      "required": ["clientRequestId", "state"],
+      "additionalProperties": false
+    },
     "diff.updated": {
       "type": "object",
       "properties": {
@@ -670,6 +680,10 @@
     {
       "if": {"properties": {"type": {"const": "input.receipt"}}},
       "then": {"properties": {"data": {"$ref": "#/$defs/input.receipt"}, "scope": {"const": "run"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "prompt.injection"}}},
+      "then": {"properties": {"data": {"$ref": "#/$defs/prompt.injection"}, "scope": {"const": "run"}}}
     },
     {
       "if": {"properties": {"type": {"const": "diff.updated"}}},

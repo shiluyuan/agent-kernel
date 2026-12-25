@@ -29,6 +29,28 @@ function single() {
         driver = await prepare(p, out);
         return send({ op: "ready", version: 1, sessionId: driver.sessionId });
       }
+      if (p.op === "inject") {
+        if (!driver || typeof driver.injectPrompt !== "function")
+          return send({
+            op: "injection",
+            clientRequestId: p.clientRequestId,
+            state: "rejected",
+          });
+        try {
+          const result = await driver.injectPrompt(p.input, p.clientRequestId);
+          return send({
+            op: "injection",
+            clientRequestId: p.clientRequestId,
+            state: result?.state ?? "deferred",
+          });
+        } catch {
+          return send({
+            op: "injection",
+            clientRequestId: p.clientRequestId,
+            state: "rejected",
+          });
+        }
+      }
       if (p.op !== "run" || !driver || executing)
         throw Error("Invalid SDK bridge state");
       executing = (async () => {

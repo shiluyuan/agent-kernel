@@ -155,6 +155,7 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
         "events.replay",
         "run.cancel",
         "run.steer",
+        "run.inject",
         "approval.resolve",
         "interaction.answer",
         "kernel.shutdown",
@@ -318,6 +319,18 @@ impl Host {
                     field("clientRequestId")?,
                     field("input")?,
                     s.cancelling(),
+                )
+            }
+            "run.inject" => {
+                ensure!(
+                    s.enabled("prompt-injection"),
+                    "unsupported prompt injection capability"
+                );
+                ensure!(!s.closed() && !s.cancelling(), "turn_closed");
+                s.prompt_injection().lock().await.submit(
+                    field("clientRequestId")?,
+                    field("input")?,
+                    false,
                 )
             }
             "run.cancel" => {

@@ -17,6 +17,7 @@ mod model;
 mod native;
 pub mod process;
 mod prompt;
+mod prompt_injection;
 mod runtime;
 mod session;
 mod steering;

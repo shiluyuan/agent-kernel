@@ -31,6 +31,7 @@ struct Inner {
     pending: Mutex<HashMap<String, Pending>>,
     operations: Mutex<HashMap<String, Value>>,
     steering: Mutex<crate::steering::Steering>,
+    prompt_injection: Mutex<crate::prompt_injection::PromptInjection>,
     next: AtomicU64,
 }
 impl Session {
@@ -46,6 +47,7 @@ impl Session {
             pending: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashMap::new()),
             steering: Mutex::default(),
+            prompt_injection: Mutex::default(),
             next: AtomicU64::new(0),
         }))
     }
@@ -54,6 +56,9 @@ impl Session {
     }
     pub fn steering(&self) -> &Mutex<crate::steering::Steering> {
         &self.0.steering
+    }
+    pub fn prompt_injection(&self) -> &Mutex<crate::prompt_injection::PromptInjection> {
+        &self.0.prompt_injection
     }
     pub fn closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)

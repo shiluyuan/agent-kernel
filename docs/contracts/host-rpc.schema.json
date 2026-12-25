@@ -573,6 +573,23 @@
       "required": ["state"],
       "additionalProperties": false
     },
+    "params.run.inject": {
+      "type": "object",
+      "properties": {
+        "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "clientRequestId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "input": {"type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S"}
+      },
+      "required": ["executionId", "epoch", "clientRequestId", "input"],
+      "additionalProperties": false
+    },
+    "result.run.inject": {
+      "type": "object",
+      "properties": {"state": {"enum": ["deferred", "accepted", "applied", "rejected", "unconfirmed"]}},
+      "required": ["state"],
+      "additionalProperties": false
+    },
     "params.kernel.catalog": {
       "type": "object",
       "properties": {
@@ -627,6 +644,7 @@
             "kernel.shutdown",
             "host.tool.invoke",
             "run.steer",
+            "run.inject",
             "kernel.catalog",
             "extensions.get",
             "extensions.skill",
@@ -722,6 +740,12 @@
           }
         },
         {
+          "if": {"properties": {"method": {"const": "run.inject"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.run.inject"}, "id": {"type": "string", "pattern": "^h:.+"}}
+          }
+        },
+        {
           "if": {"properties": {"method": {"const": "kernel.catalog"}}},
           "then": {
             "properties": {
@@ -759,6 +783,7 @@
             {"$ref": "#/$defs/result.kernel.shutdown"},
             {"$ref": "#/$defs/result.host.tool.invoke"},
             {"$ref": "#/$defs/result.run.steer"},
+            {"$ref": "#/$defs/result.run.inject"},
             {"$ref": "#/$defs/result.extensions.get"},
             {"$ref": "#/$defs/result.extensions.skill"},
             {"$ref": "#/$defs/result.extensions.list"},

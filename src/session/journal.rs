@@ -25,9 +25,11 @@ const DRAIN_BYTES: usize = REPLY_BYTES + (DRAIN_EVENTS - REPLY_EVENTS) * METADAT
 fn limits(typ: &str) -> (usize, usize) {
     match typ {
         "approval.resolved" | "interaction.answered" => (REPLY_EVENTS, REPLY_BYTES),
-        "approval.expired" | "interaction.expired" | "input.receipt" | "run.native_ended" => {
-            (DRAIN_EVENTS, DRAIN_BYTES)
-        }
+        "approval.expired"
+        | "interaction.expired"
+        | "input.receipt"
+        | "prompt.injection"
+        | "run.native_ended" => (DRAIN_EVENTS, DRAIN_BYTES),
         "run.closed" => (DRAIN_EVENTS + 1, DRAIN_BYTES + METADATA_BYTES),
         _ => (MAX_EVENTS, MAX_BYTES),
     }
