@@ -40,7 +40,7 @@ export async function apply(ctx) {
     installSteering(ctx, process.env);
   }
   if (process.env.AGENT_KERNEL_DSH_INJECT_PORT) {
-    installPromptInjection(ctx, process.env);
+    installPromptInjection(ctx, process.env, binding);
   }
   for (const tool of tools) {
     ctx.tools.register({
@@ -119,7 +119,7 @@ export function installSteering(ctx, env) {
 // Prompt injection is a durable model-facing inbox. The pre-step reads FIFO
 // items without waking a run. They are acknowledged only after the provider
 // emits an assistant stream frame, which proves the model request was accepted.
-export function installPromptInjection(ctx, env) {
+export function installPromptInjection(ctx, env, getKey = () => undefined) {
   const port = Number(env.AGENT_KERNEL_DSH_INJECT_PORT);
   const token = env.AGENT_KERNEL_DSH_INJECT_TOKEN;
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
@@ -134,7 +134,10 @@ export function installPromptInjection(ctx, env) {
         "content-type": "application/json",
       },
       redirect: "error",
-      body: JSON.stringify({ sessionId: agent.session?.id }),
+      body: JSON.stringify({
+        sessionId: agent.session?.id,
+        ...(getKey(agent) ? { key: getKey(agent) } : {}),
+      }),
       signal,
     });
     if (!response.ok) throw Error("Prompt injection host unavailable");
@@ -158,6 +161,7 @@ export function installPromptInjection(ctx, env) {
       redirect: "error",
       body: JSON.stringify({
         sessionId: agent.session?.id,
+        ...(getKey(agent) ? { key: getKey(agent) } : {}),
         clientRequestIds: items.map((item) => item.id),
       }),
     });

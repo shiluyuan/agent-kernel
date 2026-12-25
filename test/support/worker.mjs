@@ -45,6 +45,7 @@ export async function setup(t, opts = {}) {
             "interaction",
             "callback-tools",
             "steer",
+            "prompt-injection",
             "skills",
             "file-diffs",
             "terminal-output",

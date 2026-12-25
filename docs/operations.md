@@ -56,6 +56,8 @@ worker 在进程绑定和原生会话绑定处分别等待 15 秒的持久化 AC
 
 部署策略可以设置 `toolTimeoutMs` 和 `steerTimeoutMs`，有效范围为 1 到 86400000 毫秒。前者约束 worker 等待宿主工具回调的时间，省略时沿用整轮时限。后者约束 Codex 已投递但未回复的追加输入，默认 15000 毫秒。到期后释放等待槽，已发送的追加输入只产生一条 `unconfirmed` 回执，相同请求 ID 的查询返回既有状态。
 
+`run.inject` 使用执行级 FIFO，最多保留 256 个请求。它的入队回执是 `deferred`，重复提交相同 ID 和正文不会重复注入，正文冲突会被拒绝。DSH 和 Claude 的适配器可能在模型步骤结束前保持 `deferred`，进程退出时未确认的请求会发布 `prompt.injection` 状态 `unconfirmed`。
+
 Node 宿主也可在 `createKernelClient` 中单独指定 `toolTimeoutMs`，建议短于 worker 的工具时限。宿主的 `invokeTool(request, signal)` 可以把信号传给下游。Node 时限届满、运行取消或结束、客户端关闭时会通知仍在等待的回调。worker 自己的工具时限不会跨进程中止宿主代码。超时结果为 `unknown`，不会自动重试。外部操作可能已经提交，宿主应按 `operationId` 查询真实结果。
 
 宿主工具结果必须符合 `host.tool.invoke` 的结果协议。遇到缺失或格式错误的响应，worker 会结束该次等待并按 `unknown` 处理。Node 客户端对无法序列化或超过 2 MiB 帧限制的结果也返回 `unknown`，避免整轮进程中断。执行 `node test/capacity.mjs --extended` 可检查 16 和 32 个并发 worker 的审批、取消和进程回收。

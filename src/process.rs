@@ -232,6 +232,9 @@ pub(crate) async fn run_in(s: Session, pool: Option<crate::runtime::Pool>) {
     for receipt in receipts {
         let _ = s.emit("input.receipt", receipt).await;
     }
+    for receipt in s.prompt_injection().lock().await.close() {
+        let _ = s.emit("prompt.injection", receipt).await;
+    }
     // Adapters only return a native outcome once the backend confirms it.
     if reason.is_none() && outcome != "cancelled" {
         let _ = s.emit("run.native_ended", json!({"outcome":outcome})).await;

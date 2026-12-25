@@ -214,7 +214,9 @@ export interface KernelClient {
   injectPrompt(
     input: string,
     clientRequestId?: string,
-  ): Promise<{ state: "deferred" | "accepted" | "applied" }>;
+  ): Promise<{
+    state: "deferred" | "accepted" | "applied" | "rejected" | "unconfirmed";
+  }>;
   steerAndWait(
     expectedTurnId: string,
     input: string,

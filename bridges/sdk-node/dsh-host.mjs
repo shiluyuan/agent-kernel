@@ -172,14 +172,14 @@ export async function openHost(config, out, pooled = false) {
         for (const f of body.frames) lookup(f)?.frame(f);
       } else if (req.url === "/v1/inject/step") {
         const injectionRoute = routes.get(body.sessionId);
-        if (!injectionRoute) {
+        if (!injectionRoute || (pooled && injectionRoute.key !== body.key)) {
           res.writeHead(404).end();
           return;
         }
         result = injectionRoute.injectionStep();
       } else if (req.url === "/v1/inject/apply") {
         const injectionRoute = routes.get(body.sessionId);
-        if (!injectionRoute) {
+        if (!injectionRoute || (pooled && injectionRoute.key !== body.key)) {
           res.writeHead(404).end();
           return;
         }

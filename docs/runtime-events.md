@@ -21,6 +21,7 @@ Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可�
 | `approval.requested / resolved / expired` | 请求批准的动作、选项作用域、实际决定 | 审批卡，回调为 `approval.resolve` |
 | `activity.snapshot`、`activity.delta` | 同一 activityId 的计划/进度，带实体修订号；计划在运行终态可收到一次收尾 delta | 有效修订覆盖同一张卡；缺失基础版本时请求快照 |
 | `input.receipt` | 当前轮的追加输入、原生 turn 和客户端请求标识 | 依据 accepted、rejected 或 unconfirmed 完成宿主交付回执 |
+| `prompt.injection` | 不打断当前轮的模型提示词插入及客户端请求标识 | 记录 deferred 队列的最终状态，不包含注入正文 |
 | `delegation.observed` | 原生子 Agent 标识、阶段和可证明的父子关系 | 宿主绑定子 Run 后发 `run.started` 和 `parentRunId`；后台业务任务另行绑定 taskId |
 | `usage.observed` | 来源、统计口径、本轮或会话范围、修订号和已知计数 | 可选用量面板；宿主负责计价 |
 | `session.state_observed`、`diagnostic` | 原生会话动态及结构化诊断 | 按权限显示会话状态或记录诊断，原始供应商帧不会自动成为 UI 事件 |

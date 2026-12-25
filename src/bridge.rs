@@ -52,13 +52,23 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     rpc.bind(id)?;
     s.barrier("runtime.session_bound", json!({"nativeSessionId":id}))
         .await?;
-    rpc.write(json!({"op":"run","input":spec.input,"attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()})).await?;
+    let mut injections = s.prompt_injection().lock().await.open();
+    rpc.write(json!({
+        "op":"run",
+        "input":spec.input,
+        "attachments":spec.attachments.iter().map(|a|a.block()).collect::<Vec<_>>()
+    })).await?;
     let mut accepted = false;
     let mut incomplete = false;
     let mut pending = JoinSet::new();
     loop {
         let f: Value = tokio::select! {
             Some(r)=pending.join_next(),if !pending.is_empty()=>{rpc.write(r?).await?;continue;},v=rpc.recv()=>v?,
+            Some(item)=injections.recv()=>{
+                s.prompt_injection().lock().await.mark_sent(&item.id);
+                rpc.write(json!({"op":"inject","clientRequestId":item.id,"input":item.text})).await?;
+                continue;
+            },
         };
         if spec.backend == "bridge-v1"
             && matches!(f["op"].as_str(), Some("event" | "ask" | "expire"))
@@ -69,6 +79,35 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             );
         }
         match f["op"].as_str() {
+            Some("injection") => {
+                let id = f["clientRequestId"]
+                    .as_str()
+                    .context("missing injection request ID")?;
+                match f["state"].as_str() {
+                    Some("accepted") | Some("applied") => {
+                        if let Some(receipt) = s
+                            .prompt_injection()
+                            .lock()
+                            .await
+                            .resolve(id, "accepted")
+                        {
+                            s.emit("prompt.injection", receipt).await?;
+                        }
+                    }
+                    Some("rejected") => {
+                        if let Some(receipt) = s
+                            .prompt_injection()
+                            .lock()
+                            .await
+                            .resolve(id, "rejected")
+                        {
+                            s.emit("prompt.injection", receipt).await?;
+                        }
+                    }
+                    Some("deferred") => {}
+                    _ => bail!("invalid injection receipt"),
+                }
+            }
             Some("accepted") if !accepted => {
                 s.emit("run.input_accepted", json!({})).await?;
                 accepted = true;

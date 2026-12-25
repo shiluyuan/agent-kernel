@@ -12,6 +12,12 @@ Codex 工作目录的写权限和可选择的技能由部署方配置。默认�
 
 宿主通过受信任的执行选项传入系统指令，通过工具清单提供名称、说明和输入模式。工具调用经内核回到宿主，宿主可用操作 ID 做幂等处理，再把成功或失败结果交还引擎。聊天文本增量和最终内容使用同一消息标识。任务创建、任务调度、机器人身份和会话历史均由宿主管理。
 
+## 不打断当前轮的提示词插入
+
+`run.inject` 用于把新的用户要求加入当前执行的模型上下文。它不会取消当前回合，也不会创建第二个回合。Kernel 先返回 `deferred`，随后由适配器把消息交给模型。Codex 使用原生 `turn/steer` 追加，DSH 在下一个模型步骤读取持久 inbox，Claude 通过同一 query 的 prompt 队列读取。相同 `clientRequestId` 与相同正文可以安全重试，正文不同会返回 `identity_conflict`。
+
+模型适配器确认或执行结束时，Kernel 发布 `prompt.injection`，状态为 `accepted`、`applied`、`rejected` 或 `unconfirmed`。事件只携带请求标识和状态，不携带注入正文。DSH 或 Claude 的 `deferred` 只表示已经进入适配器队列，最终确认由模型流边界决定。
+
 ## 验收场景
 
 * Ark 路径覆盖流式聊天、调用宿主工具、工具失败和会话恢复。工具回执可以关联原始调用。
@@ -27,6 +33,7 @@ Codex 工作目录的写权限和可选择的技能由部署方配置。默认�
 | Codex 技能 | 策略允许 `skills`，并配置 `"skills":{"review":"/srv/skills/review/SKILL.md"}`。请求传 `"skills":["review"]`。部署使用专用技能安装目录，Codex 会扫描额外注册的技能根目录。 |
 | Codex 工作区 | 按部署策略设置 `codexSandbox` 为 `read-only` 或 `workspace-write`。审批是独立能力。 |
 | Codex 当前轮输入 | 策略允许 `steer`。从 `run.input_accepted` 读取 `nativeTurnId`。RPC 为 `run.steer(executionId, epoch, expectedTurnId, clientRequestId, input)`。 |
+| 当前轮提示词插入 | 策略允许 `prompt-injection`。RPC 为 `run.inject(executionId, epoch, clientRequestId, input)`，返回 `deferred`，后续通过 `prompt.injection` 记录适配器状态。 |
 | 后续 CLI | 注册 `acpAgents` 后使用 `acp-v1` 与 `agentRef` 连接。应用按本次协商结果展示功能。当前轮追加输入由实现该能力的后端提供。 |
 
 ```js

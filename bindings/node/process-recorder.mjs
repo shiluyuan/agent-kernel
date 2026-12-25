@@ -33,6 +33,7 @@ export const runtimeEventTypes = Object.freeze([
   "session.state_observed",
   "diagnostic",
   "input.receipt",
+  "prompt.injection",
   "diff.updated",
   "terminal.output",
   "run.options",

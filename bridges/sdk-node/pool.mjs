@@ -75,6 +75,37 @@ export function createPool(send) {
         await write({ op: "end", outcome });
       })().catch(fail);
     };
+    lane.inject = async (packet) => {
+      if (!lane.driver || !["ready", "running"].includes(lane.state))
+        return write({
+          op: "injection",
+          clientRequestId: packet.clientRequestId,
+          state: "rejected",
+        });
+      if (typeof lane.driver.injectPrompt !== "function")
+        return write({
+          op: "injection",
+          clientRequestId: packet.clientRequestId,
+          state: "rejected",
+        });
+      try {
+        const result = await lane.driver.injectPrompt(
+          packet.input,
+          packet.clientRequestId,
+        );
+        await write({
+          op: "injection",
+          clientRequestId: packet.clientRequestId,
+          state: result?.state ?? "deferred",
+        });
+      } catch {
+        await write({
+          op: "injection",
+          clientRequestId: packet.clientRequestId,
+          state: "rejected",
+        });
+      }
+    };
   }
 
   // Release runs independently of the input reader. A blocked turn must never
@@ -134,6 +165,7 @@ export function createPool(send) {
         return;
       }
       if (lane && frame.op === "run") return lane.run(frame);
+      if (lane && frame.op === "inject") return lane.inject(frame);
       return send({
         channel,
         frame: { op: "error", message: "Invalid SDK channel state" },
