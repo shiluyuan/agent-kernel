@@ -1,6 +1,7 @@
+import { historyLimits } from "./protocol.generated.mjs";
 const MAX_SEGMENTS = 4096;
 const MAX_SEGMENT_BYTES = 64 * 1024;
-const MAX_HISTORY_BYTES = 256 * 1024;
+const MAX_HISTORY_BYTES = historyLimits.maxBytes;
 
 function object(value, name) {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -32,95 +33,51 @@ function encoded(value, name, max = MAX_SEGMENT_BYTES) {
   return output;
 }
 
-function line(label, value) {
-  return `${label}: ${value}`;
-}
-
 function renderSegment(segment) {
-  const kind = segment.kind;
+  const { kind } = segment;
+  const field = (key) => id(segment[key], kind + "." + key);
+  const body = (key, max) => text(segment[key], kind + "." + key, max);
+  const lines = [];
+  function optional(key, label, max) {
+    if (segment[key] !== undefined) lines.push(label + ": " + body(key, max));
+  }
   switch (kind) {
     case "message": {
-      if (segment.role !== "user" && segment.role !== "assistant")
+      const { role, agentId } = segment;
+      if (role !== "user" && role !== "assistant")
         throw new TypeError("message.role must be user or assistant");
-      const content = text(segment.content, "message.content", MAX_SEGMENT_BYTES);
-      const message = { role: segment.role, content };
-      if (segment.agentId !== undefined)
-        message.agentId = id(segment.agentId, "message.agentId");
-      return message;
+      return { role, content: body("content", MAX_SEGMENT_BYTES),
+        ...(agentId !== undefined && { agentId: id(agentId, "message.agentId") }) };
     }
     case "prompt-injection":
-      return {
-        role: "user",
-        content: `[用户即时补充]\n${text(segment.content, "prompt-injection.content", MAX_SEGMENT_BYTES)}`,
-      };
+      return { role: "user", content: "[用户即时补充]\n" + body("content", MAX_SEGMENT_BYTES) };
     case "tool-call":
-      return {
-        role: "assistant",
-        content: [
-          "[工具调用]",
-          line("名称", id(segment.name, "tool-call.name")),
-          line("调用 ID", id(segment.callId, "tool-call.callId")),
-          "参数:",
-          encoded(segment.input ?? {}, "tool-call.input"),
-        ].join("\n"),
-      };
+      lines.push("[工具调用]", "名称: " + field("name"), "调用 ID: " + field("callId"),
+        "参数:", encoded(segment.input ?? {}, "tool-call.input"));
+      break;
     case "tool-result":
-      return {
-        role: "assistant",
-        content: [
-          "[工具结果]",
-          line("调用 ID", id(segment.callId, "tool-result.callId")),
-          line("状态", id(segment.status, "tool-result.status")),
-          "结果:",
-          encoded(segment.output ?? null, "tool-result.output"),
-        ].join("\n"),
-      };
+      lines.push("[工具结果]", "调用 ID: " + field("callId"), "状态: " + field("status"),
+        "结果:", encoded(segment.output ?? null, "tool-result.output"));
+      break;
     case "approval":
-      return {
-        role: "assistant",
-        content: [
-          "[审批记录]",
-          line("请求 ID", id(segment.requestId, "approval.requestId")),
-          line("状态", id(segment.status, "approval.status")),
-          ...(segment.summary === undefined
-            ? []
-            : [line("说明", text(segment.summary, "approval.summary", 4096))]),
-        ].join("\n"),
-      };
+      lines.push("[审批记录]", "请求 ID: " + field("requestId"), "状态: " + field("status"));
+      optional("summary", "说明");
+      break;
     case "file-diff":
-      return {
-        role: "assistant",
-        content: [
-          "[文件变更]",
-          line("路径", id(segment.path, "file-diff.path")),
-          ...(segment.status === undefined
-            ? []
-            : [line("状态", id(segment.status, "file-diff.status"))]),
-          ...(segment.summary === undefined
-            ? []
-            : [line("摘要", text(segment.summary, "file-diff.summary", 4096))]),
-          ...(segment.diff === undefined
-            ? []
-            : ["差异:", text(segment.diff, "file-diff.diff", MAX_SEGMENT_BYTES)]),
-        ].join("\n"),
-      };
+      lines.push("[文件变更]", "路径: " + field("path"));
+      if (segment.status !== undefined) lines.push("状态: " + field("status"));
+      optional("summary", "摘要");
+      if (segment.diff !== undefined) lines.push("差异:", body("diff", MAX_SEGMENT_BYTES));
+      break;
     case "artifact":
-      return {
-        role: "assistant",
-        content: [
-          "[产物引用]",
-          line("引用", id(segment.ref, "artifact.ref")),
-          ...(segment.label === undefined
-            ? []
-            : [line("名称", text(segment.label, "artifact.label", 4096))]),
-          ...(segment.mediaType === undefined
-            ? []
-            : [line("类型", text(segment.mediaType, "artifact.mediaType", 256))]),
-        ].join("\n"),
-      };
+      lines.push("[产物引用]", "引用: " + field("ref"));
+      optional("label", "名称");
+      optional("mediaType", "类型", 256);
+      break;
     default:
-      throw new TypeError(`unsupported transcript segment kind: ${kind}`);
+      throw new TypeError("unsupported transcript segment kind: " + kind);
   }
+  return { role: "assistant", content: lines.join("\n") };
 }
 
 /**

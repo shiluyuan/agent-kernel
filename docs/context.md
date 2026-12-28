@@ -47,6 +47,8 @@ if (terminal.data.outcome === "succeeded") {
 
 ## 预算和自动摘要
 
+Node 和 [Worker 的 `contextPlan`](context-plan.md) 使用同一份 [Rust 预算规则](../src/policy/context.rs)。Node 在本地运行编译后的 Wasm，仅传入条数、编码长度等数字。历史正文、JSON 序列化、摘要回调和持久化均由宿主管理。准备上下文无需启动 Worker。
+
 `stats.bytes` 等于 `Buffer.byteLength(JSON.stringify(execution.history), "utf8")`，包括括号、引号、转义、角色和可选的 `agentId`。空数组占 2 字节。允许 2 到 262144 字节、0 到 128 条消息，默认均取上限。单条内容最多 65536 个 Unicode 码点。该预算只计算历史 JSON，模型的 token 限制和当前输入、附件、模板、回复空间要另外核算。
 
 显式选择的记忆按顺序占用预算，然后从最新轮次向前保留连续的完整轮次。装不下即停止，最新轮次过大时可能一轮也留不下。未选择的记忆不会注入。记忆键未知、重复或超限时直接报错。可记录 `stats` 中的消息数、记忆条数、保留、摘要和省略的轮次数，避免记录正文。

@@ -6,7 +6,7 @@
   "exports": { ".": { "types": "./index.d.ts", "import": "./index.mjs" } },
   "engines": { "node": ">=24.9.0" },
   "peerDependencies": { "@shiluyuan/agent-kernel-client": "0.8.0-rc.3" },
-  "files": ["*.mjs", "*.d.ts", "README.md"],
+  "files": ["kernel-policy.wasm", "*.mjs", "*.d.ts", "README.md"],
   "license": "MIT",
   "repository": {
     "type": "git",

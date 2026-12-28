@@ -13,6 +13,10 @@ const manifest = JSON.parse(
 const { $defs: defs } = JSON.parse(
   readFileSync("docs/contracts/host-rpc.schema.json", "utf8"),
 );
+const history = defs.runSpec.properties.history;
+assert.equal(manifest.historyLimits.maxMessages, history.maxItems);
+assert.equal(manifest.historyLimits.contentChars, history.items.properties.content.maxLength);
+assert.equal(manifest.historyLimits.agentChars, history.items.properties.agentId.maxLength);
 const schema = JSON.parse(readFileSync("docs/contracts/runtime-event.schema.json", "utf8"));
 const session = schema.allOf.find((r) => r.if?.properties.scope?.const === "session");
 const sessionKinds = session.then.properties.type.enum;

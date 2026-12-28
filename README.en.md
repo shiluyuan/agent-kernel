@@ -24,11 +24,15 @@ Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the cli
 
 ```bash
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
 node examples/quickstart.mjs
 node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
 ```
+
+Rebuild the local Rust policy modules after editing `src/policy/` with `node scripts/build-policy.mjs`. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
 
 These checks use local fixtures. For application development see [Agent Bundle](docs/agent-bundles.md), [Runtime Manager](docs/runtime-manager-integration.md), [model routing](docs/model-routing.md) and [live prompt injection](docs/host-protocol.md#本轮追加输入). Earlier release tags have a smaller API surface.
 

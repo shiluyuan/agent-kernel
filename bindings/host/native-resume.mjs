@@ -2,6 +2,7 @@
 // environment values or expanded instructions in a lease, event or receipt.
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
+import { policy } from "./rust-policy.mjs";
 import { digest, fail, id, key, scope } from "./store-values.mjs";
 
 // The worker reads program.env from its configuration file. Only the keys
@@ -44,18 +45,28 @@ async function route(client, spec) {
 }
 
 export async function bindRuntime(settings, sessionId, trusted) {
-  if (settings.execution.nativeSessionId !== undefined) fail("CONFLICT");
+  const { resume, resetNativeSession } = settings;
   if (
-    (settings.resume !== undefined && typeof settings.resume !== "boolean") ||
-    (settings.resetNativeSession !== undefined &&
-      (typeof settings.resetNativeSession !== "boolean" ||
-        (settings.resetNativeSession && !settings.resume)))
+    (resume !== undefined && typeof resume !== "boolean") ||
+    (resetNativeSession !== undefined && typeof resetNativeSession !== "boolean")
   )
     fail();
-  const client = settings.clientOptions ?? {};
-  if (!settings.resume && !client.runtimePool) return { settings };
-
+  // Check the same snapshot we dispatch, including while waiting on a lease.
   const execution = structuredClone(settings.execution);
+  const plan = execution.contextPlan;
+  const source = policy().session_source(
+    resume === true,
+    resetNativeSession === true,
+    execution.nativeSessionId !== undefined || plan?.previous !== undefined,
+    execution.history !== undefined,
+    plan !== undefined,
+    !trusted || plan === undefined || plan?.actorId === trusted.actorId,
+  );
+  if (source === 1) fail();
+  if (source !== 2) fail("CONFLICT");
+  const client = settings.clientOptions ?? {};
+  if (!resume && !client.runtimePool) return { settings: { ...settings, execution } };
+
   const clientOptions = { ...client };
   if (client.config || client.env || client.runtimePool)
     clientOptions.env = { ...(client.env ?? process.env) };
@@ -64,15 +75,16 @@ export async function bindRuntime(settings, sessionId, trusted) {
     (v) => (v === undefined ? null : id(v)),
   );
   const revision = revisions.some((v) => v !== null) ? digest(revisions) : undefined;
-  const { attachments: _, history, ...identity } = execution;
+  const { attachments: _, history: _history, ...identity } = execution;
   if (client.runtimePool) {
+    if (plan)
+      identity.contextPlan = { actorId: plan.actorId, bindingRevision: plan.bindingRevision };
     clientOptions.runtimeSpec = { ...identity, sessionId };
     clientOptions.runtimeActorId = actor ?? undefined;
     clientOptions.runtimeRevision = revision;
   }
   const bound = { ...settings, clientOptions, execution };
-  if (!settings.resume) return { settings: bound };
-  if (history !== undefined) fail("CONFLICT");
+  if (!resume) return { settings: bound };
   // The three built-in runtimes check requirements before each turn.
   // A continuation can additionally request native-resume on the same route.
   const routeIdentity = { ...identity };
@@ -108,16 +120,16 @@ export async function reserveNative(q, lease, row, binding) {
   const { fingerprint, reset } = binding;
   if (typeof reset !== "boolean" || !/^[0-9a-f]{64}$/.test(id(fingerprint))) fail();
   const [last] = await q(select, ...ids);
-  if (
-    !reset &&
-    (row.native_id != null ||
-      (last &&
-        (last.lease_key !== null ||
-          Number(last.through_seq) !== Number(row.cursor_seq) ||
-          last.binding_hash !== fingerprint)))
-  )
-    fail("CONFLICT");
-  const previous = reset ? null : (last?.native_id ?? null);
+  const reservation = policy().session_reserve(
+    reset,
+    row.native_id != null,
+    !!last,
+    last?.lease_key != null,
+    String(last?.through_seq) === String(row.cursor_seq),
+    last?.binding_hash === fingerprint,
+  );
+  if (reservation !== 1 && reservation !== 2) fail("CONFLICT");
+  const previous = reservation === 2 ? last.native_id : null;
   await q(
     `INSERT INTO ak_host_v1_native_resume
        (owner_id,session_id,binding_hash,native_id,lease_key,through_seq)
@@ -143,24 +155,36 @@ export async function settleNative(q, lease, status, candidate, through, confirm
   const token = key(lease);
   // If a worker disappeared, cleanup was not verified or an effect remains
   // ambiguous, leave the lease marker in place. Reuse requires an explicit reset.
-  if (!confirmed || last.lease_key !== token) return null;
   const [unknown] = await q(
     "SELECT 1 FROM ak_host_v1_tools WHERE lease_key=? AND status='unknown' LIMIT 1",
     token,
   );
-  if (unknown) return null;
-  const native = status === "succeeded" ? candidate : last.native_id;
-  if (last.native_id && native !== last.native_id) return null;
-  if (native) {
-    await q(
-      "UPDATE ak_host_v1_native_resume SET native_id=?, through_seq=?, lease_key=NULL" + match,
-      native,
-      through,
-      ...ids,
-    );
-  } else {
-    // A failed first run must never become the next turn's starting point.
-    await q("DELETE FROM ak_host_v1_native_resume" + match, ...ids);
+  const action = policy().session_settle(
+    last.lease_key === token,
+    confirmed === true,
+    !!unknown,
+    status === "succeeded",
+    last.native_id != null,
+    candidate != null,
+    last.native_id === candidate,
+  );
+  switch (action) {
+    case 0: // Hold
+      break;
+    case 1: // Clear
+      await q("DELETE FROM ak_host_v1_native_resume" + match, ...ids);
+      break;
+    case 2: // KeepPrior
+    case 3: // BindCandidate
+      await q(
+        "UPDATE ak_host_v1_native_resume SET native_id=?, through_seq=?, lease_key=NULL" + match,
+        action === 2 ? last.native_id : candidate,
+        through,
+        ...ids,
+      );
+      break;
+    default:
+      fail("CONFLICT");
   }
   return null;
 }

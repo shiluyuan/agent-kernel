@@ -4,15 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   connect,
+  error,
   createMultiplexWorker,
   runtimeLimit,
   workerExecutionMs,
 } from "./runtime-pool.mjs";
 import { serverChannelReserve, serverLimits } from "./protocol.generated.mjs";
-
-function error(code) {
-  return Object.assign(Error(code), { code });
-}
 
 export function kernelServer(
   createClient,

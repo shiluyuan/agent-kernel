@@ -8,6 +8,8 @@
 
 ```sh
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 node --input-type=module <<'JS'
 import { createAgentHost, createWorkspaceService, openSqliteStore } from "./bindings/host/index.mjs";
 import { createKernelClient } from "./bindings/node/index.mjs";

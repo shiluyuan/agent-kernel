@@ -3,14 +3,15 @@
 use crate::{
     attachments::Attachment,
     config::{HistoryMessage, Input},
+    policy::context::{
+        CONTENT_CHARS, HISTORY_BYTES, HISTORY_MESSAGES, ID_CHARS, TokenWindow, context_append,
+        valid_history_limit,
+    },
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
-
-const HISTORY_BYTES: usize = 256 * 1024;
-const HISTORY_MESSAGES: usize = 128;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -159,11 +160,11 @@ pub(crate) fn prepare(
 }
 
 fn id(s: &str) -> bool {
-    !s.trim().is_empty() && s.chars().count() <= 512
+    !s.trim().is_empty() && s.chars().count() <= ID_CHARS
 }
 
 fn text(s: &str) -> bool {
-    !s.trim().is_empty() && s.chars().count() <= 65536
+    !s.trim().is_empty() && s.chars().count() <= CONTENT_CHARS
 }
 
 fn message(role: &str, content: String, agent_id: Option<String>) -> HistoryMessage {
@@ -201,7 +202,7 @@ impl Turn {
 }
 
 impl ContextPlan {
-    fn validate(&self, spec: &Input) -> Result<usize> {
+    fn validate(&self, spec: &Input) -> Result<(usize, TokenWindow)> {
         ensure!(
             spec.history.is_empty() && spec.native_session_id.is_none(),
             "context_conflicting_source"
@@ -228,11 +229,13 @@ impl ContextPlan {
             );
         }
         let b = &self.budget;
+        let window = TokenWindow::new(b.max_tokens.into(), b.reserve_tokens.into())
+            .context("context_invalid_budget")?;
         ensure!(
-            b.max_tokens > b.reserve_tokens
-                && b.max_messages.is_none_or(|n| n <= HISTORY_MESSAGES)
-                && b.max_history_bytes
-                    .is_none_or(|n| (2..=HISTORY_BYTES).contains(&n)),
+            valid_history_limit(
+                b.max_history_bytes.unwrap_or(HISTORY_BYTES),
+                b.max_messages.unwrap_or(HISTORY_MESSAGES),
+            ),
             "context_invalid_budget"
         );
         ensure!(self.turns.len() <= 1024, "context_turn_limit");
@@ -261,15 +264,16 @@ impl ContextPlan {
                 "context_invalid_summary"
             );
         }
-        match &self.fork_at_turn_id {
+        let end = match &self.fork_at_turn_id {
             Some(at) => self
                 .turns
                 .iter()
                 .position(|turn| turn.id == *at)
                 .map(|n| n + 1)
-                .context("context_unknown_fork"),
-            None => Ok(self.turns.len()),
-        }
+                .context("context_unknown_fork")?,
+            None => self.turns.len(),
+        };
+        Ok((end, window))
     }
 
     fn decide(
@@ -336,10 +340,9 @@ impl ContextPlan {
         registry_revision: Option<u64>,
         counter: Option<&dyn Fn(&str) -> usize>,
     ) -> Result<Selection> {
-        let end = self.validate(spec)?;
+        let (end, window) = self.validate(spec)?;
         let budget = &self.budget;
         let count = counter.unwrap_or(&str::len);
-        let limit = (budget.max_tokens - budget.reserve_tokens) as usize;
         let mut fixed = budget.overhead_tokens as usize;
         if let Some(prompt) = &spec.system_prompt {
             fixed = fixed.saturating_add(count(prompt));
@@ -355,9 +358,15 @@ impl ContextPlan {
             }
         }
         let mandatory = fixed.saturating_add(count(&spec.input));
-        ensure!(mandatory <= limit, "context_budget_exceeded");
-        let (action, reason) =
-            self.decide(spec, native_supported, registry_revision, limit - mandatory);
+        let available = window
+            .remaining(mandatory as u64)
+            .context("context_budget_exceeded")?;
+        let (action, reason) = self.decide(
+            spec,
+            native_supported,
+            registry_revision,
+            available as usize,
+        );
         let mut report = ContextReport {
             action,
             reason,
@@ -389,20 +398,24 @@ impl ContextPlan {
         let mut history = VecDeque::new();
         let wrapper_bytes = render("", "").len();
         let mut prepend = |items: Vec<HistoryMessage>| -> Result<bool> {
-            if items.len() + history.len() > budget.max_messages.unwrap_or(HISTORY_MESSAGES)
-                || items
-                    .iter()
-                    .any(|item| item.content.chars().count() > 65536)
+            let n = items.len();
+            if items
+                .iter()
+                .any(|item| item.content.chars().count() > CONTENT_CHARS)
             {
                 return Ok(false);
             }
-            // Adjacent arrays lose '][' and gain a single comma.
-            let bytes = serde_json::to_vec(&items)?.len() + report.history_bytes
-                - usize::from(!history.is_empty());
-            if bytes > budget.max_history_bytes.unwrap_or(HISTORY_BYTES) {
+            let bytes = context_append(
+                budget.max_history_bytes.unwrap_or(HISTORY_BYTES),
+                budget.max_messages.unwrap_or(HISTORY_MESSAGES),
+                report.history_bytes,
+                history.len(),
+                serde_json::to_vec(&items)?.len(),
+                n,
+            );
+            if bytes == 0 {
                 return Ok(false);
             }
-            let n = items.len();
             for item in items.into_iter().rev() {
                 history.push_front(item);
             }
@@ -412,7 +425,7 @@ impl ContextPlan {
             } else {
                 mandatory.saturating_add(bytes + wrapper_bytes)
             };
-            if used <= limit {
+            if window.remaining(used as u64).is_some() {
                 report.history_bytes = bytes;
                 report.input_tokens = used;
                 return Ok(true);

@@ -399,6 +399,19 @@ test("continuation rejects actor changes before switching or inheriting host cal
     history: [{ role: "user", content: "private" }],
     start: { input: "go", agentRef: "stale", botRef: "old", tools: [{ name: "old", transport: "mcp" }] },
   };
+  // Every rejected switch must leave the old client usable, even for a
+  // well-formed portable transcript that is too long for a single RPC.
+  const target = { ...options, profile: profile("s", "rev-2") };
+  const user = { role: "user", content: "a" };
+  for (const invalid of [
+    { history: Array(129).fill(user) },
+    { history: Array(1) },
+    { history: [{ ...user, content: "🚀".repeat(65537) }] },
+    { history: [{ ...user, agentId: "a".repeat(513) }] },
+    { history: Array(5).fill({ ...user, content: "a".repeat(65536) }) },
+    { history: undefined, transcript: Array(129).fill({ kind: "message", ...user }) },
+    { start: { ...options.start, contextPlan: { previous: {} } } },
+  ]) await assert.rejects(manager.continue(first, { ...target, ...invalid }), TypeError);
   for (const actorId of [undefined, "actor-b"]) {
     const next = createRuntimeProfile({ ownerId: "owner-a", actorId, ...first.profile.runtimeSpec });
     await assert.rejects(manager.switch(first, { ...options, profile: next }),

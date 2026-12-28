@@ -74,6 +74,8 @@ spec.contextPlan.previous = {
 
 ## 预算、摘要与限制
 
+[Node 会话上下文](context.md)和 Worker 共享整轮消息与字节计费规则。两者对空历史的报告遵循各自的序列化方式。Worker 省略空历史，`historyBytes` 为 0。Node 返回 `[]`，`stats.bytes` 为 2。Worker 用剩余空间容纳已有的授权摘要，Node 开启摘要回调时会先为新摘要预留空间。
+
 1. 先从 `maxTokens` 扣除输出预留 `reserveTokens`，再计入 `overheadTokens`、系统提示、当前输入和文本附件。必需输入超预算时返回 `context_budget_exceeded`。宿主应在 `overheadTokens` 中计入协议、工具描述、视觉输入和引擎额外指令。存在图片时必须提供正数的额外预算。
 2. Worker 默认按 UTF-8 字节数估算文本开销，报告 `tokenCounter: "utf8-bytes"`。计数包含 JSON 转义、分隔符和历史包装文本，不能用作供应商账单或精确的模型用量。嵌入 Rust 时可给 `ContextPlan::select` 传入实际分词函数。自定义计数器分别接收系统提示、各文本附件和完整的拼接后用户输入。
 3. 回放总是从最近一轮开始，按整轮向前取连续历史，遇到第一轮放不下就停止。每轮 ID 在快照内唯一，工具调用 ID 在本轮内唯一。工具状态只允许 `succeeded`、`failed`、`denied`。调用与结果是同一条结构化记录。仅在摘要版本匹配、覆盖的前缀已完全退出窗口且摘要放得下时才加入它。摘要由宿主提供，不会额外调用模型。
@@ -82,10 +84,14 @@ spec.contextPlan.previous = {
 
 ## 本地验证
 
+从源码运行 Node 用例时，Rust 工具链需安装 `wasm32-unknown-unknown` 目标。在仓库根目录运行以下命令。
+
 ```sh
 cargo test --locked --all-features context::
 cargo build --locked
-KERNEL_BIN="$PWD/target/debug/agent-kernel" node --test test/context-plan.test.mjs
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
+KERNEL_BIN="$PWD/target/debug/agent-kernel" node --test test/context-plan.test.mjs test/context.test.mjs
 ```
 
-集成测试使用真实常驻 Worker 和本地模拟引擎，验证预检与启动一致、重复启动去重、原生续接、切换引擎、编辑历史以及跨身份拒绝。无需外部模型。
+集成测试使用真实常驻 Worker 和本地模拟引擎，验证 Node 与原生 Worker 的整轮边界、预检与启动一致性、重复启动去重、原生续接、切换引擎、编辑历史以及跨身份拒绝。无需外部模型。

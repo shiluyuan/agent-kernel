@@ -1,3 +1,4 @@
+import { interruptible } from "../host-callback.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -5,26 +6,6 @@ import { tmpdir } from "node:os";
 
 import { dataOnly, prepareCall, verifyExport } from "./policy.mjs";
 export { localMcpInputSchema } from "./policy.mjs";
-
-async function checkGrant(authorize, signal) {
-  let stop;
-  const cancelled = new Promise((_, reject) => {
-    stop = () => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    const allowed = await Promise.race([
-      Promise.resolve().then(() => {
-        signal.throwIfAborted();
-        return authorize();
-      }),
-      cancelled,
-    ]);
-    if (allowed !== true) throw Error("MCP authorization revoked");
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
 
 function deadline(timeoutMs, caller) {
   const timer = AbortSignal.timeout(timeoutMs);
@@ -108,7 +89,8 @@ async function connect(
         );
         current.throwIfAborted();
         if (params === undefined) return { status: "ready" };
-        if (authorize) await checkGrant(authorize, current);
+        if (authorize && await interruptible(current, authorize) !== true)
+          throw Error("MCP authorization revoked");
         current.throwIfAborted();
         const reply = await client.callTool(
           { name: tool, arguments: params },

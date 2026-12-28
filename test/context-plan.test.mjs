@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelServer } from "../bindings/node/index.mjs";
+import { createKernelServer, createSessionContext } from "../bindings/node/index.mjs";
 
 test("Rust worker plans warm resume, route replay and edited branches before launch", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "kernel-context-"));
@@ -65,6 +65,59 @@ test("Rust worker plans warm resume, route replay and edited branches before lau
     },
   ];
   const budget = { maxTokens: 4000, reserveTokens: 512 };
+  await t.test("Wasm and native keep the same whole JSON turns", async () => {
+    const history = [
+      { id: "0", user: "起点", assistant: "工具" },
+      { id: "1", user: '引号"\\\n', assistant: "回复🔬", agentId: "peer" },
+      { id: "2", user: "最后", assistant: "终点" },
+    ];
+    const sdk = createSessionContext({
+      ...identity,
+      tenantId: "tenant",
+      subjectId: revisions.actorId,
+    });
+    for (const turn of history) sdk.append(turn);
+    const spec = {
+      ...identity,
+      executionId: randomUUID(),
+      runId: randomUUID(),
+      epoch: "1",
+      requiredCapabilities: [],
+      input: "current",
+    };
+    const full = (await sdk.prepare(spec)).execution.history;
+    const cutoff = Buffer.byteLength(JSON.stringify(full.slice(2)));
+    const client = await service.createClient({ commitEvent: () => assert.fail() });
+    try {
+      for (const [maxBytes, maxMessages, kept] of [
+        [cutoff, 6, 2],
+        [cutoff - 1, 6, 1],
+        [cutoff, 3, 1],
+        [2, 0, 0],
+      ]) {
+        const { stats } = await sdk.prepare(spec, { maxBytes, maxMessages });
+        const preview = await client.preview({
+          ...spec,
+          contextPlan: {
+            ...revisions,
+            turns: history,
+            budget: { ...budget, maxHistoryBytes: maxBytes, maxMessages },
+          },
+        });
+        assert.equal(preview.valid, true);
+        const report = preview.contextReport;
+        assert.equal(stats.keptTurns, kept);
+        assert.equal(report.keptTurns, stats.keptTurns);
+        assert.equal(report.messages, stats.messages);
+        assert.equal(report.omittedTurns, stats.omittedTurns);
+        // Empty history is omitted by the worker, serialized as [] by the SDK.
+        assert.equal(report.historyBytes, kept ? stats.bytes : 0);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   async function run(plan, route = {}) {
     const spec = {
       ...identity,

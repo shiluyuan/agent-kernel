@@ -7,6 +7,7 @@ out=${1:-"$root/target/packages"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cargo build --locked --release
+node scripts/build-policy.mjs
 binary=${CARGO_TARGET_DIR:-target}/release/agent-kernel
 version=$("$binary" --version | cut -d' ' -f2)
 name="agent-kernel-$version-linux-$(uname -m)"
@@ -24,10 +25,10 @@ cp docs/*.md "$base/docs/"
 cp -R docs/contracts docs/examples docs/releases "$base/docs/"
 cp bridges/sdk-node/*.mjs bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
 cp bridges/codex-cli/package*.json "$base/bridges/codex-cli/"
-cp bindings/node/*.mjs bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
+cp bindings/node/kernel-policy.wasm bindings/node/*.mjs bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
 cp -R bindings/node/task-context bindings/node/local-mcp "$base/bindings/node/"
 mkdir -p "$base/bindings/host"
-cp bindings/host/*.mjs bindings/host/*.d.ts bindings/host/package.json bindings/host/README.md bindings/host/LICENSE "$base/bindings/host/"
+cp bindings/host/kernel-policy.wasm bindings/host/*.mjs bindings/host/*.d.ts bindings/host/package.json bindings/host/README.md bindings/host/LICENSE "$base/bindings/host/"
 cp examples/*.mjs "$base/examples/"
 epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$stage/$name.tar.gz" "$name"

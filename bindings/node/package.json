@@ -20,6 +20,10 @@
   },
   "files": [
     "index.mjs",
+    "rust-policy.mjs",
+    "host-callback.mjs",
+    "history-text.mjs",
+    "kernel-policy.wasm",
     "event-scope.mjs",
     "worker-frames.mjs",
     "kernel-server.mjs",

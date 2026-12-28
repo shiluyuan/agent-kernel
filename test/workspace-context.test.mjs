@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { excerpts, fitTokens } from "../bindings/host/long-context.mjs";
 import { settings, create, pair, databases, start } from "./support/workspace-context.mjs";
 
 const me = { ownerId: "workspace1", actorId: "alice", sessionId: "orders" };
@@ -292,6 +293,51 @@ test("expiry during preparation invalidates a frozen memory even without another
   assert.deepEqual(await ctx.listMemories(me), { revision: 1, items: [] });
   assert.equal((await query(ctx)).stats.memories, 0);
 });
+test("excerpt budgets include JSON escapes without splitting Unicode", () => {
+  const turns = Array.from({ length: 12 }, (_, i) => ({ user: String(i) }));
+  const summary = excerpts({ turns, maxBytes: 100 });
+  assert.equal(summary, "0\n4\n5\n6\n7\n8\n9\n10\n11");
+  const escaped = excerpts({
+    turns: [{ user: '🌊a' }, { user: '"\\🌊' }, { user: "🌱x" }],
+    maxBytes: 16,
+  });
+  assert.equal(escaped, '🌊\n"\n🌱');
+  assert.equal(Buffer.byteLength(JSON.stringify(escaped)), 16);
+});
+
+test("token recount preserves memory and the newest turn before an excerpt", () => {
+  const original = {
+    execution: { history: ["memory", "summary", "q1", "a1", "q2", "a2"] },
+    stats: { memories: 1, keptTurns: 2, summarizedTurns: 4, omittedTurns: 0 },
+  };
+  const calls = [];
+  const limit = Number.MAX_SAFE_INTEGER;
+  const result = fitTokens(structuredClone(original), {
+    limit,
+    reserve: limit - 3,
+    count: ({ history }) => {
+      calls.push(history);
+      return history.length;
+    },
+  }, 5);
+  assert.deepEqual(calls, [
+    original.execution.history,
+    ["memory", "summary", "q2", "a2"],
+    ["memory", "q2", "a2"],
+  ]);
+  assert.deepEqual(result.execution.history, calls.at(-1));
+  assert.equal(result.stats.keptTurns, 1);
+  assert.equal(result.stats.summarizedTurns, 0);
+  assert.equal(result.stats.omittedTurns, 10);
+  assert.equal(result.stats.inputTokens, 3);
+  const fit = (budget) => fitTokens(structuredClone(original), budget, 0);
+  for (const invalid of [0, -1, 0.5, Infinity, limit + 1])
+    assert.throws(() => fit({ limit: invalid, count: assert.fail }), RangeError);
+  assert.throws(() => fit({ limit, reserve: limit, count: assert.fail }), RangeError);
+  assert.throws(() => fit({ limit, count: () => limit + 1 }), /Invalid token count/);
+  assert.throws(() => fit({ limit: 10, count: () => 2 ** 32 + 1 }), /exceed/);
+});
+
 test("automatic compression bounds bytes, messages and tokens while retaining the opening goal and recent exchanges", async (t) => {
   const { a } = await pair(t, false);
   for (let n = 1; n <= 110; n++)

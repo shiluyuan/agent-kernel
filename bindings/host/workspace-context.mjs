@@ -1,6 +1,7 @@
 // Bind the existing Node context builder to the authorized SQL workspace.
 // Model history stays server-side and never becomes a posted user message.
 import { recallRanker, skipSavedMemories } from "./recall.mjs";
+import { policy } from "./rust-policy.mjs";
 import { excerpts, fitTokens } from "./long-context.mjs";
 import { digest, fail, id } from "./store-values.mjs";
 
@@ -52,7 +53,7 @@ export function createWorkspaceContext({
   authorize,
   maxBytes = 64 * 1024,
   maxMessages = 40,
-  summaryBytes = Math.min(4096, Math.floor(maxBytes / 4)),
+  summaryBytes,
   memoryLimit = 8,
   tokenBudget,
   summarize = excerpts,
@@ -64,8 +65,10 @@ export function createWorkspaceContext({
     typeof summarize !== "function"
   )
     throw TypeError("Workspace context dependencies");
-  bounded(maxBytes, 512, 256 * 1024);
-  bounded(maxMessages, 3, 128);
+  const rules = policy();
+  bounded(maxBytes, 512, rules.context_max_bytes());
+  bounded(maxMessages, 3, rules.context_max_messages());
+  if (summaryBytes === undefined) summaryBytes = rules.context_summary_bytes(maxBytes);
   bounded(summaryBytes, 32, Math.floor(maxBytes / 3));
   bounded(memoryLimit, 0, 32);
   const { memories } = store;

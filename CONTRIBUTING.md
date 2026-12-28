@@ -16,9 +16,13 @@ cargo fmt --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 ```
+
+Rebuild the local Rust policy modules after editing `src/policy/` with `node scripts/build-policy.mjs`. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
 
 For changes to storage or tools, demonstrate what happens when an acknowledgement is
 lost or a run is cancelled. Exercise the [failure cases](docs/acceptance.md) that

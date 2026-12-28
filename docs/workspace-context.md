@@ -74,14 +74,18 @@ async function saveAndAsk(service) {
 
 默认历史预算为序列化后的 64 KiB、40 条消息。相关记忆最多 8 条，最多占历史预算的三分之一。近期问答按完整对保留。空间不足时，从较早的用户请求中摘录开头目标和近期约束，摘要默认上限 4 KiB。中间历史可能被省略。
 
-可以在 `createWorkspaceContext` 传入 `maxBytes`、`maxMessages`、`summaryBytes`、`memoryLimit`、`summarize`。要控制模型 token 数，传入 `tokenBudget: { limit, reserve, count }`，由同步函数 `count(execution)` 使用对应模型的分词器计算完整输入。若删除所有历史后当前输入与选中的记忆仍放不下，请求返回 `INVALID_INPUT`。
+可以在 `createWorkspaceContext` 传入 `maxBytes`、`maxMessages`、`summaryBytes`、`memoryLimit`、`summarize`。要控制模型 token 数，传入 `tokenBudget: { limit, reserve, count }`，由同步函数 `count(execution)` 使用对应模型的分词器计算完整输入。计数必须是非负安全整数。
+
+宿主将计数交给本地 [Rust 预算规则](../src/policy/context.rs)。扣除 `reserve` 后仍超限时，先移除最旧的一整轮问答，剩最后一轮时优先移除摘要。每次移除后，宿主重新调用分词器计数。当前输入与选中的记忆始终保留，单独也放不下时请求返回 `INVALID_INPUT`。
 
 ## 本地验证
 
-在仓库根目录使用 Node.js 24.9+，构建 Rust worker 后运行专项测试。测试通过本地回显 bridge 检查实际收到的输入，无需在线模型账号。
+在仓库根目录使用 Node.js 24.9+ 和已安装 `wasm32-unknown-unknown` 目标的 Rust 工具链，构建 Worker 和本地预算模块后运行专项测试。测试通过本地回显 bridge 检查实际收到的输入，无需在线模型账号。
 
 ```bash
 cargo build --locked
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 node --test test/workspace-context.test.mjs test/memory-recall.test.mjs test/single-agent.test.mjs
 ```
 

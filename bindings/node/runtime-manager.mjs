@@ -1,3 +1,5 @@
+import { historyText } from "./history-text.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
 import { randomUUID } from "node:crypto";
 import { createRuntimePool } from "./runtime-pool.mjs";
 import { continuationSpec, runtimeProfileOptions } from "./runtime-profile.mjs";
@@ -24,27 +26,33 @@ function optionalSignal(value) {
     throw new TypeError("runtimeSignal must be an AbortSignal");
 }
 
+// Validate the complete snapshot before closing a working lease. A converter
+// may accept more segments than the worker can ingest in one request.
 function continuationHistory(value) {
-  if (!Array.isArray(value) || value.length > 4096)
-    throw new TypeError("continuation history must be an array of messages");
-  return value.map((message) => {
+  const { maxMessages, contentChars, agentChars, maxBytes } = historyLimits;
+  if (!Array.isArray(value) || value.length > maxMessages)
+    throw new TypeError("continuation history must be an array within the message limit");
+  const history = Array.from(value, (message) => {
     if (!message || typeof message !== "object" || Array.isArray(message))
-      throw new TypeError("continuation history contains an invalid message");
-    if (message.role !== "user" && message.role !== "assistant")
-      throw new TypeError("continuation history message role is invalid");
-    if (typeof message.content !== "string" || message.content.length > 256 * 1024)
-      throw new TypeError("continuation history message content is invalid");
+      throw new TypeError("invalid continuation history message");
+    const { role, content, agentId } = message;
+    if (role !== "user" && role !== "assistant")
+      throw new TypeError("invalid continuation history role");
     return Object.freeze({
-      role: message.role,
-      content: message.content,
-      ...(message.agentId === undefined ? {} : { agentId: nonEmptyString(message.agentId, "history.agentId") }),
+      role, content: historyText(content, "history.content", contentChars, true),
+      ...(agentId !== undefined && { agentId: historyText(agentId, "history.agentId", agentChars) }),
     });
   });
+  if (Buffer.byteLength(JSON.stringify(history)) > maxBytes)
+    throw new TypeError("continuation history exceeds the byte limit");
+  return history;
 }
 
 function continuationStart(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("continuation start must be an execution object");
+  if (value.contextPlan !== undefined)
+    throw new TypeError("continuation history cannot include contextPlan");
   if (value.nativeSessionId !== undefined)
     throw managerError(
       "RUNTIME_NATIVE_RESUME_FORBIDDEN",

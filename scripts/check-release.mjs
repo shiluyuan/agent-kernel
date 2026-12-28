@@ -29,6 +29,7 @@ assert.ok(workerVersion, "Missing [package] version in Cargo.toml");
 const joint = workerVersion === version;
 assert(joint || version.includes("-rc."), "Stable worker and client versions must match");
 const expected = [];
+const policies = [];
 for (const [i, manifest] of packages.entries()) {
   const { name, version } = manifest;
   assert.equal(name, names[i]);
@@ -58,6 +59,13 @@ for (const [i, manifest] of packages.entries()) {
   ]) {
     assert(files.has("package/" + entry.replace(/^\.\//, "")), "Missing " + entry);
   }
+  const bytes = execFileSync("tar", ["-xOzf", path, "package/kernel-policy.wasm"]);
+  const wasm = new WebAssembly.Module(bytes);
+  assert.deepEqual(WebAssembly.Module.imports(wasm), []);
+  const api = new WebAssembly.Instance(wasm).exports;
+  assert.equal(typeof api.context_append, "function");
+  assert.equal(typeof api[i === 0 ? "pool_poll" : "session_reserve"], "function");
+  policies.push(bytes);
   const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
   expected.push(digest + "  " + file);
   console.log(name, version, digest);
@@ -89,6 +97,11 @@ if (joint) {
   assert.equal(read("scripts/components.json").worker, version);
   assert.deepEqual(read("bindings/node/package.json"), packages[0]);
   assert.deepEqual(read("bindings/host/package.json"), packages[1]);
+  for (const [i, dir] of directories.entries()) {
+    const asset = prefix + "/" + dir + "/kernel-policy.wasm";
+    const bytes = execFileSync("tar", ["-xOzf", path, asset]);
+    assert.ok(bytes.equals(policies[i]), "Mismatched " + asset);
+  }
   console.log("Linux worker", version, digest);
 }
 assert.deepEqual(checksums.sort(), expected.sort());

@@ -64,6 +64,8 @@ DSH 三组 live 场景共向上游发起 6 次请求，P0 联动场景额外发�
 
 ```sh
 cargo build --locked --release --bin agent-kernel --example durable-events
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-context.mjs
 ```
 
@@ -76,3 +78,12 @@ KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-
 `node test/live-scenarios.mjs dsh` 通过官方 DSH SDK 请求 gpt-5.6-luna。一次工具任务观察到 3 条活动快照和 3 条配对更新，覆盖原生 turn 与 step。逐个检查活动 ID、序号、基础版本和成功状态。实际执行一次 lookup，工具完成事件与调用 ID 一致。活动数量取决于模型与引擎，测试不约定固定步数。
 
 同一会话七轮切换和七轮事件日志恢复均重新通过。三种引擎的宿主工具与外部 MCP 六组用例分别验证技能回执及禁用后的拒绝。跨会话委派、重复通知、审批失败和非法帧另用可控输入覆盖，不计入真实模型调用结果。
+
+### 多账号调度、上下文和会话续接迁入 Rust 后的复验
+
+2026-12-28 使用隔离的临时工作区、SQLite 和随机编号通过两组真实模型验收。两组脚本只在明确调用时运行，会产生模型费用。测试日志仅记录结果与统计，不输出凭据、原生会话 ID 或历史正文。
+
+- [跨引擎七轮](../test/live-context.mjs) 经 Codex 首轮、同路由续接、思考强度从 low 切至 medium、gpt-5.6-luna 切至 gpt-6-luna、DSH、Claude Code、Codex。Claude Code 通过 LiteLLM 调用 gpt-5.6-luna。每次切换均要求模型找回首轮随机编号。每轮独立核对事件日志重启恢复。
+- [宿主七轮](../test/live-host-policy.mjs) 由两个账号并发使用同一逻辑会话名，关闭宿主、重开 SQLite 后分别核对原生绑定和随机编号。随后只给 DSH 一条摘要和一条记忆，要求返回两个编号。另一条会话传入 129 条历史，确认拒绝后原 Codex 租约仍能发起请求，再通过合规的 transcript 切换到 DSH 并取回编号。
+
+在完成上方源码构建后，宿主测试使用同一个 `KERNEL_LIVE_CONFIG` 和 `KERNEL_MODEL`。配置需允许 Codex、DSH、`stream` 和 `native-resume`，使用 `project` 工作区及 `default` 策略。请只使用临时环境。运行 `node test/live-host-policy.mjs`。并发压力和进程故障另用本地可控响应验收，不能据此推算真实模型吞吐。

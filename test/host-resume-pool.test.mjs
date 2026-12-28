@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -89,10 +89,10 @@ test("workspace cancellation removes a queued pool admission without stopping an
     }
     assert.fail(JSON.stringify({ pool: runtimePool.stats(), errors }));
   }
-  const terminal = (sessionId) =>
+  const terminal = (sessionId, status = "cancelled") =>
     until(async () => {
       const { events, active } = await host.history({ ...user, sessionId });
-      return !active && events.at(-1)?.data.status === "cancelled";
+      return !active && events.at(-1)?.data.status === status;
     });
 
   const a = await submit("A");
@@ -110,9 +110,14 @@ test("workspace cancellation removes a queued pool admission without stopping an
   assert.equal(runtimePool.stats().launched, 1);
   assert.equal((await host.history({ ...user, sessionId: "A" })).active.runId, a.runId);
 
+  assert.deepEqual(errors, []);
+  await submit("C");
+  await until(() => runtimePool.stats().pending === 1);
+  await appendFile(config, "\n");
   await cancel(a);
   await terminal("A");
+  await terminal("C", "failed");
   await until(() => runtimePool.stats().active === 0);
   assert.equal(runtimePool.stats().launched, 1);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, ["RUNTIME_CONFIG_CHANGED"]);
 });

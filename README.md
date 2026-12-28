@@ -26,11 +26,15 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 ```bash
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
 node examples/quickstart.mjs
 node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
 ```
+
+源码使用 Rust 编译的本地 Wasm 模块执行[多账号调度](docs/runtime-pool.md)、上下文预算与原生会话续接。修改 `src/policy/` 后重跑 `node scripts/build-policy.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
 
 回显和测试使用本机 HTTP 夹具，不消耗云端额度。应用接入请从[按实际能力组装 Agent](docs/agent-bundles.md)开始，使用[运行时管理器](docs/runtime-manager-integration.md)管理租约和会话，按[模型网关](docs/model-routing.md)选择模型和推理强度。客户端、Worker 与 Host 应来自同一提交。下方稳定版和旧的 rc.2 标签不包含当前分支的全部接口。
 

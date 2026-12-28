@@ -162,6 +162,36 @@ test("summary is opt-in and only sees dropped complete turns", async () => {
   assert.deepEqual(ctx.snapshot(), original);
 });
 
+test("summary reservation includes escaped bytes and explicit memories", async () => {
+  const ctx = session(6);
+  ctx.remember("one", "🌱");
+  const value = 'a"\n🌊';
+  const options = {
+    memoryKeys: ["one"],
+    maxMessages: 4,
+    summaryBytes: bytes(value),
+    summarize: () => value,
+  };
+  const exact = await ctx.prepare(spec, options);
+  assert.equal(exact.stats.keptTurns, 1);
+  const maxBytes = exact.stats.bytes;
+  assert.deepEqual(await ctx.prepare(spec, { ...options, maxBytes }), exact);
+  const smaller = await ctx.prepare(spec, { ...options, maxBytes: maxBytes - 1 });
+  assert.equal(smaller.stats.keptTurns, 0);
+  assert.equal(smaller.stats.summarizedTurns, 6);
+  assert.equal(smaller.stats.memories, 1);
+  await assert.rejects(ctx.prepare(spec, {
+    ...options,
+    maxBytes: smaller.stats.bytes - 1,
+    summarize: () => assert.fail("insufficient room for a summary"),
+  }), /budget/);
+  for (const oversized of [
+    { maxBytes: 2 ** 32 + 512 },
+    { maxMessages: 2 ** 32 + 4 },
+    { summaryBytes: 2 ** 32 + 8 },
+  ]) await assert.rejects(ctx.prepare(spec, { ...options, ...oversized }), RangeError);
+});
+
 test("abort or concurrent edits invalidate a pending summary", async () => {
   const ctx = session(3);
   const ctrl = new AbortController();

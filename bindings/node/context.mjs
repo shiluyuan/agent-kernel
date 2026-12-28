@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
+import { policy } from "./rust-policy.mjs";
+import { historyText as text } from "./history-text.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
+import { interruptible } from "./host-callback.mjs";
 
-const MAX_BYTES = 256 * 1024;
-const MAX_MESSAGES = 128;
-const MAX_CHARS = 65536;
 const contexts = new WeakSet();
 const size = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
 
@@ -11,18 +12,7 @@ function limit(n, min, max, field) {
     throw new RangeError("Invalid " + field);
   return n;
 }
-function text(value, field, max = MAX_CHARS) {
-  if (
-    typeof value !== "string" ||
-    value.length > max * 2 ||
-    !value.trim() ||
-    !value.isWellFormed() ||
-    (value.length > max && [...value].length > max)
-  )
-    throw new TypeError("Invalid " + field);
-  return value;
-}
-const id = (v) => text(v, "context identity", 512);
+const id = (v) => text(v, "context identity", historyLimits.agentChars);
 
 function scopeOf(s) {
   return {
@@ -46,46 +36,32 @@ function messages(t) {
   return [{ role: "user", content: t.user }, assistant];
 }
 
-// Keep a contiguous suffix. Each message after the first costs one comma.
-// The JSON array brackets count even when the result is empty.
+// Serialize only the notes and the candidate suffix. Rust joins the JSON
+// lengths, including separators, and admits or rejects each group as a unit.
 function select(turns, notes, budget, count) {
-  let bytes = size(notes);
-  if (bytes > budget || notes.length > count)
-    throw new RangeError("Selected context exceeds history budget");
+  const { context_append: append } = policy();
+  let bytes = append(budget, count, 0, 0, size(notes), notes.length);
+  if (!bytes) throw new RangeError("Selected context exceeds history budget");
   const groups = [];
   let start = turns.length;
-  while (start && notes.length + groups.length * 2 + 2 <= count) {
+  let length = notes.length;
+  while (start) {
     const pair = messages(turns[start - 1]);
-    const next = bytes + size(pair) - 2 + Number(bytes > 2);
-    if (next > budget) break;
+    const next = append(budget, count, bytes, length, size(pair), pair.length);
+    if (!next) break;
     groups.push(pair);
     bytes = next;
+    length += pair.length;
     start--;
   }
   return { start, history: [...notes, ...groups.reverse().flat()] };
 }
 
 async function compress(fn, turns, maxBytes, signal) {
-  signal?.throwIfAborted();
-  let stop;
-  const abort = new Promise((_, reject) => {
-    stop = () => reject(signal.reason);
-    signal?.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    const pending = Promise.resolve().then(() => {
-      signal?.throwIfAborted();
-      return fn({ turns, maxBytes, signal });
-    });
-    const value = await Promise.race([pending, abort]);
-    signal?.throwIfAborted();
-    text(value, "summary");
-    if (size(value) > maxBytes)
-      throw new RangeError("Summary exceeds history budget");
-    return note("Earlier conversation summary\n" + value);
-  } finally {
-    signal?.removeEventListener("abort", stop);
-  }
+  const value = await interruptible(signal, () => fn({ turns, maxBytes, signal }));
+  text(value, "summary");
+  if (size(value) > maxBytes) throw new RangeError("Summary exceeds history budget");
+  return note("Earlier conversation summary\n" + value);
 }
 
 /** History and memory are committed host data, never native session credentials. */
@@ -154,12 +130,14 @@ export function createSessionContext(identity, snapshot) {
   }
 
   async function prepare(spec, options = {}) {
+    const rules = policy();
+    const { maxBytes: MAX_BYTES, maxMessages: MAX_MESSAGES } = historyLimits;
     const {
       maxBytes = MAX_BYTES,
       maxMessages = MAX_MESSAGES,
       memoryKeys = [],
       summarize,
-      summaryBytes = Math.min(4096, Math.floor(maxBytes / 4)),
+      summaryBytes = rules.context_summary_bytes(maxBytes),
       signal,
     } = options;
     signal?.throwIfAborted();
@@ -203,7 +181,7 @@ export function createSessionContext(identity, snapshot) {
       page = select(
         prior,
         reserved,
-        maxBytes - (summaryBytes - 2),
+        rules.context_reserve_summary(maxBytes, summaryBytes),
         maxMessages,
       );
       const current = version;
@@ -220,7 +198,9 @@ export function createSessionContext(identity, snapshot) {
     }
     execution.history = page.history;
     const bytes = size(execution.history);
-    if (bytes > maxBytes || execution.history.length > maxMessages)
+    if (
+      !rules.context_append(maxBytes, maxMessages, 0, 0, bytes, execution.history.length)
+    )
       throw new RangeError("History budget exceeded");
     return {
       execution,

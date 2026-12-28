@@ -39,7 +39,7 @@ await manager.continue(previous, {
 
 ## 限制与安全边界
 
-- 最多 4096 个段
+- 独立转换器最多接收 4096 个段。单次 Worker 请求最多传 128 条消息，每条正文最多 65536 个 Unicode 字符。`RuntimeManager.continue` 会在关闭旧会话前校验整份历史，超限时保留旧客户端。请先按完整轮次裁剪或摘要。
 - 单段 JSON 最大 64 KiB
 - 转换后的总历史最大 256 KiB
 - `history` 和 `transcript` 必须二选一

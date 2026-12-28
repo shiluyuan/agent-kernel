@@ -667,7 +667,10 @@ impl Config {
                 "choose native resume or supplied history"
             );
             let history = serde_json::to_string(&spec.history)?;
-            ensure!(history.len() <= 256 * 1024, "host history exceeds 256 KiB");
+            ensure!(
+                history.len() <= crate::policy::context::HISTORY_BYTES,
+                "host history exceeds 256 KiB"
+            );
             // This is user-role context, never elevated to developer instructions.
             spec.input = crate::context::render(&history, &spec.input);
         }

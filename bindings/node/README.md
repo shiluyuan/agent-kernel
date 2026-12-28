@@ -1,5 +1,7 @@
 # Agent Kernel Node Client
 
+For a source checkout, run `rustup target add wasm32-unknown-unknown && node scripts/build-policy.mjs` in the repository root. Packages include the local Rust policy module and do not require Rust at installation.
+
 On main, [createKernelServer](https://github.com/shiluyuan/agent-kernel/blob/main/docs/kernel-server.md) delegates bounded engine scheduling and idle eviction to Rust. Use a matched source build and one server per trusted configuration.
 
 **Release candidate** · This client (0.8.0-rc.3) supports [opt-in runtime pooling](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md) with the matching Rust worker and Host 0.6.0-rc.3. See the [native session migration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md) before upgrading. The examples below install stable v0.7.0.

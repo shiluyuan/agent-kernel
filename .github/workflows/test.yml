@@ -15,10 +15,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
+      - run: node scripts/build-policy.mjs
       - run: node scripts/generate-protocol.mjs --check
       - run: npm ci --prefix bridges/sdk-node
       - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs

@@ -230,6 +230,12 @@ pub fn manifest() -> Value {
         "toolStatuses":schema["$defs"]["tool.completed"]["properties"]["status"]["enum"],
         "transitions":TRANSITIONS, "earlyOutcomes":EARLY,
         "executionTimeoutSeconds":{"min":bounds.start(), "max":bounds.end(), "default":crate::config::default_timeout()},
+        "historyLimits":{
+            "maxBytes":crate::policy::context::HISTORY_BYTES,
+            "maxMessages":crate::policy::context::HISTORY_MESSAGES,
+            "contentChars":crate::policy::context::CONTENT_CHARS,
+            "agentChars":crate::policy::context::ID_CHARS,
+        },
         "serverLimits":crate::server::limit_manifest(),
         "serverChannelReserve":crate::server::CHANNEL_RESERVE,
         "evidence":crate::evidence::manifest(),

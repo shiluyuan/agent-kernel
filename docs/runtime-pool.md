@@ -2,7 +2,7 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍现有的 Node 多配置进程池。
 
-候选版使用 Rust Worker 和 Node Client 0.8.0-rc.2、Host 0.6.0-rc.2。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
+候选版使用 Rust Worker 和 Node Client 0.8.0-rc.3、Host 0.6.0-rc.3。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
 
 **进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。
 
@@ -22,6 +22,8 @@
 
 ```bash
 cargo build --release --locked
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
@@ -120,6 +122,14 @@ const client = await createKernelClient({
 - 直接调用 `createKernelClient` 时，可信服务端必须传 `runtimeOwnerId` 和包含 `sessionId` 的 `runtimeSpec`，按需传 `runtimeActorId`、`runtimeRevision`、`runtimeSignal`。业务方负责核实原生 ID 归属，必须在 finally 中关闭每个客户端。直接调用不会自动获得 Host 的持久化保护。
 - 池按所有者、操作者、版本、路径、配置文件、进程环境与执行参数分组。Rust 再次核对解析后的工作区、策略、模型和工具等。共享进程无法隔离同一目录内的文件修改。需隔离写入时，请使用独立工作区或 worktree。
 - 需要精确撤销消息、重建历史或使用工作区上下文时，关闭 `resume`。进程仍可复用。没有可验证来源的旧原生 ID 需新建会话或由服务端执行一次明确重置，详见[迁移步骤](host-native-resume.md)。
+
+## 调度与进程边界
+
+Rust 常驻服务和多账号进程池共用 [选槽逻辑](../src/policy/pool.rs)。优先匹配同一账号的会话，原进程退出前不迁移。没有匹配项时，优先复用相同配置的空闲通道，池满时仅淘汰最久闲置的进程。进程退出通知和通道关闭通知可以乱序到达。
+
+每个 Node 进程池单独实例化 [Rust 调度器](../src/policy/pool/host.rs) 编译出的 Wasm。跨边界传输账号、会话、路由的摘要和数字，进程句柄、配置内容、环境变量与凭据留在宿主。Rust 按可执行顺序分配名额，取消、超时、释放和物理退出会更新等待状态。Node 负责实际拉起进程、通道 I/O 与定时唤醒。关闭进程池时，等待中的请求立即拒绝，已有通道排空后关闭。
+
+为每次部署使用独立、只读的配置文件。排队后如需新建进程，宿主会在启动前重新校验文件摘要，文件变化或不可读会返回 `RUNTIME_CONFIG_CHANGED`。Host 将这次未派发的请求标记为 failed。核对部署后以新配置和新 revision 重试。校验与子进程打开文件之间仍有时间差，不能用原地改写文件来切换租户或凭据。
 
 ## 配额、故障和关闭
 

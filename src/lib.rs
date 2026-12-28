@@ -16,6 +16,7 @@ pub mod host;
 mod mcp;
 pub mod model;
 mod native;
+pub mod policy;
 pub mod process;
 mod prompt;
 mod prompt_injection;

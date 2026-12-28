@@ -208,7 +208,8 @@ export async function createAgentHost({
       else {
         if (t.admission && !t.dispatched) {
           if (err?.code === "RUNTIME_CANCELLED") status = "cancelled";
-          if (["RUNTIME_BUSY", "RUNTIME_CLOSED"].includes(err?.code)) status = "failed";
+          if (["RUNTIME_BUSY", "RUNTIME_CLOSED", "RUNTIME_CONFIG_CHANGED"].includes(err?.code))
+            status = "failed";
         }
         onError(err);
       }

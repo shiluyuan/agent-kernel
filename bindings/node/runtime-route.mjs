@@ -1,3 +1,4 @@
+import { interruptible } from "./host-callback.mjs";
 import { canonicalJson } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
 import { runtimeProfileOptions } from "./runtime-profile.mjs";
@@ -71,14 +72,6 @@ function freezeLease(info, input) {
     runId: text(input.runId ?? randomUUID(), "runId"),
     epoch: text(input.epoch ?? "0", "epoch"),
   });
-}
-
-function abortError(signal, fallback) {
-  const reason = signal?.reason;
-  if (reason instanceof Error) return reason;
-  return fallback instanceof Error
-    ? fallback
-    : routeError("RUNTIME_CANCELLED");
 }
 
 function routeCallback(route, names, code) {
@@ -156,28 +149,13 @@ export function createRouteMultiplexer({
     ensureCurrent(lane, operation);
     const operationId = randomUUID();
     const context = operationContext(lane, operation, operationId);
-    const pending = Promise.resolve().then(() => callback(input, context));
-    // A route may finish after cancellation. Keep that late rejection attached
-    // so a provider error cannot become an unhandled process-level rejection.
-    pending.catch(() => {});
-    let onAbort;
-    const aborted = lane.controller.signal.aborted
-      ? Promise.reject(abortError(
-          lane.controller.signal,
-          routeError("RUNTIME_CANCELLED", `${operation} was cancelled`),
-        ))
-      : new Promise((_, reject) => {
-          onAbort = () => reject(abortError(
-            lane.controller.signal,
-            routeError("RUNTIME_CANCELLED", `${operation} was cancelled`),
-          ));
-          lane.controller.signal.addEventListener("abort", onAbort, { once: true });
-        });
+    const { signal } = context;
     lane.operations.add(operationId);
     try {
-      return await Promise.race([pending, aborted]);
+      return await interruptible(signal, () => callback(input, context), () =>
+        signal.reason instanceof Error ? signal.reason : routeError("RUNTIME_CANCELLED"),
+      );
     } finally {
-      if (onAbort) lane.controller.signal.removeEventListener("abort", onAbort);
       lane.operations.delete(operationId);
     }
   }

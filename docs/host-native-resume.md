@@ -36,10 +36,18 @@ const host = await createAgentHost({
 
 示例中的 `lookupAuthorizedRoute` 由业务方实现。在服务关闭时先停止接单，等待执行结束或主动取消，依次关闭 Host、应用持有的运行时池与存储。多个 Host 共用一个池时，最后一个 Host 关闭后再关闭池。
 
-- `resume: true` 从最近一次成功完成且确认清理的执行取原生 ID。配置不能再指定 `execution.nativeSessionId` 或 `execution.history`。需要按轮撤销记忆、重建上下文时，请使用 [工作区上下文](workspace-context.md) 并关闭原生续接。切换到重建模式会使旧原生绑定失效。
+- `resume: true` 从最近一次成功完成且确认清理的执行取原生 ID。使用此选项时不能提供 `execution.history` 或 `execution.contextPlan`。
+- 需要按轮撤销记忆、重建上下文时，关闭原生续接并提供宿主已授权的 `history` 或 `contextPlan`，二者只能选一个。工作区内 `contextPlan.actorId` 必须与登录身份一致。切换到重建模式会使旧原生绑定失效。详见[工作区上下文](workspace-context.md)。
+- Agent Host 在两种模式下都拒绝直接传入 `execution.nativeSessionId` 或 `execution.contextPlan.previous`。自行保管原生绑定的宿主可以使用底层 Kernel Client，并自行核对授权范围、代次和完成记录。
 - `resumeRevision` 是宿主提供的稳定、非敏感版本号。账号、权限或部署依赖在配置文件外发生变化时应更换版本。使用无配置文件的自定义客户端时，宿主还需在该版本中体现客户端实际使用的身份。不要把密钥作为版本号。
 - 按 `ownerId + sessionId` 对会话加锁。工作区路径还核对 `actorId` 与宿主解析的 `configRevision`。引擎、模型、工具、系统指令、策略、Bot、工作区实际目录、配置内容及所选引擎继承的环境都会参与校验。数据库只保存绑定摘要及原生 ID，不把私有配置附到公开回执中。部署时应使用不可变的配置文件与路径，避免接单后恰好替换文件。
 - 同一逻辑会话一次只执行一轮。重复请求 ID 返回原回执，直接并发提交新请求会收到 `BUSY`。需要追加到队尾时用工作区的 `mode: "queue"`，需要排到下一条时用 `mode: "insert"`。两种模式都不会打断当前执行。不同会话可并行执行。凭据和目录隔离仍由部署方负责。
+
+## 事务与恢复
+
+宿主锁定逻辑会话，在同一事务内核对路由摘要、已提交的事件序号与租约标记，再写入本轮标记。结束时，宿主将仍在等待的工具回执标为未知，并在提交终态的事务内结算原生绑定。旧租约的迟到事件不能覆盖新一代会话。
+
+原生宿主可直接使用 Rust 的 `policy::session::reserve` 和 `Completion::settle`。Node 宿主调用同一实现编译的 Wasm。模块只接收比较结果和状态标志。数据库事务、原生 ID、凭据与配置内容都留在宿主侧。
 
 ## 取消、重试与异常
 
@@ -49,9 +57,10 @@ const host = await createAgentHost({
 | 既有会话失败、取消或中断，已确认清理，工具结果明确 | 保留先前成功的绑定。下一轮只发送新输入。 |
 | 等待池容量时取消或拒绝，输入尚未交给客户端 | 释放等待项。先前绑定保持有效。 |
 | 清理未确认、进程失联、租约过期、工具回执未知 | 暂停原生续接。恢复请求返回 `CONFLICT`。先核实原执行与外部写入。 |
+| 成功续接却返回了不同的原生 ID | 保留租约标记，阻止自动替换已有绑定。 |
 | 身份、配置、权限或版本不匹配，旧绑定缺少来源证明 | 接单前返回 `CONFLICT`。不可读取或无效的运行配置可返回 `DENIED`。 |
 
-保留 ID 只保证继续同一条原生会话。原生引擎可能已写入上一轮被取消的消息或部分结果。宿主不会回滚引擎历史、重发取消的指令或重放工具。对外部写入请按[工具回执](tool-receipts.md)核实结果。要严格控制模型可见的内容，请改用宿主重建上下文。
+保留 ID 只保证继续同一条原生会话。原生引擎可能已写入上一轮被取消的消息或部分结果。宿主不会回滚引擎历史、重发取消的指令或重放工具。对外部写入请按[工具回执](tool-receipts.md)核实结果。事后对账不会自动解除暂停。确认外部状态后，可通过一次性重置开启新会话。要严格控制模型可见的内容，请改用宿主重建上下文。
 
 ## 从 v0.7.0 升级与回退
 
@@ -61,7 +70,12 @@ const host = await createAgentHost({
 
 ## 本地回归
 
+发布包已包含 Wasm。源码构建与测试可运行以下命令。
+
 ```bash
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
+cargo test --lib policy::session
 node --test test/host-resume.test.mjs test/host-store.test.mjs
 ```
 

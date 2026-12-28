@@ -72,6 +72,8 @@ cargo fmt --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 cargo package --locked

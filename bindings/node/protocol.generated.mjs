@@ -190,6 +190,12 @@ export const executionTimeoutSeconds = freeze({
   "max": 86400,
   "default": 300
 });
+export const historyLimits = freeze({
+  "maxBytes": 262144,
+  "maxMessages": 128,
+  "contentChars": 65536,
+  "agentChars": 512
+});
 export const serverLimits = freeze({
   "maxWorkers": {
     "flag": "--max-workers",

@@ -58,52 +58,40 @@ impl Scheduler {
         if self.active.len() >= self.limits.max_active || self.active.contains(&r.session) {
             return None;
         }
-        let matching =
-            |s: &Slot| !s.retiring && s.active < r.width && s.key.is_some() && s.key == r.key;
-        let slot = if let Some(s) = self
-            .slots
-            .iter_mut()
-            .find(|s| s.affinity.contains(&r.session))
-        {
-            if s.key != r.key {
-                s.retiring = true;
-            }
-            if !matching(s) {
+        use crate::policy::pool::{Candidate, Decision, choose};
+        let candidates = self.slots.iter().map(|s| Candidate {
+            affinity: s.affinity.contains(&r.session),
+            same_route: s.key.is_some() && s.key == r.key,
+            active: s.active,
+            retiring: s.retiring,
+            last: s.last,
+        });
+        let slot = match choose(candidates, self.limits.max_workers, r.width) {
+            Decision::Wait => return None,
+            Decision::Retire(i) => {
+                self.slots[i].retiring = true;
                 return None;
             }
-            s
-        } else if let Some(s) = self.slots.iter_mut().find(|s| matching(s)) {
-            s
-        } else {
-            if self.slots.len() >= self.limits.max_workers {
-                if !self.slots.iter().any(|s| s.retiring && s.active == 0)
-                    && let Some(idle) = self
-                        .slots
-                        .iter_mut()
-                        .filter(|s| s.active == 0)
-                        .min_by_key(|s| s.last)
-                {
-                    idle.retiring = true;
-                }
-                return None;
+            Decision::Use(i) => &mut self.slots[i],
+            Decision::Launch => {
+                self.next += 1;
+                let pool = r
+                    .key
+                    .as_ref()
+                    .map(|_| Pool::new(r.shared, r.width).expect("validated capacity"));
+                self.slots.push(Slot {
+                    id: self.next,
+                    pool,
+                    key: r.key.clone(),
+                    affinity: HashSet::new(),
+                    active: 0,
+                    uses: 0,
+                    last: now,
+                    retiring: r.key.is_none(),
+                    draining: false,
+                });
+                self.slots.last_mut().unwrap()
             }
-            self.next += 1;
-            let pool = r
-                .key
-                .as_ref()
-                .map(|_| Pool::new(r.shared, r.width).expect("validated capacity"));
-            self.slots.push(Slot {
-                id: self.next,
-                pool,
-                key: r.key.clone(),
-                affinity: HashSet::new(),
-                active: 0,
-                uses: 0,
-                last: now,
-                retiring: r.key.is_none(),
-                draining: false,
-            });
-            self.slots.last_mut().unwrap()
         };
         slot.active += 1;
         slot.uses += 1;

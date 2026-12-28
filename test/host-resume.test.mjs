@@ -19,6 +19,28 @@ const request = () => ({
   epoch: "1",
 });
 const binding = { fingerprint: "a".repeat(64), reset: false };
+const plan = {
+  actorId: "member",
+  bindingRevision: "account-c",
+  historyRevision: "snapshot",
+  budget: { maxTokens: 4096, reserveTokens: 256 },
+  turns: [{ id: "t1", user: "question", assistant: "authorized reply" }],
+};
+
+function success(store, lease, nativeSessionId) {
+  return store.commit(
+    lease,
+    {
+      ...lease,
+      type: "run.closed",
+      runtimeSequence: "1",
+      scope: "run",
+      data: { cleanup: "confirmed", outcome: "succeeded" },
+    },
+    [],
+    { status: "succeeded", nativeSessionId },
+  );
+}
 
 async function settled(host, target = scope) {
   for (let i = 0; i < 300; i++) {
@@ -203,6 +225,27 @@ for (const db of databases) {
     },
   );
 
+  test(db + " rejects stale completion after recovery and a new epoch", async (t) => {
+    const { a, b } = await database(t);
+    const { lease } = await a.begin({ ...request(), nativeResume: binding });
+    await b.recover({ before: Date.now() + 1000 });
+    const rotated = { fingerprint: "b".repeat(64), reset: false };
+    const fresh = await b.begin({
+      ...request(),
+      executionId: lease.executionId,
+      epoch: "2",
+      nativeResume: { ...rotated, reset: true },
+    });
+    assert.equal(fresh.nativeSessionId, null);
+    await assert.rejects(success(a, lease, "stale"), { code: "STALE_LEASE" });
+    await success(b, fresh.lease, "fresh");
+    await assert.rejects(a.begin({ ...request(), nativeResume: binding }), conflict);
+    const resumed = await a.begin({ ...request(), nativeResume: rotated });
+    assert.equal(resumed.nativeSessionId, "fresh");
+    await success(a, resumed.lease, "unexpected-replacement");
+    await assert.rejects(b.begin({ ...request(), nativeResume: rotated }), conflict);
+  });
+
   test(db + " isolates unverified legacy ID, lost worker and unresolved writes", async (t) => {
     const { a, b } = await database(t);
     const old = await a.begin(request());
@@ -229,25 +272,53 @@ for (const db of databases) {
         assert.deepEqual(await b.recover({ before: Date.now() + 1000 }), [lease]);
       } else {
         await a.claimTool(lease, { operationId: "op", tool: "save", input: {} });
-        await a.commit(
-          lease,
-          {
-            ...lease,
-            type: "run.closed",
-            runtimeSequence: "1",
-            scope: "run",
-            data: { cleanup: "confirmed", outcome: "succeeded" },
-          },
-          [],
-          { status: "succeeded", nativeSessionId: "unsafe" },
-        );
+        await success(a, lease, "unsafe");
         assert.equal((await b.toolReceipt(lease, "op")).status, "unknown");
+        await assert.rejects(b.begin({ ...request(), nativeResume: binding }), conflict);
+        // Reconciliation cannot retroactively attest to a safe native binding.
+        await b.reconcileTool(lease, "op", "succeeded");
       }
       assert.equal((await a.begin(start)).created, false);
       await assert.rejects(b.begin({ ...request(), nativeResume: binding }), conflict);
     }
   });
 }
+
+test("host admits authorized replay without accepting an alternate native ID", async (t) => {
+  const { a } = await pair(t, false);
+  const { host, calls, settings, turn } = await rig(a);
+  try {
+    settings.execution.contextPlan = plan;
+    await assert.rejects(host.start(scope, next()), conflict);
+    settings.resume = false;
+    settings.resetNativeSession = true;
+    await assert.rejects(host.start(scope, next()), { code: "INVALID_INPUT" });
+    settings.resetNativeSession = false;
+    const execution = settings.execution;
+    for (const changed of [
+      { history: [] },
+      { nativeSessionId: "unverified" },
+      { contextPlan: { ...plan, previous: { nativeSessionId: "unverified" } } },
+    ]) {
+      settings.execution = { ...execution, ...changed };
+      await assert.rejects(host.start(scope, next()), conflict);
+    }
+    assert.equal(calls.length, 0);
+    settings.execution = execution;
+    const replay = await turn();
+    assert.equal(replay.spec.nativeSessionId, undefined);
+    assert.deepEqual(replay.spec.contextPlan, plan);
+    assert.deepEqual(replay.options.runtimeSpec.contextPlan, {
+      actorId: plan.actorId,
+      bindingRevision: plan.bindingRevision,
+    });
+    settings.resume = true;
+    delete settings.execution.contextPlan;
+    assert.equal((await turn()).spec.nativeSessionId, undefined);
+  } finally {
+    await host.close();
+  }
+});
 
 test("native scope protects the workspace actor, config revision and inherited credential", async (t) => {
   const { a } = await pair(t, false);
@@ -289,6 +360,11 @@ test("native scope protects the workspace actor, config revision and inherited c
     return reply;
   }
   try {
+    settings.resume = false;
+    settings.execution.contextPlan = plan;
+    await assert.rejects(submit("other"), conflict);
+    settings.resume = true;
+    delete settings.execution.contextPlan;
     await submit("member");
     const { runtimeActorId, runtimeOwnerId } = calls[0].options;
     assert.equal(runtimeActorId, "member");

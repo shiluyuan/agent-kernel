@@ -3,13 +3,15 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { newPolicy } from "./rust-policy.mjs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
 import { drivers, executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
 
-function error(code) {
+export function error(code) {
   return Object.assign(new Error(code), { code });
 }
 function integer(n, min, max, message = "Invalid runtime pool limit") {
@@ -114,18 +116,20 @@ async function describe(request, modes, width) {
       : modes[engine];
   const share = mode === "shared";
   const full = projection(spec, false);
+  const configHash = hash(raw);
   const key = digest([
     owner,
     actor,
     revision,
     bin,
     path,
-    hash(raw),
+    configHash,
     entries(env),
     share ? projection(spec, true) : full,
   ]);
   return {
-    owner,
+    owner: digest(owner),
+    configHash,
     key,
     mode,
     signal,
@@ -194,8 +198,10 @@ export function createMultiplexWorker(
     deadline.unref();
   }
   function retire() {
+    if (retired) return;
     retired = true;
     if (!channels.size) stop();
+    onChange();
   }
   function drainLimit() {
     // Existing peers retain a complete turn budget even if they were
@@ -226,6 +232,7 @@ export function createMultiplexWorker(
     if (stopping) return;
     retired = quarantined = true;
     stop();
+    onChange();
   }
   child.on("error", transportLost);
   child.stdin.on("error", transportLost);
@@ -339,15 +346,11 @@ export function openRuntime(pool, request) {
 
 export function createRuntimePool(options = {}) {
   const { modes: overrides = {} } = options;
-  const maxWorkers = runtimeLimit("maxWorkers", options.maxWorkers);
-  const maxActive = runtimeLimit("maxActive", options.maxActive);
+  const limit = (name) => runtimeLimit(name, options[name]);
+  const maxActive = limit("maxActive");
   const { maxPerOwner = maxActive } = options;
   integer(maxPerOwner, 1, maxActive);
-  const maxPerRuntime = runtimeLimit("maxPerRuntime", options.maxPerRuntime);
-  const maxPending = runtimeLimit("maxPending", options.maxPending);
-  const waitMs = runtimeLimit("waitMs", options.waitMs);
-  const idleMs = runtimeLimit("idleMs", options.idleMs);
-  const maxUses = runtimeLimit("maxUses", options.maxUses);
+  const maxPerRuntime = limit("maxPerRuntime");
   const modes = { ...defaults, ...overrides };
   for (const [key, mode] of Object.entries(modes)) {
     if (
@@ -357,177 +360,146 @@ export function createRuntimePool(options = {}) {
     )
       throw TypeError("Unsupported engine runtime mode");
   }
-  const slots = new Set(),
-    active = new Map(),
-    queue = [];
-  let closed = false,
-    launched = 0,
-    reused = 0,
-    unconfirmedExits = 0;
+  const scheduler = newPolicy();
+  scheduler.pool_init(
+    limit("maxWorkers"), maxActive, maxPerOwner, limit("maxPending"),
+    limit("maxUses"), limit("idleMs"), limit("waitMs"),
+  );
+  const slots = new Map(), pending = new Map();
   const drained = Promise.withResolvers();
+  let serial = 0, launched = 0, reused = 0, unconfirmedExits = 0;
+  let closed = false, scheduled = false, timer;
+
   function changed() {
-    if (closed && slots.size === 0) drained.resolve();
-    else queueMicrotask(schedule);
+    if (closed && !slots.size) drained.resolve();
+    if (closed || scheduled) return;
+    scheduled = true;
+    queueMicrotask(schedule);
   }
-  function launch(route) {
-    const slot = {
-      key: route.key,
-      used: 0,
-      affinity: new Set(),
-      engine: route.engine,
-      mode: route.mode,
-      capacity: route.capacity,
-    };
-    slots.add(slot);
+
+  function launch(id, route) {
+    // The configuration may have been replaced while the request was queued.
+    // Hosts must still keep each revision immutable for the worker's lifetime.
+    let current;
+    try { current = hash(readFileSync(route.path)); } catch { /* fail closed */ }
+    if (current !== route.configHash) throw error("RUNTIME_CONFIG_CHANGED");
     const exit = (code) => {
-      if (code !== undefined && code !== 0) unconfirmedExits++;
-      clearTimeout(slot.timer);
-      slots.delete(slot);
+      if (code !== 0) unconfirmedExits++;
+      scheduler.pool_exit(id);
+      slots.delete(id);
       changed();
     };
-    try {
-      if (route.mode === "ephemeral") {
-        const child = spawn(
-          route.bin,
-          ["serve", "--stdio", "--config", route.path],
-          { env: route.env, stdio: ["pipe", "pipe", "ignore"] },
-        );
-        child.once("close", exit);
-        slot.worker = {
-          retired: true,
-          size: 1,
-          open: () => Object.assign(child, { check: route.check }),
-          retire() {},
-        };
-      } else slot.worker = createMultiplexWorker(route, changed, exit);
-      launched++;
-      return slot;
-    } catch (e) {
-      exit();
-      throw e;
+    let worker;
+    if (route.mode === "ephemeral") {
+      const child = spawn(route.bin, ["serve", "--stdio", "--config", route.path],
+        { env: route.env, stdio: ["pipe", "pipe", "ignore"] });
+      child.once("close", exit);
+      worker = {
+        retired: true, size: 1, retire() {},
+        open: () => Object.assign(child, { check: route.check }),
+      };
+    } else {
+      worker = createMultiplexWorker(route, () => {
+        if (worker.retired) scheduler.pool_retire(id);
+        changed();
+      }, exit);
     }
+    launched++;
+    slots.set(id, { worker, engine: route.engine, mode: route.mode });
+    return worker;
   }
-  function acquire(route) {
-    if (active.size >= maxActive || active.has(route.session)) return;
-    let count = 0;
-    for (const owner of active.values()) if (owner === route.owner) count++;
-    if (count >= maxPerOwner) return;
-    // A warm DSH runtime still owns its session write handle. Wait for
-    // that slot or its complete exit, even when another worker is idle.
-    let slot = [...slots].find((s) => s.affinity.has(route.session));
-    if (slot && slot.key !== route.key) {
-      // A new environment or config can select a different worker without
-      // changing the native session directory. Wait for the old lock to go.
-      slot.worker.retire();
-      return;
-    }
-    if (slot && (slot.worker.retired || slot.worker.size >= slot.capacity))
-      return;
-    if (!slot)
-      for (const s of slots)
-        if (
-          s.key === route.key &&
-          !s.worker.retired &&
-          s.worker.size < s.capacity
-        ) {
-          slot = s;
-          break;
-        }
-    if (!slot) {
-      if (slots.size >= maxWorkers) {
-        // Evict an idle partition, never an active session. Wait for actual exit.
-        if (![...slots].some((s) => s.worker.retired && !s.worker.size)) {
-          const idle = [...slots]
-            .filter((s) => !s.worker.size)
-            .sort((a, b) => a.last - b.last)[0];
-          idle?.worker.retire();
-        }
-        return;
-      }
-      slot = launch(route);
-    } else reused++;
-    clearTimeout(slot.timer);
-    const lane = slot.worker.open(route);
-    lane.executionMs = route.executionMs;
-    slot.affinity.add(route.session);
-    active.set(route.session, route.owner);
-    if (++slot.used >= maxUses) slot.worker.retire();
-    lane.once("close", () => {
-      active.delete(route.session);
-      if (!slot.worker.size && !slot.worker.retired) {
-        slot.last = Date.now();
-        slot.timer = setTimeout(() => slot.worker.retire(), idleMs);
-        slot.timer.unref();
-      }
-      changed();
-    });
-    return lane;
-  }
+
   function schedule() {
+    scheduled = false;
     if (closed) return;
-    for (const job of [...queue]) {
-      if (job.route.signal?.aborted) {
-        job.abort();
+    clearTimeout(timer);
+    for (;;) {
+      const ticket = scheduler.pool_poll(performance.now());
+      if (!ticket) break;
+      const id = scheduler.pool_target();
+      if (id === -1) {
+        slots.get(ticket).worker.retire();
+        continue;
+      }
+      const job = pending.get(ticket);
+      if (id === -2) {
+        job.settle(error("RUNTIME_BUSY"));
         continue;
       }
       try {
-        const lane = acquire(job.route);
-        if (lane) job.settle(null, lane);
-      } catch (err) {
-        job.settle(err);
+        const worker = id === ticket ? launch(id, job.route) : slots.get(id).worker;
+        const lane = worker.open(job.route);
+        lane.executionMs = job.route.executionMs;
+        lane.once("close", () => {
+          scheduler.pool_release(ticket, performance.now());
+          changed();
+        });
+        if (scheduler.pool_retiring(id)) worker.retire();
+        if (id !== ticket) reused++;
+        job.settle(null, lane);
+      } catch (e) {
+        scheduler.pool_release(ticket, performance.now());
+        if (slots.has(id)) slots.get(id).worker.retire();
+        else scheduler.pool_exit(id);
+        job.settle(e);
       }
     }
+    const delay = scheduler.pool_next_ms(performance.now());
+    if (delay >= 0) {
+      timer = setTimeout(schedule, delay);
+      if (!pending.size) timer.unref();
+    }
   }
+
   return Object.freeze({
     async [connect](request) {
       if (closed) throw error("RUNTIME_CLOSED");
       const route = await describe(request, modes, maxPerRuntime);
       if (closed) throw error("RUNTIME_CLOSED");
       if (route.signal?.aborted) throw error("RUNTIME_CANCELLED");
+      if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
+      const ticket = ++serial;
       return new Promise((resolve, reject) => {
-        let timer;
-        const job = {
-          route,
-          abort: () => job.settle(error("RUNTIME_CANCELLED")),
-          settle(e, lane) {
-            const i = queue.indexOf(job);
-            if (i === -1) return;
-            queue.splice(i, 1);
-            clearTimeout(timer);
-            route.signal?.removeEventListener("abort", job.abort);
-            if (e) reject(e);
-            else resolve(lane);
-          },
-        };
-        route.signal?.addEventListener("abort", job.abort, { once: true });
-        queue.push(job);
-        timer = setTimeout(() => job.settle(error("RUNTIME_BUSY")), waitMs);
+        function settle(e, lane) {
+          pending.delete(ticket);
+          route.signal?.removeEventListener("abort", abort);
+          if (e) reject(e);
+          else resolve(lane);
+        }
+        function abort() {
+          scheduler.pool_cancel(ticket);
+          settle(error("RUNTIME_CANCELLED"));
+          changed();
+        }
+        route.signal?.addEventListener("abort", abort, { once: true });
+        pending.set(ticket, { route, settle });
+        // Only fixed-size digests cross into Wasm. Never cache a view across growth.
+        const offset = scheduler.pool_keys();
+        new Uint8Array(scheduler.memory.buffer, offset, 96).set(
+          Buffer.from(route.owner + route.session + route.key, "hex"),
+        );
+        scheduler.pool_submit(ticket, route.capacity, route.mode === "ephemeral", performance.now());
         schedule();
-        if (queue.length > maxPending) job.settle(error("RUNTIME_BUSY"));
       });
     },
     stats() {
       return {
-        active: active.size,
-        pending: queue.length,
-        workers: slots.size,
-        launched,
-        reused,
-        unconfirmedExits,
-        closed,
-        runtimes: [...slots].map((s) => ({
-          engine: s.engine,
-          mode: s.mode,
-          active: s.worker.size,
-          uses: s.used,
-          retiring: s.worker.retired,
+        active: scheduler.pool_active(), pending: pending.size, workers: slots.size,
+        launched, reused, unconfirmedExits, closed,
+        runtimes: Array.from(slots, ([id, { worker, engine, mode }]) => ({
+          engine, mode, active: worker.size,
+          uses: scheduler.pool_uses(id), retiring: worker.retired,
         })),
       };
     },
     close() {
       closed = true;
-      for (const job of [...queue]) job.settle(error("RUNTIME_CLOSED"));
-      for (const slot of slots) slot.worker.retire();
+      clearTimeout(timer);
+      for (const [ticket, job] of pending) {
+        scheduler.pool_cancel(ticket);
+        job.settle(error("RUNTIME_CLOSED"));
+      }
+      for (const { worker } of slots.values()) worker.retire();
       changed();
       return drained.promise;
     },
