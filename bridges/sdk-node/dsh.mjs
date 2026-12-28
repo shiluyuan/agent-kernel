@@ -11,31 +11,30 @@ const visible = (blocks) =>
     .join("");
 const bounded = (value, limit = 65536) =>
   typeof value === "string" ? value.slice(0, limit) : value;
-const endStatus = (reason) =>
-  reason === "completed" || reason === "success"
-    ? "succeeded"
-    : reason === "aborted" || reason === "cancelled"
-      ? "interrupted"
-      : reason === "failed" || reason === "error"
-        ? "failed"
-        : "unknown";
-// Activity snapshots use the kernel's closed status vocabulary. DSH emits
-// several lifecycle labels that are useful to the SDK but are not protocol
-// statuses, such as `ended`, `idle`, and provider-specific values. Keep those
-// labels at the bridge boundary instead of leaking invalid events downstream.
-const activityStatus = (reason) =>
-  reason === "running"
-    ? "running"
-    : reason === "completed" ||
-        reason === "success"
-      ? "succeeded"
-      : reason === "aborted" ||
-          reason === "cancelled" ||
-          reason === "canceled"
-        ? "interrupted"
-        : reason === "failed" || reason === "error"
-          ? "failed"
-          : undefined;
+// Native turn reasons are tagged objects. A step end normally omits a
+// reason, but a provider limit, error or cancellation must never look green.
+function endStatus(data) {
+  const reason = data.status ?? data.reason?.kind ?? data.reason ?? data.outcome;
+  switch (reason) {
+    case undefined:
+    case "completed":
+    case "success":
+    case "succeeded":
+      return "succeeded";
+    case "cancelled":
+    case "canceled":
+    case "aborted":
+      return "cancelled";
+    case "blocked":
+    case "failed":
+    case "error":
+      return "failed";
+    default:
+      // Includes max-tokens, length, timeout, forked and interrupted.
+      return "interrupted";
+  }
+}
+
 export async function openRuntime(config, pooled = false, retire) {
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
@@ -106,6 +105,7 @@ export async function openRuntime(config, pooled = false, retire) {
   const hosted =
     pooled ||
     config.capabilities.includes("stream") ||
+    config.capabilities.includes("prompt-injection") ||
     config.callbackTools?.length ||
     config.tools.length;
   const bridge = hosted ? await openHost(config, undefined, pooled) : undefined;
@@ -195,7 +195,7 @@ export async function openRuntime(config, pooled = false, retire) {
         sessions.set(session.id, session);
         return {
           sessionId: session.id,
-          cancel: () => host.cancel(),
+          cancel: () => host?.cancel(),
           ...(host
             ? {
                 injectPrompt(text, clientRequestId) {
@@ -235,25 +235,37 @@ export function createDshActivityProjector(out) {
     if (!["turn/start", "step/start", "step/end", "turn/end"].includes(type)) return;
     const kind = type.startsWith("turn") ? "plan" : "step";
     const field = kind === "plan" ? "turn" : "step";
-    const rawId = String(data[field] ?? data[field + "Id"] ?? "unknown");
-    const id = kind === "step" && !data.stepId ? String(data.turn ?? "unknown") + ":" + rawId : rawId;
+    const rawId = data[field + "Id"] ?? data[field];
+    if (rawId == null || rawId === "") return;
+    const turn = data.turnId ?? data.turn;
+    const id = kind === "step" && turn != null ? turn + ":" + rawId : rawId;
     const activityId = "dsh-" + kind + "-" + id;
+    if (activityId.length > 512) return;
     if (type.endsWith("/start")) {
-      const title = data.title || data.name || data.label || kind + " " + id;
+      if (activities.has(activityId)) return;
+      const title = [data.title, data.name, data.label].find(
+        (value) => typeof value === "string" && value.trim(),
+      ) ?? kind + " " + id;
       const steps = kind === "step" ? [{ id: activityId, label: title, status: "running" }] : undefined;
       out.event("activity.snapshot", { activityId, revision: 1, kind, title, status: "running", ...(steps ? { steps } : {}) });
-      activities.set(activityId, { revision: 1, title });
+      activities.set(activityId, { title, ended: false });
       return;
     }
     const previous = activities.get(activityId);
-    if (!previous) return;
-    const raw = String(data.status || data.reason || data.outcome || "succeeded").toLowerCase();
-    const status = raw === "failed" || raw === "error" ? "failed" : raw === "cancelled" || raw === "canceled" || raw === "aborted" ? "cancelled" : raw === "interrupted" || raw === "timeout" || raw === "length" ? "interrupted" : "succeeded";
-    const revision = previous.revision + 1;
+    if (!previous || previous.ended) return;
+    const status = endStatus(data);
     const changes = { status };
-    if (kind === "step") changes.steps = [{ id: activityId, label: previous.title, status }];
-    out.event("activity.delta", { activityId, baseRevision: previous.revision, revision, changes });
-    previous.revision = revision;
+    if (kind === "step") {
+      // The step vocabulary has no interrupted status. The enclosing
+      // activity preserves that distinction for replay and diagnostics.
+      changes.steps = [{
+        id: activityId,
+        label: previous.title,
+        status: status === "interrupted" ? "cancelled" : status,
+      }];
+    }
+    out.event("activity.delta", { activityId, baseRevision: 1, revision: 2, changes });
+    previous.ended = true;
   }
   return { observe };
 }
@@ -279,11 +291,13 @@ async function runTurn(session, host, out, input, attachments = []) {
         out.event("session.state_observed", { nativeSessionId: session.id, state });
         return;
       }
-      if ((method === "subagent.started" || method === "subagent.finished") && params.sessionId === session.id) {
-        const nativeChildId = params.childId || params.agentId || params.id || params.subagentId || params.childSessionId;
-        if (typeof nativeChildId === "string" && nativeChildId) {
+      if (method === "subagent.started" || method === "subagent.finished") {
+        if ((params.parentSessionId ?? params.sessionId) !== session.id) return;
+        const nativeChildId = params.childSessionId ?? params.childId ?? params.agentId ?? params.id;
+        if (typeof nativeChildId === "string" && nativeChildId.trim() && nativeChildId.length <= 512) {
           const phase = method === "subagent.started" ? "started" : "ended";
-          const observed = String(params.status || "closed").toLowerCase();
+          const observed = params.status === "ok" ? "succeeded"
+            : params.status === "error" ? "failed" : params.status ?? "closed";
           const status = phase === "started" ? "running" :
             ["pending", "running", "succeeded", "failed", "interrupted", "closed", "unknown"].includes(observed) ? observed : "unknown";
           out.event("delegation.observed", { nativeChildId, phase, status });

@@ -409,3 +409,54 @@ test("DSH injection stays durable until a pre-step consumer is available", async
   });
   assert.deepEqual(pending.map((item) => item.text), [request.text]);
 });
+
+test("negotiated DSH inbox preserves order and commits final receipts on either side of the RPC reply", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const lease = {
+    ownerId: scope.ownerId, sessionId: "native-inbox", runId: "run",
+    executionId: "execution", epoch: "1",
+  };
+  await store.begin({
+    ...lease, actorId: scope.actorId, clientRequestId: "open", input: "active",
+    events: [{ type: "run.started", data: { engine: "dsh" } }],
+  });
+  const fact = (runtimeSequence, clientRequestId, state) => ({
+    ...lease, type: "prompt.injection", scope: "run", runtimeSequence,
+    eventVersion: 1, data: { clientRequestId, state },
+  });
+  const seen = [];
+  const delivered = Promise.withResolvers();
+  const task = {
+    lease, backend: "dsh", features: new Set(["prompt-injection"]),
+    client: {
+      async injectPrompt(text, id) {
+        seen.push([text, id]);
+        if (id === "z") {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          await store.commit(lease, fact("1", id, "accepted"));
+        } else delivered.resolve();
+        return { state: "deferred" };
+      },
+    },
+  };
+  const api = { store, running: () => [lease], local: () => task, draining: false };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api }, authorize: () => true, pollMs: 30,
+  });
+  t.after(() => service.close());
+  const request = (clientRequestId) => ({ sessionId: lease.sessionId, clientRequestId });
+  for (const id of ["z", "a"]) {
+    await service.call(scope, "submitTurn", { ...request(id), text: "input " + id, mode: "insert" });
+  }
+  await service.flush();
+  await delivered.promise;
+  assert.deepEqual(seen, [["input z", "z"], ["input a", "a"]]);
+  await store.commit(lease, fact("2", "a", "rejected"));
+  assert.equal(await store.commit(lease, fact("2", "a", "rejected")), false);
+  await store.finish(lease, "succeeded");
+  const applied = await service.call(scope, "getReceipt", request("z"));
+  assert.equal(applied.state, "applied");
+  assert.equal(applied.delivery, "applied");
+  assert.equal((await service.call(scope, "getReceipt", request("a"))).state, "rejected");
+});

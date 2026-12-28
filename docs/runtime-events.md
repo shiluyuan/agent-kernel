@@ -34,7 +34,7 @@ Kernel 只投影供应商明确标记为可观察的活动，不把私有推理�
 | --- | --- | --- |
 | Codex | `item/commandExecution/outputDelta`、`item/fileChange/outputDelta`、`turn/plan/updated`、`item/mcpToolCall/progress` | `terminal.output`、`diff.updated`、`activity.snapshot`、`tool.progress` |
 | Claude | `task_started`、`task_progress`、`task_notification`、`tool_progress` | `delegation.observed`、`tool.progress` |
-| DSH | `session.status`、`turn/*`、`step/*`、`subagent.started/finished`、`tool/call`、`tool/result` | `activity.snapshot`、`delegation.observed`、`tool.started`、`tool.completed` |
+| [DSH](dsh-event-projection.md) | `session.status`、`turn/*`、`step/*`、`subagent.started/finished`、`tool/call`、宿主派发、`tool/result` | `session.state_observed`、`activity.snapshot`、`activity.delta`、`delegation.observed`、`tool.input.ready`、`tool.started`、`tool.completed` |
 
 供应商的增量和快照语义必须保持不变。`terminal.output` 的 `delta` 片段按顺序追加，`snapshot` 覆盖同一终端的已有输出。文件差异以 `changeId` 覆盖同一实体，调用结果使用 `callId` 与开始事件配对。宿主若要做历史回放，应持久化已脱敏的投影事件和连续游标，而不是仅持久化 Token 或字节计数。
 

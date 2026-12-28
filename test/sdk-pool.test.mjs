@@ -110,6 +110,7 @@ async function bridge(t, backend, origin) {
 
 async function localModel(t) {
   const bodies = [],
+    connected = Promise.withResolvers(),
     paused = Promise.withResolvers();
   const server = createServer(async (req, res) => {
     if (!req.url.includes("/messages")) return res.end("{}");
@@ -152,6 +153,7 @@ async function localModel(t) {
     });
     if (JSON.stringify(body.messages.at(-1)).includes("hold-open")) {
       paused.resolve(once(res, "close").then(() => true));
+      connected.resolve();
       return;
     }
     send("content_block_stop", { index: 0 });
@@ -171,6 +173,7 @@ async function localModel(t) {
   return {
     origin: "http://127.0.0.1:" + server.address().port,
     bodies,
+    connected: connected.promise,
     disconnected: paused.promise,
   };
 }
@@ -207,7 +210,9 @@ for (const backend of ["dsh", "claude"]) {
 
       const hold = open("hold", id);
       assert.equal(await hold.start("hold-open"), id);
-      await hold.get("event");
+      // Status and step events may precede the upstream HTTP request.
+      // Exercise cancellation while the provider stream is actually open.
+      await Promise.all([model.connected, hold.get("event")]);
       const other = backend === "dsh" ? open("other") : null;
       const waiting = other?.start("marker-B");
       await hold.release(true);
@@ -319,7 +324,7 @@ test("DSH release revokes old stream and callback keys even when the same sessio
     host.env;
   const output = {
     event(type, data) {
-      events.push([type, data.text]);
+      events.push([type, type === "tool.started" ? data : data.text]);
     },
     ask(type, data) {
       events.push([type, data.input]);
@@ -360,6 +365,7 @@ test("DSH release revokes old stream and callback keys even when the same sessio
   assert.equal(await post("call", { ...callback, key: second.key }), 200);
   assert.deepEqual(events, [
     ["message.delta", "ok"],
+    ["tool.started", { callId: "same", name: "lookup", input: "value" }],
     ["tool", "value"],
   ]);
   await second.release();

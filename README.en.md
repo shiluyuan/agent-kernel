@@ -6,11 +6,25 @@
 
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
-**[Release candidate v0.8.0-rc.2](docs/releases/v0.8.0-rc.2.md)** · Worker and Client 0.8.0-rc.2 with Host 0.6.0-rc.2 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.
+**[Source candidate v0.8.0-rc.3](docs/releases/v0.8.0-rc.3.md)** · Worker and Client 0.8.0-rc.3 with Host 0.6.0-rc.3 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.
 
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By default, Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.
+
+## Develop from the current checkout
+
+Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the client and host on the same commit.
+
+```bash
+cargo build --locked --release
+npm ci --prefix bridges/sdk-node
+export KERNEL_BIN="$PWD/target/release/agent-kernel"
+node examples/quickstart.mjs
+node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
+```
+
+These checks use local fixtures. For application development see [Agent Bundle](docs/agent-bundles.md), [Runtime Manager](docs/runtime-manager-integration.md), [model routing](docs/model-routing.md) and [live prompt injection](docs/host-protocol.md#本轮追加输入). Earlier release tags have a smaller API surface.
 
 ## Run a local echo
 

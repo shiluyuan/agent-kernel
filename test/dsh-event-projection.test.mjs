@@ -30,3 +30,21 @@ test("DSH activity projector ignores unknown notifications", () => {
   projector.observe("turn/end", { turn: 1, reason: "completed" });
   assert.deepEqual(events, []);
 });
+
+test("DSH structured end reasons, nested step vocabulary and duplicate replay", () => {
+  for (const [kind, expected] of [["completed", "succeeded"], ["error", "failed"],
+    ["aborted", "cancelled"], ["blocked", "failed"], ["max-tokens", "interrupted"]]) {
+    const events = [];
+    const projector = createDshActivityProjector({ event: (type, data) => events.push({ type, data }) });
+    for (let i = 0; i < 2; i++) {
+      projector.observe("turn/start", { turn: 1 });
+      projector.observe("step/start", { turn: 1, step: 1 });
+      projector.observe("step/end", { turn: 1, step: 1, reason: "timeout" });
+      projector.observe("turn/end", { turn: 1, reason: { kind } });
+    }
+    assert.equal(events.length, 4);
+    assert.equal(events[2].data.changes.status, "interrupted");
+    assert.equal(events[2].data.changes.steps[0].status, "cancelled");
+    assert.equal(events[3].data.changes.status, expected);
+  }
+});

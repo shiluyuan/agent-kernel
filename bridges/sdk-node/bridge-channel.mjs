@@ -23,6 +23,9 @@ export function createChannel(send) {
       event(type, data) {
         return send({ op: "event", type, data });
       },
+      injection(clientRequestId, state) {
+        return send({ op: "injection", clientRequestId, state });
+      },
       accepted() {
         return send({ op: "accepted" });
       },

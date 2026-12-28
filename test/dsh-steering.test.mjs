@@ -17,7 +17,10 @@ import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 test("DSH host exposes durable injection step and apply routes", async (t) => {
   const host = await openHost({ tools: [], callbackTools: [], capabilities: [] });
   t.after(() => host.close());
-  const route = await host.bind("session-1", { event() {} });
+  const receipts = [];
+  const route = await host.bind("session-1", {
+    injection: (id, state) => receipts.push([id, state]),
+  });
   t.after(() => route.release());
   route.inject({ clientRequestId: "host-inject-1", text: "来自 host" });
   const endpoint = (path, body) =>
@@ -35,6 +38,8 @@ test("DSH host exposes durable injection step and apply routes", async (t) => {
     clientRequestIds: ["host-inject-1"],
   }).then((response) => response.json());
   assert.equal(applied.state, "applied");
+  await endpoint("/v1/inject/apply", { clientRequestIds: ["host-inject-1", "unknown"] });
+  assert.deepEqual(receipts, [["host-inject-1", "accepted"]]);
   assert.deepEqual(await endpoint("/v1/inject/step", {}).then((response) => response.json()), []);
 });
 test("DSH prompt injection is model-facing and acknowledged after provider acceptance", async (t) => {
@@ -141,6 +146,10 @@ test(
     t.after(() => rm(dir, { recursive: true, force: true }));
     const calls = [],
       requests = [];
+    const injected = [
+      { id: "z-last", text: "same-turn-alpha" },
+      { id: "a-first", text: "same-turn-beta" },
+    ];
     const first = { id: "step-one", text: "/literal-input" };
     const late = { id: "stop-one", text: "late-correction" };
     const server = createServer(async (req, res) => {
@@ -149,6 +158,12 @@ test(
         for await (const chunk of req) bytes += chunk;
         const request = JSON.parse(bytes);
         requests.push(request);
+        if (requests.length === 1) {
+          for (const { id, text } of [...injected, injected[0]]) {
+            const receipt = await client.injectPrompt(text, id);
+            assert.equal(receipt.state, "deferred");
+          }
+        }
         return sendTextResponse(
           res,
           request.model,
@@ -180,7 +195,7 @@ test(
           p: {
             backends: ["dsh"],
             workspaces: ["test"],
-            capabilities: ["stream"],
+            capabilities: ["stream", "prompt-injection"],
           },
         },
         backends: {
@@ -219,7 +234,7 @@ test(
       workspaceRef: "test",
       policyRef: "p",
       input: "initial-question",
-      requiredCapabilities: ["stream"],
+      requiredCapabilities: ["stream", "prompt-injection"],
       model: "external-test-model",
     });
     const end = await client.completion;
@@ -244,9 +259,19 @@ test(
       assert.deepEqual(userText, [
         "initial-question",
         first.text,
-        ...(index ? [late.text] : []),
+        ...(index ? [late.text, ...injected.map((item) => item.text)] : []),
       ]);
     }
+    const states = events.filter((event) => event.type === "session.state_observed");
+    assert.ok(states.length > 0);
+    assert.ok(states.every((event) => event.scope === "session" && event.runId === null));
+    const completed = events.filter((event) => event.type === "activity.delta");
+    assert.equal(completed.length, 3);
+    assert.ok(completed.every((event) => event.data.changes.status === "succeeded"));
+    assert.deepEqual(
+      events.filter((event) => event.type === "prompt.injection").map((event) => event.data),
+      injected.map(({ id }) => ({ clientRequestId: id, state: "accepted" })),
+    );
     assert.deepEqual(
       events
         .filter((e) => e.type === "message.completed")

@@ -1,5 +1,6 @@
 // Exercises the installed vendor SDKs and their actual CLI children against loopback HTTP.
 import test from "node:test";
+import { assembleReview, reviewBundle } from "../examples/agent-bundle.mjs";
 import assert from "node:assert/strict";
 import { endpoint } from "./fixtures/model-endpoint.mjs";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
@@ -141,6 +142,19 @@ for (const mode of [
         },
       });
       t.after(() => client.close());
+      let review;
+      if (hosted) {
+        const bundle = {
+          ...reviewBundle,
+          profile: { ...reviewBundle.profile, workspaceRef: "test", policyRef: "p" },
+        };
+        const identity = { ownerId: "test", sessionId: "s", revision: "1" };
+        review = (await assembleReview(client, identity, bundle)).profile.runtimeSpec;
+        await assert.rejects(assembleReview(client, identity, {
+          ...bundle,
+          profile: { ...bundle.profile, requiredCapabilities: ["stream", "skills"] },
+        }), /capability_unavailable:skills/);
+      }
       await client.start({
         executionId: "em",
         epoch: "1",
@@ -164,11 +178,11 @@ for (const mode of [
         ...(hosted
           ? {
               systemPrompt: "integration-persona",
-              tools: [{ name: "lookup", transport: "callback" }],
+              tools: review.tools,
             }
           : {}),
         requiredCapabilities: hosted
-          ? ["callback-tools", "system-prompt", "stream"]
+          ? [...review.requiredCapabilities, "system-prompt"]
           : [],
         agentRef: acp ? "harness" : undefined,
         model: acp ? undefined : model,

@@ -126,7 +126,7 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 
 ## Prompt injection（立即插入）
 
-`submitTurn` 的 `mode: "insert"` 不会创建下一轮，也不会唤醒新的模型回合。它把用户文本以 `source: "user"` 持久化到当前活动 run 的注入收件箱，按提交顺序保留。下一次模型请求由执行适配器调用 `readPromptInjections`，把这些文本作为提示词上下文交给模型自行判断，然后调用 `applyPromptInjection` 确认已经纳入本次请求。
+`submitTurn` 的 `mode: "insert"` 不会创建下一轮，也不会唤醒新的模型回合。它把用户文本以 `source: "user"` 持久化到当前活动 run 的注入收件箱，按提交顺序保留。协商得到 `prompt-injection` 的本地适配器会按顺序调用 `run.inject`。Worker 产生最终 `prompt.injection` 时，宿主在写入事件的同一事务中更新对应租约和请求的回执。没有原生通道的适配器可调用 `readPromptInjections` 读取待处理文本，纳入模型请求后调用 `applyPromptInjection` 确认。
 
 回执使用 `delivery: "deferred"` 表示已持久化、尚未被模型请求消费，应用确认后变为 `state: "applied"`。引擎无法在当前请求动态改变上下文时，继续保留 deferred 状态，不伪装成已即时生效。适配器应使用客户端请求 ID 做幂等确认，避免进程重启时丢失或重复应用。
 

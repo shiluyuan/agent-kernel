@@ -8,11 +8,28 @@
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
-**[候选版 v0.8.0-rc.2](docs/releases/v0.8.0-rc.2.md)**　Kernel 和 Node Client 0.8.0-rc.2 搭配 Host 0.6.0-rc.2，可选用[多会话进程复用](docs/runtime-pool.md)。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。下方安装示例仍使用稳定版 v0.7.0。
+**[源码候选版 v0.8.0-rc.3](docs/releases/v0.8.0-rc.3.md)**　Kernel 和 Node Client 0.8.0-rc.3 搭配 Host 0.6.0-rc.3，可选用[多会话进程复用](docs/runtime-pool.md)。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。下方安装示例仍使用稳定版 v0.7.0。
 
 例如，在文档侧栏里，用户可以选中一段文字请助手改写。后端核对文档权限后只发送选区，收到结果后把预览交给用户。要让工程师和评审助手同时分析这段文字，可以给两位助手各开一个会话，单独订阅或取消其中一位。
 
 > **English overview** · Run one Linux worker per turn behind your own API. Stream replies, route approvals and resume native sessions across turns. The optional Node.js Host SDK adds durable history, request deduplication and SSE replay. Try the local echo below without a model key, then follow the [English quickstart](README.en.md).
+
+## 使用当前 main 快速开发
+
+在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。
+
+```bash
+cargo build --locked --release
+npm ci --prefix bridges/sdk-node
+export KERNEL_BIN="$PWD/target/release/agent-kernel"
+node examples/quickstart.mjs
+node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
+```
+
+回显和测试使用本机 HTTP 夹具，不消耗云端额度。应用接入请从[按实际能力组装 Agent](docs/agent-bundles.md)开始，使用[运行时管理器](docs/runtime-manager-integration.md)管理租约和会话，按[模型网关](docs/model-routing.md)选择模型和推理强度。客户端、Worker 与 Host 应来自同一提交。下方稳定版和旧的 rc.2 标签不包含当前分支的全部接口。
+
+- [工作事件](docs/dsh-event-projection.md)按活动 ID 与修订号合并。会话状态独立存储，不能代替工作进度。
+- [本轮追加输入](docs/host-protocol.md#本轮追加输入)使用 `run.inject`，由模型决定如何处理。后续独立回合使用[持久队列](docs/workspace-service.md)。
 
 ## 先跑通一次对话
 

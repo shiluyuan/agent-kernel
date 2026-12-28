@@ -2,51 +2,32 @@
 
 Agent Bundle 是快速搭建 Agent 的声明式入口。它把稳定的运行时选择、工具/MCP/Skill 引用、会话资源、权限和事件偏好放在一个可校验的 manifest 中。每个产品仍然负责服务端身份、业务 callback 和可信 policy，Bundle 不保存凭据、命令、MCP URL 或本地路径。
 
-## 最小示例
+## 使用实际后端目录预检
+
+使用同一份源码的 Worker 和 Node Client 0.8.0-rc.3。[示例模块](../examples/agent-bundle.mjs)导出 `reviewBundle` 和 `assembleReview`。示例使用 DSH、工作区 `project` 和策略 `review`，需要策略允许 `stream` 和 `callback-tools` 并注册名为 `lookup` 的回调。接入时请替换为服务端授权的引用。
+
+在仓库根目录按 [README](../README.md#使用当前-main-快速开发) 构建后，可以直接执行以下回归。测试使用真实 Rust Worker 和 DSH CLI，在本机 HTTP 端点验证预检、回调授权、拒绝及最终结果。测试把工作区与策略替换为隔离的测试引用。
+
+```bash
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test --test-name-pattern 'dsh-host' test/sdk.test.mjs
+```
+
+宿主接入示例假定已有连接至同一部署的 Node 客户端 `client`、[Runtime Manager](runtime-manager-integration.md)、可信身份与事件持久化函数。
 
 ```js
-import {
-  previewAgentBundle,
-  resolveAgentBundle,
-} from "@shiluyuan/agent-kernel-client";
+import { assembleReview } from "./examples/agent-bundle.mjs";
 
-const bundle = {
-  kind: "agent-kernel.agent-bundle",
-  schemaVersion: "agent.bundle/v1",
-  id: "mri-reviewer",
-  version: "1.0.0",
-  displayName: "MRI Reviewer",
-  profile: {
-    backend: "dsh",
-    workspaceRef: "mri-project",
-    policyRef: "analysis-readonly",
-    requiredCapabilities: ["stream", "callback-tools", "skills"],
-  },
-  capabilities: {
-    tools: [{ name: "read_volume", transport: "callback" }],
-    skills: ["mri-review"],
-    extensions: [],
-  },
-  resources: [
-    { kind: "dataset", ref: "study-42", access: "read_only", revision: "dataset-7" },
-  ],
-};
-
-const preview = previewAgentBundle(bundle, {
-  availableBackends: ["dsh"],
-  availableCapabilities: ["stream", "callback-tools", "skills"],
-  availableTools: ["read_volume"],
-  availableSkills: ["mri-review"],
-});
-if (!preview.valid) throw Error(preview.errors.join(", "));
-
-const assembly = resolveAgentBundle(bundle, {
-  ownerId: "mri:user-1",
-  sessionId: "study:42",
+const assembly = await assembleReview(client, {
+  ownerId: "workspace:user-1",
+  sessionId: "review:42",
   revision: "policy-3",
 });
-await manager.open({ profile: assembly.profile, commitEvent, invokeTool });
+const handle = await manager.open({ profile: assembly.profile, commitEvent, invokeTool });
 ```
+
+示例调用 `client.catalog(policyRef, workspaceRef)`，只选可用后端、已授权的实际能力和匹配传输方式的工具。运行时准入由 Rust Worker 校验。手写一个包含所有期望能力的数组会让预检错误地通过。
+
+DSH 可以使用宿主提供的可移植技能。直接发送原生 `skills` 要求后端目录声明此能力，且策略注册目标技能。当前 DSH 目录不声明原生 `skills`，示例据此拒绝这类请求。要演练原生技能，可选择已获授权且声明 `skills` 的 Codex 后端。详见[工具和技能](tool-descriptors.md)。
 
 ## 设计约束
 

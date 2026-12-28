@@ -114,3 +114,28 @@ async fn withdrawing_a_native_request_records_a_valid_dismissal_once() {
     s.expire_one("approval", "q").await.unwrap();
     assert!(rx.try_recv().is_err());
 }
+
+#[tokio::test]
+async fn session_state_shares_the_replay_sequence_without_claiming_the_run() {
+    let (_, s, mut rx) = test_session(2);
+    s.emit(
+        "session.state_observed",
+        json!({"nativeSessionId":"native","state":"running"}),
+    )
+    .await
+    .unwrap();
+    s.emit("run.input_accepted", json!({})).await.unwrap();
+    let (last, frames) = s.replay_snapshot(0).await.unwrap();
+    assert_eq!(last, 2);
+    for f in &frames {
+        assert_eq!(f.as_ref(), &rx.recv().await.unwrap());
+    }
+    let session = &frames[0]["params"];
+    assert_eq!(session["scope"], "session");
+    assert_eq!(session["runId"], Value::Null);
+    assert_eq!(session["runtimeSequence"], "1");
+    let run = &frames[1]["params"];
+    assert_eq!(run["scope"], "run");
+    assert_eq!(run["runId"], "r");
+    assert_eq!(run["runtimeSequence"], "2");
+}

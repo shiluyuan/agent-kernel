@@ -122,6 +122,23 @@ async function insert(q, s, op, clock) {
   return receipt;
 }
 
+// Commit the provider receipt under the same lock as its source event. It can
+// arrive before the provisional RPC reply or after it, and only the current
+// lease may settle an operation. Direct client calls have no workspace row.
+export async function settlePromptDelivery(q, leaseKey, data) {
+  const state = data.state === "accepted" || data.state === "applied" ? "applied" : data.state;
+  if (!["applied", "rejected", "unconfirmed"].includes(state)) return;
+  const filter = " WHERE lease_key=? AND request_id=? AND kind='injection' AND state IN ('dispatching','accepted')";
+  const rows = await q("SELECT * FROM " + table + filter, leaseKey, data.clientRequestId);
+  if (rows.length !== 1) return;
+  const receipt = { ...read(rows[0]), state };
+  if (state === "applied") receipt.delivery = "applied";
+  await q(
+    "UPDATE " + table + " SET state=?,receipt=?,body=NULL" + filter,
+    state, json(receipt), leaseKey, data.clientRequestId,
+  );
+}
+
 // Called by HostStore.begin under the same session lock as the new run.
 export async function attachSubmission(q, request, dbClock, lock) {
   const op = request.submission;
@@ -197,7 +214,7 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           const receipt = read(row, signature);
           if (
             !row ||
-            (!["submitted", "dispatching", "queued", "applied"].includes(row.state) &&
+            (!["submitted", "dispatching", "queued"].includes(row.state) &&
               !(row.kind === "cancel" && row.state === "unconfirmed"))
           )
             return receipt;
@@ -244,7 +261,9 @@ export function createOperations(tx, lockSession, dbClock, lock) {
           await lockSession(q, op.lease);
           const unique = ["approve", "answer"].includes(op.kind)
             ? digest([key(op.lease), op.body.requestId])
-            : undefined;
+            : op.kind === "injection"
+              ? digest([key(op.lease), "injection", op.body.clientRequestId])
+              : undefined;
           return insert(q, s, { ...op, unique }, dbClock);
         });
       },
@@ -337,9 +356,8 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             requestId,
           );
           if (!row) fail("NOT_FOUND");
-          const body = row.body ? JSON.parse(row.body) : {};
-          if (body.runId !== expectedRunId) fail("STALE_LEASE");
           const current = read(row);
+          if (current.runId !== expectedRunId) fail("STALE_LEASE");
           if (row.state === "applied") return current;
           if (row.state !== "submitted") fail("CONFLICT");
           const receipt = {

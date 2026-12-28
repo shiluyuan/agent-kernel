@@ -139,7 +139,7 @@ async function setup(t, { toolCalls = 0, stall = false } = {}) {
         p: {
           workspaces: ["one", "two"],
           backends: ["claude"],
-          capabilities: ["stream", "native-resume", "approval", "mcp"],
+          capabilities: ["stream", "native-resume", "approval", "mcp", "prompt-injection"],
           tools: {
             lookup: {
               description: "Lookup",
@@ -360,3 +360,19 @@ test(
     assert.deepEqual(data("run.native_ended"), []);
   },
 );
+
+test("Claude inserts a user constraint after the MCP batch without a new turn", { timeout }, async (t) => {
+  const { run, requests } = await setup(t, { toolCalls: 1 });
+  const result = await run({}, async (client, { type, data }) => {
+    if (type !== "approval.requested") return;
+    await client.injectPrompt("include-only-delta-records", "insertion");
+    await client.resolveApproval(data.requestId, "allow");
+  });
+  assert.equal(result.end.outcome, "succeeded", JSON.stringify(result.end));
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(JSON.stringify(requests[0].input), /include-only-delta-records/);
+  assert.ok(JSON.stringify(requests[1].input).includes("include-only-delta-records"));
+  assert.deepEqual(result.data("prompt.injection"), [
+    { clientRequestId: "insertion", state: "accepted" },
+  ]);
+});

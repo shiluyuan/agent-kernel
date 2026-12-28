@@ -66,7 +66,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
         let f: Value = tokio::select! {
             Some(r)=pending.join_next(),if !pending.is_empty()=>{rpc.write(r?).await?;continue;},v=rpc.recv()=>v?,
             Some(item)=injections.recv()=>{
-                s.prompt_injection().lock().await.mark_sent(&item.id);
+                if !s.prompt_injection().lock().await.mark_sent(&item.id) { continue; }
                 rpc.write(json!({"op":"inject","clientRequestId":item.id,"input":item.text})).await?;
                 continue;
             },
@@ -118,6 +118,8 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                             | "tool.started"
                             | "tool.completed"
                             | "activity.snapshot"
+                            | "activity.delta"
+                            | "session.state_observed"
                             | "delegation.observed"
                             | "usage.observed"
                             | "tool.progress"
@@ -135,6 +137,10 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     "workspace output not permitted"
                 );
                 let mut data = f["data"].clone();
+                ensure!(
+                    k != "session.state_observed" || data["nativeSessionId"] == id,
+                    "SDK session state identity mismatch"
+                );
                 incomplete |= incomplete_answer(k, &mut data);
                 s.emit(k, data).await?;
             }

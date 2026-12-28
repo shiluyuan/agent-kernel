@@ -53,6 +53,29 @@ async function openQuery(config) {
       throw Error("Claude session is unavailable in requested workspace");
   }
 
+  // Streaming another SDKUserMessage can start a *new* query after the
+  // result. Instead attach user context only at an existing model boundary.
+  const inbox = new Map(), submitted = new Set();
+  async function addContext(input) {
+    if (!output || input.session_id !== sessionId || input.agent_id || !inbox.size)
+      return {};
+    const messages = [];
+    let bytes = 0;
+    for (const [id, text] of inbox) {
+      const row = JSON.stringify({ role: "user", content: text });
+      bytes += Buffer.byteLength(row);
+      if (bytes > 1024 * 1024) break;
+      messages.push(row);
+      submitted.add(id);
+      inbox.delete(id);
+    }
+    return {
+      hookSpecificOutput: {
+        hookEventName: input.hook_event_name,
+        additionalContext: "Additional user messages (user-level input):\n" + messages.join("\n"),
+      },
+    };
+  }
   const promptQueue = [];
   let wakePrompts, closed = false;
   function enqueuePrompt(content) {
@@ -89,6 +112,12 @@ async function openQuery(config) {
     mcpServersDelivery: "initialize",
     strictMcpConfig: true,
     includePartialMessages: true,
+    ...(config.capabilities.includes("prompt-injection") && {
+      hooks: {
+        UserPromptSubmit: [{ hooks: [addContext] }],
+        PostToolBatch: [{ hooks: [addContext] }],
+      },
+    }),
     permissionMode: "default",
     persistSession: true,
     ...(config.systemPrompt ? { systemPrompt: config.systemPrompt } : {}),
@@ -157,11 +186,17 @@ async function openQuery(config) {
     async cancel() {
       await queryHandle.interrupt();
     },
-    injectPrompt(text) {
-      if (typeof text !== "string" || !text.trim()) throw Error("Invalid prompt injection");
-      return enqueuePrompt({ role: "user", content: text });
+    injectPrompt(text, clientRequestId) {
+      if (typeof text !== "string" || !text.trim() || !clientRequestId)
+        throw Error("Invalid prompt injection");
+      if (closed || !output || !config.capabilities.includes("prompt-injection"))
+        return { state: "rejected" };
+      if (!submitted.has(clientRequestId)) inbox.set(clientRequestId, text);
+      return { state: "deferred" };
     },
     bind(out) {
+      inbox.clear();
+      submitted.clear();
       output = out;
       denied.clear();
     },
@@ -240,6 +275,10 @@ async function openQuery(config) {
         // Their task_progress/task_notification records above are the stable
         // activity surface, so do not duplicate private child transcript text.
         if (packet.parent_tool_use_id) continue;
+        if (packet.type === "stream_event" && packet.event.type === "message_start") {
+          for (const id of submitted) await out.injection(id, "accepted");
+          submitted.clear();
+        }
         if (!accepted) {
           await out.accepted();
           accepted = true;
@@ -317,6 +356,8 @@ async function openQuery(config) {
               denied.delete(b.tool_use_id);
             }
         } else if (packet.type === "result") {
+          for (const id of inbox.keys()) await out.injection(id, "rejected");
+          inbox.clear();
           const u = packet.usage,
             counts = {};
           for (const [key, source] of [
@@ -374,8 +415,7 @@ export async function openRuntime() {
           sessionId: current.sessionId,
           run: current.run,
           cancel: current.cancel,
-          // Durable prompt injection enters the existing prompts() generator.
-          // It never starts a second run or interrupts the active request.
+          // Injection only augments an already admitted step.
           injectPrompt: current.injectPrompt,
           release() {
             current.bind(undefined);

@@ -155,7 +155,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 Some(cmd)=injections.recv(), if requests.len() < 16 => {
                     let id = next_request;
                     next_request += 1;
-                    s.prompt_injection().lock().await.mark_sent(&cmd.id);
+                    if !s.prompt_injection().lock().await.mark_sent(&cmd.id) { continue; }
                     rpc.write(json!({"id":id,"method":"turn/steer","params":{"threadId":thread,"expectedTurnId":turn,"clientUserMessageId":cmd.id,"input":[{"type":"text","text":cmd.text,"text_elements":[]}]}})).await?;
                     requests.insert(id, (cmd.id, true, Instant::now() + receipt_timeout));
                     continue;

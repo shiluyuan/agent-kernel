@@ -88,7 +88,16 @@ impl Session {
             ensure!(!self.closed(), "event after closure");
             let s = &self.launch().spec;
             let seq = j.last + 1;
-            let event = json!({"eventVersion":1,"executionId":s.execution_id,"epoch":s.epoch,"sessionId":s.session_id,"runId":s.run_id,"scope":"run","runtimeSequence":seq.to_string(),"type":typ,"data":data});
+            let (scope, run_id) = if typ == "session.state_observed" {
+                ("session", None)
+            } else {
+                ("run", Some(&s.run_id))
+            };
+            let event = json!({
+                "eventVersion":1,"executionId":s.execution_id,"epoch":s.epoch,
+                "sessionId":s.session_id,"runId":run_id,"scope":scope,
+                "runtimeSequence":seq.to_string(),"type":typ,"data":data
+            });
             ensure!(wire::runtime(&event), "invalid normalized event: {typ}");
             let frame = json!({"jsonrpc":"2.0","method":"runtime.event","params":event});
             let size = serde_json::to_vec(&frame)?.len();

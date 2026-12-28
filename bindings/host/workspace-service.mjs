@@ -3,11 +3,18 @@ import { revisionPolicy, validateRevision } from "./answer-versions.mjs";
 import { randomUUID } from "node:crypto";
 import { read } from "./http.mjs";
 import { resolveDecision } from "./decisions.mjs";
-import { digest, fail, id, json } from "./store-values.mjs";
+import { digest, fail, id, json, key } from "./store-values.mjs";
 import { validateControl, validateDecision, validateTurn } from "./workspace-validation.mjs";
 
 // This capability is only shared with the server-side Host, never a wire method.
 export const workspaceAccess = Symbol("AgentHostWorkspace");
+
+function canInject(task) {
+  // A negotiated feature set is authoritative, including an explicit denial.
+  const enabled = task.features?.has("prompt-injection") ??
+    (task.backend === "claude" || task.client?.supportsPromptInjection === true);
+  return enabled && typeof task.client?.injectPrompt === "function";
+}
 const directory = new Set([
   "listMemories",
   "changeMemory",
@@ -271,10 +278,7 @@ export function createWorkspaceService({
     let lease;
     try {
       const task = api.local(s, p.runId);
-      if (
-        (task.backend === "claude" || task.client?.supportsPromptInjection === true) &&
-        typeof task.client?.injectPrompt === "function"
-      ) lease = task.lease;
+      if (canInject(task)) lease = task.lease;
     } catch {}
     const receipt = {
       sessionId: s.sessionId,
@@ -420,21 +424,16 @@ export function createWorkspaceService({
       let state = "accepted";
       if (op.kind === "injection") {
         await guard(s, "promptInjection", p);
-        if (
-          (t.backend !== "claude" && t.client?.supportsPromptInjection !== true) ||
-          typeof t.client?.injectPrompt !== "function"
-        ) fail("UNSUPPORTED");
+        if (!canInject(t)) fail("UNSUPPORTED");
         started = true;
         const result = await t.client.injectPrompt(p.text, p.clientRequestId);
-        const delivery = result?.state === "applied" ? "applied" : "deferred";
-        // The adapter owns provider acknowledgement. A deferred result is a
-        // durable handoff and remains visible as delivery=deferred.
-        await ops.settle(
-          op,
-          delivery === "applied" ? "applied" : "accepted",
-          undefined,
-          delivery,
-        );
+        // The RPC can return an already settled receipt on an idempotent retry.
+        // Otherwise the committed prompt.injection event completes delivery.
+        if (result?.state === "applied" || result?.state === "accepted")
+          await ops.settle(op, "applied", undefined, "applied");
+        else if (result?.state === "rejected" || result?.state === "unconfirmed")
+          await ops.settle(op, result.state);
+        else await ops.settle(op, "accepted", undefined, "deferred");
         return;
       }
       await guard(s, "submitControl", p);
@@ -506,10 +505,31 @@ export function createWorkspaceService({
       .finally(() => active.delete(task));
     active.add(task);
   }
+  const delivering = new Set();
   async function pump() {
     for (const lease of api.running()) {
-      for (const op of await ops.waiting(lease))
-        if (!closed) start(() => dispatch(lease, op));
+      const inbox = [];
+      for (const op of await ops.waiting(lease)) {
+        if (closed) break;
+        if (op.kind === "injection") inbox.push(op);
+        else start(() => dispatch(lease, op));
+      }
+      // A slow authorization callback must not reorder a run's inputs. Do
+      // not serialize independent sessions, cancel or approval requests.
+      const token = key(lease);
+      if (inbox.length && !delivering.has(token)) {
+        delivering.add(token);
+        start(async () => {
+          try {
+            for (const op of inbox) {
+              if (closed) break;
+              await dispatch(lease, op);
+            }
+          } finally {
+            delivering.delete(token);
+          }
+        });
+      }
     }
     if (!api.draining && !closed)
       for (const op of await ops.waiting()) {

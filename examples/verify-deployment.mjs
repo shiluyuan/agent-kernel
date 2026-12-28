@@ -129,9 +129,16 @@ async function verify({ binary, config, model, pairSize, plan }) {
           Math.min(20000, Math.ceil(deadline - begin)),
         ),
         // Disposable synthetic runs only. Never persist raw event payloads.
-        commitEvent({ type, data, runId: current, sessionId: session }) {
-          if (current !== runId || session !== sessionId)
-            return stop("identity");
+        commitEvent({ type, data, runId: current, sessionId: session, scope }) {
+          if (session !== sessionId) return stop("identity");
+          // Session metadata shares the execution cursor but cannot count as
+          // this run's answer, acceptance or session binding.
+          if (scope === "session") {
+            if (current !== null || (type === "session.state_observed" &&
+                data.nativeSessionId !== native)) return stop("identity");
+            return;
+          }
+          if (current !== runId) return stop("identity");
           if (type === "runtime.session_bound") {
             if (
               native ||

@@ -8,13 +8,13 @@ The DSH bridge keeps the durable native event as the source of truth. Ark and Ag
 | --- | --- | --- |
 | `turn/start` | `activity.snapshot` (`kind=plan`) | Uses the native turn identity. The title comes from the native title/name/label when supplied. |
 | `step/start` | `activity.snapshot` (`kind=step`) | Uses `(turn, step)` when DSH has no opaque step id. A step id is never reused across turns. |
-| `step/end` | `activity.delta` | Closes the matching step with the native reason/status. No end time is estimated. |
-| `turn/end` | `activity.delta` | Closes the matching turn. A turn is not closed because `session.status` becomes idle. |
+| `step/end` | `activity.delta` | Closes the matching step. An interrupted activity keeps its outer status and its nested step becomes cancelled. |
+| `turn/end` | `activity.delta` | Reads the native reason.kind, including error, blocked, aborted and max-tokens. An idle notification alone does not close a turn. |
 | `tool/call` | `tool.input.ready` | Complete arguments mean the call is prepared. They do not mean the tool has started. |
 | host `/call` dispatch | `tool.started` | Emitted immediately before the callback or MCP invocation. |
 | `tool/result` | `tool.completed` | Paired by `callId`. Duplicate completion is ignored. |
 | callback/MCP failure | `tool.completed` (`status=failed`) | Emitted once with a bounded error summary. |
-| `session.status` | `session.state_observed` | A status observation is metadata. It cannot replace `turn/end` or `run.closed`. |
+| `session.status` | `session.state_observed` | Use scope=session and runId=null for this metadata. It cannot replace `turn/end` or `run.closed`. |
 
 Unknown native notifications remain absent from the canonical timeline. They may be retained by the host raw trace. The adapter does not generate reasoning, progress, duration, or user-facing plan text when DSH did not provide those facts.
 

@@ -232,7 +232,8 @@ pub(crate) async fn run_in(s: Session, pool: Option<crate::runtime::Pool>) {
     for receipt in receipts {
         let _ = s.emit("input.receipt", receipt).await;
     }
-    for receipt in s.prompt_injection().lock().await.close() {
+    let receipts = s.prompt_injection().lock().await.close();
+    for receipt in receipts {
         let _ = s.emit("prompt.injection", receipt).await;
     }
     // Adapters only return a native outcome once the backend confirms it.

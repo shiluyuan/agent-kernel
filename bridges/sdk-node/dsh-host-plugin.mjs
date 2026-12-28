@@ -40,7 +40,7 @@ export async function apply(ctx) {
     installSteering(ctx, process.env);
   }
   if (process.env.AGENT_KERNEL_DSH_INJECT_PORT) {
-    installPromptInjection(ctx, process.env, binding);
+    installPromptInjection(ctx, process.env, binding, pooled);
   }
   for (const tool of tools) {
     ctx.tools.register({
@@ -119,7 +119,7 @@ export function installSteering(ctx, env) {
 // Prompt injection is a durable model-facing inbox. The pre-step reads FIFO
 // items without waking a run. They are acknowledged only after the provider
 // emits an assistant stream frame, which proves the model request was accepted.
-export function installPromptInjection(ctx, env, getKey = () => undefined) {
+export function installPromptInjection(ctx, env, getKey = () => undefined, pooled = false) {
   const port = Number(env.AGENT_KERNEL_DSH_INJECT_PORT);
   const token = env.AGENT_KERNEL_DSH_INJECT_TOKEN;
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
@@ -150,8 +150,7 @@ export function installPromptInjection(ctx, env, getKey = () => undefined) {
       content: [{ type: "text", text: item.text }],
     }));
   }
-  async function apply(agent, items) {
-    if (!items?.length) return;
+  async function acknowledge(agent, { key, items }) {
     const response = await fetch(`http://127.0.0.1:${port}/v1/inject/apply`, {
       method: "POST",
       headers: {
@@ -161,27 +160,46 @@ export function installPromptInjection(ctx, env, getKey = () => undefined) {
       redirect: "error",
       body: JSON.stringify({
         sessionId: agent.session?.id,
-        ...(getKey(agent) ? { key: getKey(agent) } : {}),
+        ...(key ? { key } : {}),
         clientRequestIds: items.map((item) => item.id),
       }),
     });
     if (!response.ok) throw Error("Prompt injection acknowledgement failed");
-    pending.delete(agent);
+  }
+  async function flush(agent, key) {
+    const batch = pending.get(agent);
+    if (!batch) return;
+    if (batch.key !== key) {
+      pending.delete(agent);
+      return;
+    }
+    if (batch.ack) {
+      await batch.ack;
+      pending.delete(agent);
+      if (batch.failure) throw batch.failure;
+    }
   }
   ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
     root ??= agent;
     const decision = await next();
-    if (agent !== root || decision.kind !== "enter") return decision;
+    const key = getKey(agent);
+    if ((pooled ? !key : agent !== root) || decision.kind !== "enter") return decision;
+    await flush(agent, key);
     const batch = await pull(agent, signal);
     const seen = new Set(decision.messages.map((message) => message.id));
     const extra = batch.filter((message) => message.id && !seen.has(message.id));
-    if (extra.length) pending.set(agent, extra);
+    if (extra.length) pending.set(agent, { key, items: extra });
     return { ...decision, messages: [...decision.messages, ...extra] };
   });
-  ctx.on("agent/assistant-stream", async ({ agent, frame }) => {
-    if (agent !== root || frame?.type !== "chunk") return;
-    await apply(agent, pending.get(agent));
+  // DSH emits stream chunks without awaiting listeners. Claim the batch
+  // synchronously and join its single request before another step or exit.
+  ctx.on("agent/assistant-stream", ({ agent, frame }) => {
+    const batch = pending.get(agent);
+    if (!batch || frame?.type !== "chunk" || batch.key !== getKey(agent)) return;
+    batch.ack ??= acknowledge(agent, batch).catch((error) => { batch.failure = error; });
+    return batch.ack;
   });
+  ctx.on("agent/turn-stopping", ({ agent }) => flush(agent, getKey(agent)));
 }
 // SDK RPC cancellation only abandons a request. Inside the native process a
 // per-agent cancel stops the actual model/tool work without closing peer lanes.

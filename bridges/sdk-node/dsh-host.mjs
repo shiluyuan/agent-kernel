@@ -123,9 +123,12 @@ function createRoute(out, stream, mcp) {
     injectionStep() {
       return [...injections.values()];
     },
-    applyInjections(clientRequestIds) {
-      if (!Array.isArray(clientRequestIds)) throw Error("Invalid prompt injection receipt");
-      for (const id of clientRequestIds) injections.delete(id);
+    async applyInjections(clientRequestIds) {
+      if (cancelled || !Array.isArray(clientRequestIds))
+        throw Error("Invalid prompt injection receipt");
+      for (const id of clientRequestIds) {
+        if (injections.delete(id)) await out.injection?.(id, "accepted");
+      }
       return { state: "applied" };
     },
     completed(seq, text) {
@@ -207,7 +210,7 @@ export async function openHost(config, out, pooled = false) {
           res.writeHead(404).end();
           return;
         }
-        result = injectionRoute.applyInjections(body.clientRequestIds);
+        result = await injectionRoute.applyInjections(body.clientRequestIds);
       } else if (
         req.url === "/call" &&
         route &&

@@ -326,11 +326,10 @@ impl Host {
                     s.enabled("prompt-injection"),
                     "unsupported prompt injection capability"
                 );
-                ensure!(!s.closed() && !s.cancelling(), "turn_closed");
                 s.prompt_injection().lock().await.submit(
                     field("clientRequestId")?,
                     field("input")?,
-                    false,
+                    s.closed() || s.cancelling(),
                 )
             }
             "run.cancel" => {

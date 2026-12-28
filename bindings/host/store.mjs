@@ -2,7 +2,7 @@
 // derived facts. Never perform network I/O inside a store transaction.
 import { deadline, sqlite, postgres } from "./store-sql.mjs";
 import { createMemoryStore, verifyMemoryFence } from "./store-memories.mjs";
-import { attachSubmission, createOperations } from "./operations.mjs";
+import { attachSubmission, createOperations, settlePromptDelivery } from "./operations.mjs";
 import { projectWorkspace } from "./store-workspace-index.mjs";
 import { createWorkspaceStore } from "./workspace-store.mjs";
 import { createSupervisorStore } from "./supervisor-store.mjs";
@@ -250,6 +250,8 @@ function create(db) {
           hash,
         );
         await q("UPDATE ak_host_v1_runs SET through_seq=? WHERE lease_key=?", seq, token);
+        if (fact.scope === "run" && fact.type === "prompt.injection")
+          await settlePromptDelivery(q, token, fact.data);
         // ACK of run.closed must imply a visible terminal event, a released
         // lease and the matching resume binding even if the process dies now.
         if (close) {
