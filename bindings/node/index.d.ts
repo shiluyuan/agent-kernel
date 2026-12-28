@@ -175,7 +175,8 @@ export interface KernelClient {
     };
   }>;
   preview(spec: Execution): Promise<RunPreview>;
-  start(spec: Execution): Promise<RunAccepted>;
+  /** A v1 host adapter may consume the admission receipt internally. */
+  start(spec: Execution): Promise<RunAccepted | void>;
   replay(after?: string): Promise<{ through: string }>;
   injectPrompt(
     input: string,
