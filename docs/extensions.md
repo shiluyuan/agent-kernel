@@ -124,11 +124,16 @@ await client.applyExtension(scope, revision, {
 
 ## 验证记录
 
-注册、隔离、版本冲突、重启、停用及快速重新启用、按次选择、审批、Skill 依赖和真实 stdio MCP 服务由 test/extensions.test.mjs 覆盖。Codex 和 DSH 还通过 gpt-5.6-luna 实测，同一次运行读回 Skill 和工具各自独立生成的标识。DSH 额外用外部 MCP 服务跑通同一场景。Claude 使用真实 SDK 和 CLI 搭配回环模型端点，ACP 测试对端使用独立 MCP 客户端。复测真实提供商时，给测试配置目标引擎和模型路由后运行以下命令。测试脚本只调整临时配置副本。
+注册、隔离、版本冲突、重启、停用及快速重新启用、按次选择、审批、Skill 依赖和真实 stdio MCP 服务由 test/extensions.test.mjs 覆盖。Codex 和 DSH 还通过 gpt-5.6-luna 实测，同一次运行读回 Skill 和工具各自独立生成的标识。两个引擎都通过了外部 stdio MCP 验证。Claude 使用真实 SDK 和 CLI 搭配回环模型端点，ACP 测试对端使用独立 MCP 客户端。复测真实提供商时，给测试配置目标引擎和模型路由后运行以下命令。测试脚本只调整临时配置副本。
 
 ```sh
-KERNEL_LIVE_CONFIG=/srv/agent/test-config.json KERNEL_MODEL=gpt-5.6-luna node test/live-extensions.mjs dsh mcp
+export KERNEL_LIVE_CONFIG=/srv/agent/test-config.json KERNEL_MODEL=gpt-5.6-luna
+export KERNEL_BIN="$PWD/target/release/agent-kernel"
+node test/live-extensions.mjs codex mcp
+node test/live-extensions.mjs dsh mcp
 ```
+
+这两条命令会调用真实模型。将最后一个参数换成 `tool` 可验收宿主回调。Codex 的 MCP 用例仅为临时注册的 `receipts.lookup` 申请一次审批。脚本校验审批次数、实际调用参数、独立随机回执和停用后的拒绝结果。正式宿主应按业务权限处理 `approval.requested`，不得照搬测试脚本中的自动确认。
 
 operationId 标识这次回调。外部调用方断开后重新发起一项业务请求时可能生成新的调用 ID。创建任务、付款等业务需要跨次去重时，工具输入还应携带业务幂等键。活跃 worker 若无法读取注册表以确认停用状态，会以 interrupted 和 extension_registry_unavailable 收尾。
 

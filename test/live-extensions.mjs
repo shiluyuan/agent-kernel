@@ -9,6 +9,7 @@ import { createKernelClient } from "../bindings/node/index.mjs";
 const backend = process.argv[2],
   kind = process.argv[3] ?? "tool";
 assert.ok(["codex", "dsh"].includes(backend) && ["mcp", "tool"].includes(kind));
+const needsApproval = backend === "codex" && kind === "mcp";
 const config = JSON.parse(
   await readFile(process.env.KERNEL_LIVE_CONFIG, "utf8"),
 );
@@ -35,7 +36,13 @@ try {
     acceptance: {
       backends: [backend],
       workspaces: ["acceptance"],
-      capabilities: ["stream", "skills", "callback-tools", "mcp"],
+      capabilities: [
+        "stream",
+        "skills",
+        "callback-tools",
+        "mcp",
+        ...(needsApproval ? ["approval"] : []),
+      ],
       extensionRegistry: join(dir, "registry.json"),
     },
   };
@@ -48,7 +55,24 @@ try {
         process.env.KERNEL_BIN ?? join(root, "target/release/agent-kernel"),
       ),
       config: path,
-      commitEvent: (e) => events.push(e),
+      async commitEvent(event) {
+        events.push(event);
+        if (event.type !== "approval.requested") return;
+        // Only the disposable receipt server in this test gets one decision.
+        const { title, requestId, callId, options } = event.data;
+        const allowed =
+          needsApproval &&
+          title === "mcp__receipts__lookup" &&
+          !!callId &&
+          events.filter((e) => e.type === "approval.requested").length === 1 &&
+          options.some(
+            (o) =>
+              o.id === "allow" && o.effect === "allow" && o.scope === "once",
+          );
+        const deny = options.find((o) => o.effect === "deny");
+        assert.ok(allowed || deny, "Unrecognized approval options");
+        await c.resolveApproval(requestId, allowed ? "allow" : deny.id);
+      },
       invokeTool: (req) => {
         assert.equal(req.tool, "lookup");
         calls.push(req.callId);
@@ -116,7 +140,7 @@ try {
     sessionId: "s",
     runId: "r",
     extensions: [id, "receipt-guide"],
-    requiredCapabilities: [],
+    requiredCapabilities: needsApproval ? ["mcp", "approval"] : [],
     input:
       "Use the selected receipt-guide skill, call the lookup tool exactly once with word hello, and return both the skill verification marker and the tool receipt verbatim. Do not guess any values.",
   };
@@ -131,12 +155,16 @@ try {
     answer.includes(skillReceipt) && answer.includes(toolReceipt),
     "Missing a runtime-only receipt",
   );
-  assert.equal(
-    kind === "tool"
-      ? calls.length
-      : (await readFile(trace, "utf8")).trim().split("\n").length,
-    1,
-  );
+  const approvals = events.filter((e) => e.type === "approval.resolved");
+  assert.equal(approvals.length, needsApproval ? 1 : 0);
+  if (kind === "tool") assert.equal(calls.length, 1);
+  else {
+    const lines = (await readFile(trace, "utf8")).trim().split("\n");
+    assert.deepEqual(
+      lines.map((line) => JSON.parse(line)),
+      [{ word: "hello" }],
+    );
+  }
   await apply({ op: "setEnabled", id, enabled: false });
   const other = await open();
   await assert.rejects(other.start(spec), { kind: "extension_disabled" });
@@ -146,6 +174,7 @@ try {
       kind,
       model: spec.model,
       toolCalls: 1,
+      approvals: approvals.length,
       verifiedSkill: true,
       verifiedTool: true,
       disabledRunRejected: true,
