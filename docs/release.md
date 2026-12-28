@@ -1,6 +1,6 @@
 # 接入与发布验证
 
-[联合候选版 v0.8.0-rc.4](releases/v0.8.0-rc.4.md) · [按需接入](sdk-entrypoints.md)
+[联合候选版 v0.8.0-rc.5](releases/v0.8.0-rc.5.md) · [按需接入](sdk-entrypoints.md)
 
 [稳定版 v0.7.0](releases/v0.7.0.md) · [首次运行](first-run.md) · [历史引擎基线](engines-0.6.4.md) · [源码模块](modules.md)
 

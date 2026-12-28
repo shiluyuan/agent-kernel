@@ -8,7 +8,7 @@
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
-**[源码候选版 v0.8.0-rc.4](docs/releases/v0.8.0-rc.4.md)**　Kernel 和 Node Client 0.8.0-rc.4 搭配 Host 0.6.0-rc.4，可选用[多会话进程复用](docs/runtime-pool.md)。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。下方安装示例仍使用稳定版 v0.7.0。
+**[源码候选版 v0.8.0-rc.5](docs/releases/v0.8.0-rc.5.md)**　Kernel 和 Node Client 0.8.0-rc.5 搭配 Host 0.6.0-rc.5，可选用[多会话进程复用](docs/runtime-pool.md)。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。下方安装示例仍使用稳定版 v0.7.0。
 
 例如，在文档侧栏里，用户可以选中一段文字请助手改写。后端核对文档权限后只发送选区，收到结果后把预览交给用户。要让工程师和评审助手同时分析这段文字，可以给两位助手各开一个会话，单独订阅或取消其中一位。
 
@@ -20,11 +20,11 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 **升级顺序**　Rust 负责 [DSH](docs/dsh-event-projection.md) 和 [Claude Code](docs/runtime-events.md) 的原生活动映射。先升级 Worker，再更新 SDK 桥。回滚时先降级桥。事件和 ACK 继续使用 v1。旧版配置文件选模的原生绑定缺少路由证明，升级前请阅读[续接迁移说明](docs/host-native-resume.md)，避免自动重置后重复写入。
 
-**轻量接入**　[SDK 分入口与性能测量](docs/sdk-entrypoints.md) · [rc.4 升级注意事项](docs/releases/v0.8.0-rc.4.md)
+**轻量接入**　[SDK 分入口与性能测量](docs/sdk-entrypoints.md) · [rc.5 升级注意事项](docs/releases/v0.8.0-rc.5.md)
 
 ## 使用当前 main 快速开发
 
-**尚未发布的源码变更**　[排队与插入](docs/workspace-service.md)在认领时复查队首，结束时收口待处理请求。[运行时](docs/runtime-pool.md)在切换前验证目标配置、权限和容量。[长会话](docs/context.md)可以分页读取、追加单轮并复用摘要。升级 SQLite 上下文库前请先备份，停用旧写入方。旧标签不含这些变更。
+**rc.5 变更**　[排队与插入](docs/workspace-service.md)在认领时复查队首，结束时收口待处理请求。[运行时](docs/runtime-pool.md)在切换前验证目标配置、权限和容量。[长会话](docs/context.md)可以分页读取、追加单轮并复用摘要。升级 SQLite 上下文库前请先备份，停用旧写入方。旧标签不含这些变更。
 
 在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。
 

@@ -2,7 +2,7 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍现有的 Node 多配置进程池。
 
-候选版使用 Rust Worker 和 Node Client 0.8.0-rc.4、Host 0.6.0-rc.4。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
+候选版使用 Rust Worker 和 Node Client 0.8.0-rc.5、Host 0.6.0-rc.5。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
 
 **进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。
 
