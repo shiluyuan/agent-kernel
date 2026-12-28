@@ -21,6 +21,22 @@ pub fn valid_history_limit(max_bytes: usize, max_messages: usize) -> bool {
     (2..=HISTORY_BYTES).contains(&max_bytes) && max_messages <= HISTORY_MESSAGES
 }
 
+/// No execution can admit more than this many complete user/assistant pairs.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn context_tail(max_messages: usize) -> usize {
+    max_messages.min(HISTORY_MESSAGES) / 2
+}
+
+/// Never reuse a summary which includes turns now in the visible suffix.
+/// Return the next batch length, zero at completion, or -1 to restart.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn context_summary_batch(through: u32, omitted: u32) -> i32 {
+    match omitted.checked_sub(through) {
+        Some(remaining) => remaining.min(64) as i32,
+        None => -1,
+    }
+}
+
 /// Join two JSON arrays without splitting the next group. A worker without
 /// history reports zero bytes, while the SDK serializes an empty array as [].
 /// Return the new encoded length, or zero if the entire group cannot fit.
@@ -138,6 +154,17 @@ pub extern "C" fn context_token_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_plans_keep_pairs_and_reject_overlapping_checkpoints() {
+        assert_eq!(context_tail(1), 0);
+        assert_eq!(context_tail(5), 2);
+        assert_eq!(context_tail(usize::MAX), 64);
+        assert_eq!(context_summary_batch(0, u32::MAX), 64);
+        assert_eq!(context_summary_batch(55, 53), -1);
+        assert_eq!(context_summary_batch(55, 55), 0);
+        assert_eq!(context_summary_batch(55, 60), 5);
+    }
 
     #[test]
     fn joins_complete_groups_on_exact_byte_and_message_boundaries() {

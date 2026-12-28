@@ -79,10 +79,10 @@ JS
 | 操作 | 输入与状态 |
 | --- | --- |
 | `describeSession` | 传入 sessionId，按当前授权和执行返回可用功能。补充本轮只在掌握原生轮次的执行实例上展示，跨实例可按运行路由能力查询 |
-| `submitTurn` | sessionId、clientRequestId、text。默认直接发送，mode 可为 queue 或 insert。queue 追加到队尾，insert 插入当前排队队首。两者都保留当前执行，当前执行结束后再启动下一轮。返回排队回执 |
+| `submitTurn` | sessionId、clientRequestId、text。默认直接发送。`mode: "queue"` 排到队尾，返回 `queued`。`mode: "insert"` 把补充消息交给当前执行，返回注入回执。没有活动执行时返回 `STALE_LEASE` |
 | `getReceipt` | 同一操作者提供原 sessionId 和 clientRequestId。返回原回执或 null。不同意图复用同一 ID 会冲突 |
 | `submitControl` | 同时绑定 runId。approve 带 requestId 和 optionId，answer 带 requestId 和 answers，steer 带 expectedTurnId 和 text，cancel 绑定原运行。submitted 表示已登记，取消必须等已确认终态 |
-| `reorderQueuedTurn` | 传入 queueRequestId 和 beforeRequestId 或 afterRequestId，可带 readTurnWindow 返回的 queuedRevision。版本不一致时返回冲突，事务内重新排列当前操作者的排队轮次并返回新的 revision 与 position 列表 |
+| `reorderQueuedTurn` | 传入 queueRequestId 和 beforeRequestId 或 afterRequestId，将 readTurnWindow 返回的 queuedRevision 作为 expectedQueueRevision 传入。版本不一致时返回冲突，事务内重新排列当前操作者的排队轮次并返回新的 revision 与 position 列表 |
 | `cancelQueuedTurn` | 传入 queueRequestId。只撤销尚未开始的队列项，重复调用返回同一个 cancelled 回执 |
 | `readTurnWindow` | 最近 10 轮，携带交付概况、可读文件版本、queued 列表和 queuedRevision。旧游标失效时按 questionId 重新定位。大文件和过程详情分别按需获取 |
 
@@ -90,7 +90,9 @@ JS
 
 队列按数据库记录顺序处理，默认保留 24 小时。再次调度时重查权限、版本、实际输入和执行配置摘要。解析器应保持确定性且不执行外部写入。队列会在数据库暂存用户原文与引用，请为数据库设置适当的访问控制与保留策略。每个 Host 使用一个服务实例，默认每 500 毫秒检查一次。控制请求默认 60 秒过期。实例间使用同一 PostgreSQL 库，本机可用 SQLite。调度、续租、回收均依赖数据库时间。控制回执丢失时保留 unconfirmed，不自动重发已转交的决定。
 
-`insert` 是“下一条执行”，它只调整持久化队列顺序，不调用当前执行的 `steer`，也不会取消或改变当前 run。当前没有活动执行时，`insert` 与普通排队一样由调度器启动。`submitControl` 的 `steer` 仍然是独立的主动干预能力，只有用户明确选择中断或改写当前回合时才使用。拖动排序只允许修改仍处于 queued 状态的项，执行已登记或已经启动的项会返回失效错误。
+`readTurnWindow` 在同一个数据库快照中读取 `queued` 和 `queuedRevision`。拖动时传入 `expectedQueueRevision`，收到 `CONFLICT` 后重新读取窗口。省略前后锚点可把项目移到末尾。每次拖动只交换当前操作者自己的队列位置。移到原位或重复撤销不会增加版本。入队、出队、拒绝、过期、撤销和实际换序均会更新版本。此版本按会话生成，其他参与者写入也可能使其失效。
+
+调度器准备输入后，会在创建执行的同一事务中重新核对队首、请求签名和有效期。如果准备期间有人拖动或撤销了该项，旧的调度尝试会回滚，由下次调度按最新顺序处理。若希望某个排队任务下一轮优先执行，使用 `reorderQueuedTurn`。
 
 ## 中断、结果和续答
 
@@ -130,7 +132,18 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 
 `submitTurn` 的 `mode: "insert"` 不会创建下一轮，也不会唤醒新的模型回合。它把用户文本以 `source: "user"` 持久化到当前活动 run 的注入收件箱，按提交顺序保留。协商得到 `prompt-injection` 的本地适配器会按顺序调用 `run.inject`。Worker 产生最终 `prompt.injection` 时，宿主在写入事件的同一事务中更新对应租约和请求的回执。没有原生通道的适配器可调用 `readPromptInjections` 读取待处理文本，纳入模型请求后调用 `applyPromptInjection` 确认。
 
-回执使用 `delivery: "deferred"` 表示已持久化、尚未被模型请求消费，应用确认后变为 `state: "applied"`。引擎无法在当前请求动态改变上下文时，继续保留 deferred 状态，不伪装成已即时生效。适配器应使用客户端请求 ID 做幂等确认，避免进程重启时丢失或重复应用。
+仅当会话有活动执行、服务可接收请求，且用户同时具备提交与注入权限时，`describeSession.capabilities.insert` 才为真。应用可按此状态启用“立即插入”。跨实例提交时，由持有执行租约的实例投递。所有注入都绑定当前执行代次，即使后续复用相同的 `runId`，也无法读取或确认上一代遗留的消息。
+
+| 回执状态 | 含义 |
+| --- | --- |
+| `submitted` | 已存入收件箱，等待适配器读取或投递 |
+| `accepted` 且 `delivery: "deferred"` | 原生通道已暂收，仍需最终投递事件 |
+| `applied` | 已确认纳入上下文，不表示模型一定采纳了补充要求 |
+| `rejected` | 适配器或投递策略拒绝了请求 |
+| `expired` | 到期或执行结束时尚未投递 |
+| `unconfirmed` | 已尝试投递，结果尚无法确认，需核对回执。不要自动重发 |
+
+执行正常结束、取消或回收时，宿主会在同一事务中结算未完成的注入并清理待投递正文。早于 RPC 返回的最终事件仍然有效，延迟回调无法覆盖已提交的结果。适配器应按客户端请求 ID 幂等确认。升级前未绑定租约的历史记录一旦匹配到已结束的执行，也会从收件箱排除。
 
 `readPromptInjections` 先按参与者和 `runId` 筛选，再按提交顺序读取，默认 32 条，最多 128 条。读取不会延长有效期。确认时以数据库时钟为准，已到期或所绑定的原生租约已结束的待处理请求会返回 `CONFLICT`。重复确认已成功的请求仍返回原有 `applied` 回执。若曾发出请求但传输中断，超时后回执仍为 `unconfirmed`，需要核对投递结果。
 

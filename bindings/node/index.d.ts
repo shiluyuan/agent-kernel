@@ -220,6 +220,8 @@ export interface RuntimePoolOptions {
     claude?: Exclude<RuntimeMode, "shared">;
   };
   maxWorkers?: number;
+  /** Cap warm idle workers. Defaults to maxWorkers. Set to zero to disable retention. */
+  maxIdleWorkers?: number;
   maxActive?: number;
   maxPerOwner?: number;
   maxPerRuntime?: number;
@@ -228,24 +230,29 @@ export interface RuntimePoolOptions {
   idleMs?: number;
   maxUses?: number;
 }
+export interface RuntimeStats {
+  active: number;
+  pending: number;
+  workers: number;
+  idle: number;
+  retiring: number;
+  draining: boolean;
+  /** Lifetime queue exits, including cancelled and closed waiters. */
+  queue: {
+    waited: number;
+    totalWaitMs: number;
+    maxWaitMs: number;
+    timeouts: number;
+    /** Immediate capacity rejections, excluded from waited and duration. */
+    overflows: number;
+  };
+}
 export interface RuntimePool {
-  stats(): {
-    active: number;
-    pending: number;
-    workers: number;
+  stats(): RuntimeStats & {
     launched: number;
     reused: number;
     /** Worker exits with no clean OS status, including forced termination. */
     unconfirmedExits: number;
-    /** Lifetime queue exits, including cancelled and closed waiters. */
-    queue: {
-      waited: number;
-      totalWaitMs: number;
-      maxWaitMs: number;
-      timeouts: number;
-      /** Immediate capacity rejections, excluded from waited and duration. */
-      overflows: number;
-    };
     closed: boolean;
     runtimes: Array<{
       engine: Backend;
@@ -268,13 +275,14 @@ export interface KernelServerOptions extends Omit<RuntimePoolOptions, "modes" | 
   sessionOnly?: boolean;
   /** Aggregate soft limit for idle engine groups on Linux. Zero disables sampling. */
   idleRssMiB?: number;
-  maxIdleWorkers?: number;
 }
 export interface KernelServer {
+  /** Latest Rust scheduler snapshot. Reading an unused server never starts a process. */
+  stats(): Promise<RuntimeStats>;
   createClient(options: Pick<KernelClientOptions,
     "commitEvent" | "invokeTool" | "requestTimeoutMs" | "toolTimeoutMs" | "closeTimeoutMs"
   >): Promise<KernelClient>;
-  /** Drain existing channels. Close each client first. Reject on unconfirmed OS exit. */
+  /** Reject queued executions, drain active channels and await client close and confirmed OS exit. */
   close(): Promise<void>;
 }
 export function createKernelServer(options: KernelServerOptions): KernelServer;

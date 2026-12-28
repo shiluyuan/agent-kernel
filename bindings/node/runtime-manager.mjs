@@ -117,6 +117,7 @@ function profileIdentity(profile) {
  */
 export function createRuntimeManager({
   createClient,
+  previewContinuation,
   runtimePool,
   poolOptions,
   ownsPool,
@@ -341,6 +342,8 @@ export function createRuntimeManager({
         : portableTranscriptToHistory(options.transcript),
     );
     const start = continuationStart(options.start);
+    // Keep nested input identical between the preview and the subsequent start.
+    const spec = structuredClone(continuationSpec(start, next.options.runtimeSpec, history));
     optionalSignal(options.runtimeSignal);
     if (options.runtimeSignal?.aborted) throw managerError("RUNTIME_CANCELLED");
 
@@ -367,6 +370,13 @@ export function createRuntimeManager({
     let route;
     try {
       route = await resolveRoute(profile, { ...request, runtimeSignal });
+      if (previewContinuation) {
+        await interruptible(
+          runtimeSignal,
+          () => previewContinuation({ pool, route, identity: next.options, spec, signal: runtimeSignal, request }),
+          () => managerError(closed ? "RUNTIME_MANAGER_CLOSED" : "RUNTIME_CANCELLED"),
+        );
+      }
       if (closed) throw managerError("RUNTIME_MANAGER_CLOSED");
       if (runtimeSignal.aborted) throw managerError("RUNTIME_CANCELLED");
     } finally {
@@ -375,7 +385,7 @@ export function createRuntimeManager({
     let managedNext;
     try {
       managedNext = await admit(request, { previous, route });
-      await managedNext.client.start(continuationSpec(start, next.options.runtimeSpec, history));
+      await managedNext.client.start(spec);
       return managedNext;
     } catch (error) {
       await managedNext?.close().catch(() => {});

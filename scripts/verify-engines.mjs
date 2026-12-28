@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { selectEngines } from "./engine-selection.mjs";
 import { verifyComponents } from "./component-versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -27,37 +28,49 @@ function version(file) {
   }).trim();
 }
 try {
-  const manifest = await pkg(sdk);
-  if (
-    process.argv.length > 2 &&
-    !(process.argv.length === 3 && process.argv[2] === "--sdk-only")
-  )
-    throw Error("Usage: node scripts/verify-engines.mjs [--sdk-only]");
+  const engines = selectEngines(process.argv.slice(2));
   const binary = resolve(
     process.env.KERNEL_BIN ?? join(root, "bin/agent-kernel"),
   );
   const versions = await verifyComponents(root, version(binary));
-  for (const name of [
-    "@anthropic-ai/claude-agent-sdk",
-    "@deepseek-ai/dsh-sdk-client",
-  ]) {
-    versions[name] = (await pkg(join(modules, name))).version;
-    assert.equal(versions[name], manifest.dependencies[name]);
+  if (engines.packages.length) {
+    const manifest = await pkg(sdk);
+    for (const name of engines.packages) {
+      versions[name] = (await pkg(join(modules, name))).version;
+      assert.equal(versions[name], manifest.dependencies[name]);
+    }
   }
-  versions.dsh = version(join(modules, ".bin/dsh"));
-  assert.equal(versions.dsh, versions["@deepseek-ai/dsh-sdk-client"]);
-  const libc = process.report.getReport().header.glibcVersionRuntime
-    ? ""
-    : "-musl";
-  const native = join(
-    modules,
-    "@anthropic-ai/claude-agent-sdk-linux-" + process.arch + libc,
-  );
-  const claude = versions["@anthropic-ai/claude-agent-sdk"];
-  assert.equal((await pkg(native)).version, claude);
-  versions.claude = version(join(native, "claude"));
-  assert.equal(versions.claude, "2.1.348 (Claude Code)");
-  if (!process.argv.includes("--sdk-only")) {
+  if (engines.dsh) {
+    await import("../bridges/sdk-node/dsh.mjs");
+    await import("../bridges/sdk-node/dsh-host.mjs");
+    await import("../bridges/sdk-node/dsh-mcp.mjs");
+    // The native flock addon is lazy. Resolve it against a disposable home
+    // so a missing platform package fails here, before a real session resumes.
+    const { createHandoff } = await import("../bridges/sdk-node/dsh-handoff.mjs");
+    const handoff = await createHandoff(home);
+    try {
+      await handoff.acquire("engine-check");
+    } finally {
+      await handoff.close();
+    }
+    versions.dsh = version(join(modules, ".bin/dsh"));
+    assert.equal(versions.dsh, versions["@deepseek-ai/dsh-sdk-client"]);
+  }
+  if (engines.claude) {
+    await import("../bridges/sdk-node/claude.mjs");
+    const libc = process.report.getReport().header.glibcVersionRuntime
+      ? ""
+      : "-musl";
+    const native = join(
+      modules,
+      "@anthropic-ai/claude-agent-sdk-linux-" + process.arch + libc,
+    );
+    const claude = versions["@anthropic-ai/claude-agent-sdk"];
+    assert.equal((await pkg(native)).version, claude);
+    versions.claude = version(join(native, "claude"));
+    assert.equal(versions.claude, "2.1.348 (Claude Code)");
+  }
+  if (engines.codex) {
     const cli = resolve(
       process.env.KERNEL_CODEX_BIN ?? join(codex, "node_modules/.bin/codex"),
     );

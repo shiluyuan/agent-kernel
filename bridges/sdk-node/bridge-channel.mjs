@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+// Local SDK admission signal. Never trust a vendor error message or name.
+export class HandoffInterrupted extends Error {}
+
 // Shared bounds for scalar fields on the private SDK protocol. Never truncate
 // an opaque identity, which could make two observations share a key.
 export const field = (v, max = 512) =>

@@ -260,9 +260,15 @@ await manager.close();
 
 模型供应商和 Harness 是两个独立的选择维度。`RuntimeProfile.backend` 选择协议 Harness，例如 `codex`、`claude` 或 `dsh`。`RuntimeProfile.model` 和 `RuntimeProfile.reasoningEffort` 描述模型路由，由部署侧的模型网关映射到 OpenAI、Anthropic、DeepSeek 或 LiteLLM。Kernel 不把某个模型名绑定到某个 Harness。
 
-一轮已经结束后，如果产品要更换模型、Harness 或思考强度，使用 Manager 的 `continue`。它会先校验历史和取消信号，解析一次目标路由并检查 `binary`、`config`、`env` 的格式。解析失败或在此期间取消时，旧客户端仍可使用。关闭 Manager 会中止等待路由解析，迟到的结果不会创建客户端。回调应遵守收到的 `runtimeSignal`，及时释放自己占用的资源。
+一轮结束后，用 Manager 的 `continue` 更换模型、Harness 或思考强度。旧客户端在预检期间保持可用。预检分三步。
 
-检查通过后，Manager 保留会话名额，关闭旧客户端，再用持久化的对话历史打开新客户端并调用 `start`。配置文件读取、进程启动和实际执行仍可能在旧客户端关闭后失败。新的 execution 必须生成新的 `executionId`、`runId` 和 `epoch`。`nativeSessionId` 会被明确拒绝，避免把 Codex、Claude 和 DSH 的原生会话标识跨 Harness 复用。
+1. 校验历史和取消信号，复制启动参数，解析一次目标路由，检查配置文件和会话范围。
+2. 用目标二进制和目标配置启动短时 Rust 控制进程，调用 `run.preview` 检查同一份启动参数。它不占用池中执行名额，不启动模型、引擎或工具，也不产生执行事件。目标策略拒绝时返回 `RUNTIME_PREVIEW_REJECTED` 和可公开的 `reason`。
+3. 再次核对配置摘要，在 Rust 调度器内只读检查归还旧租约后能否立即接单或排队。队满时返回 `RUNTIME_BUSY` 和 `reason: "overflow"`，不改动进程、队列或统计。
+
+预检失败或取消时仍可使用旧客户端。关闭 Manager 会中止等待路由解析。回调应遵守 `runtimeSignal`，及时释放自己占用的资源。控制进程受客户端请求和关闭超时限制。
+
+预检通过后，Manager 保留会话名额，关闭旧客户端，再用持久化历史打开新客户端并调用 `start`。预检不预留调度容量，实际准入会再次检查。并发竞争、排队超时、配置替换和引擎启动失败仍可能发生，此时旧客户端已经关闭。生产部署应保持每个 revision 的文件不可变。新的 execution 必须生成新的 `executionId`、`runId` 和 `epoch`。Manager 拒绝跨 Harness 传递 `nativeSessionId`。
 
 ```js
 const nextProfile = createRuntimeProfile({

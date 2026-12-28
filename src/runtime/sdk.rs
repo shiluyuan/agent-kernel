@@ -16,6 +16,16 @@ async fn send(rpc: &mut Native, packet: Value) -> Result<()> {
         .context("SDK writer stalled")?
 }
 
+// An interruption while waiting for ownership occurs before native
+// admission. Never turn an uncertain cleanup or a later failure into a
+// reusable route. Older bridges report only their cleanup decision.
+fn reusable(frame: &Value) -> bool {
+    frame["clean"] == true
+        && frame
+            .get("handoffInterruptedAt")
+            .is_none_or(|phase| phase == "preparing")
+}
+
 // Never block sibling sessions on a stalled SDK consumer. A full inbox drops
 // only that route. Release still travels over the control channel.
 pub(super) async fn serve(
@@ -55,7 +65,7 @@ pub(super) async fn serve(
                 ensure!(frame.is_object(), "invalid SDK frame");
                 if frame["op"] == "released" {
                     if let Some(done) = pending.remove(channel) {
-                        let _ = done.send(frame["clean"] == true);
+                        let _ = done.send(reusable(&frame));
                     }
                 } else if let Some(sink) = routes.get_mut(channel)
                     && !sink.push(frame)
@@ -63,6 +73,33 @@ pub(super) async fn serve(
                     routes.remove(channel);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_clean_pre_admission_handoff_can_reuse_a_route() {
+        assert!(reusable(&json!({"clean":true})));
+        assert!(reusable(
+            &json!({"clean":true,"handoffInterruptedAt":"preparing"})
+        ));
+        assert!(!reusable(
+            &json!({"clean":false,"handoffInterruptedAt":"preparing"})
+        ));
+        for phase in [
+            json!("ready"),
+            json!("running"),
+            json!("ended"),
+            json!(null),
+            json!(1),
+        ] {
+            assert!(!reusable(
+                &json!({"clean":true,"handoffInterruptedAt":phase})
+            ));
         }
     }
 }

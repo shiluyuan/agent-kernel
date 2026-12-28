@@ -17,7 +17,7 @@ base="$stage/$name"
 mkdir -p "$base/bin" "$base/scripts" "$base/bridges/sdk-node" "$base/bridges/codex-cli" "$base/bindings/node" "$base/docs" "$base/examples"
 install -m 755 "$binary" "$base/bin/agent-kernel"
 cp README.md LICENSE "$base/"
-cp scripts/verify-engines.mjs scripts/component-versions.mjs "$base/scripts/"
+cp scripts/verify-engines.mjs scripts/install-engines.mjs scripts/engine-selection.mjs scripts/component-versions.mjs "$base/scripts/"
 # Pin the built worker and client separately. The target needs neither Cargo nor source.
 client_sha=$(sha256sum bindings/node/package.json | cut -d' ' -f1)
 printf '{"worker":"%s","clientManifestSha256":"%s"}\n' "$version" "$client_sha" > "$base/scripts/components.json"

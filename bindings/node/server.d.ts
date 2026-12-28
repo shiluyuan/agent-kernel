@@ -4,5 +4,5 @@ export {
 } from "./index.js";
 export type {
   KernelServer, KernelServerOptions, RuntimeManager, RuntimeManagerOptions, RuntimePool,
-  RuntimePoolOptions, RuntimeProfile, RuntimeProfileInput, ManagedRuntime,
+  RuntimePoolOptions, RuntimeStats, RuntimeProfile, RuntimeProfileInput, ManagedRuntime,
 } from "./index.js";

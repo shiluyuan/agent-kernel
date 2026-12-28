@@ -103,7 +103,7 @@ fn native_and_host_follow_the_same_admission_trace() {
         });
         assert_eq!(actual, expected, "native at {ms}");
         assert_eq!(host.poll(ms), expected, "host at {ms}");
-        assert_eq!(host.active(), native.state.active());
+        assert_eq!(host.stats(), native.state.stats(), "stats at {ms}");
         assert_eq!(
             host.next_delay(ms).map(|d| at(ms + d)),
             native.state.next_deadline()
@@ -203,7 +203,7 @@ async fn failed_exit_rejects_pending_and_buffered_before_siblings_drain() {
     };
     let (tx, rx) = mpsc::channel(16);
     let retired = watch::channel(false).0;
-    let driver = tokio::spawn(run(limits, rx, retired.clone()));
+    let driver = tokio::spawn(run(limits, rx, retired.clone(), Status::default()));
     let one = submit(&tx, "one").await.unwrap().unwrap();
     let two = submit(&tx, "two").await.unwrap().unwrap();
     let waiting = submit(&tx, "waiting");
@@ -231,7 +231,7 @@ async fn dropped_waiter_or_unused_permit_cannot_leak_an_engine_slot() {
         ..Limits::default()
     };
     let (tx, rx) = mpsc::channel(16);
-    let driver = tokio::spawn(run(limits, rx, watch::channel(false).0));
+    let driver = tokio::spawn(run(limits, rx, watch::channel(false).0, Status::default()));
     let first = submit(&tx, "one").await.unwrap().unwrap();
     drop(submit(&tx, "dropped"));
     let last = submit(&tx, "one");

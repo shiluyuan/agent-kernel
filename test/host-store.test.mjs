@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openSqliteStore, openPostgresStore } from "../bindings/host/store.mjs";
+import { createWorkspaceService, workspaceAccess } from "../bindings/host/workspace-service.mjs";
 
 const request = {
   ownerId: "owner",
@@ -92,6 +93,170 @@ for (const db of process.env.AGENT_HOST_TEST_PG_URL ? ["SQLite", "PostgreSQL"] :
     assert.equal(rows[2].clientRequestId, "original");
     assert.ok(rows[0].createdAt < rows[1].createdAt && rows[1].createdAt < rows[2].createdAt);
     assert.ok((await a.operations.queueRevision(actor)) >= revision + 2);
+  });
+
+  test(db + " queue revisions fence writers across actors, retries, expiry and admission", async (t) => {
+    const [a, b] = await connect(t, db);
+    const ops = a.operations;
+    const enqueue = (who, clientRequestId, options) => ops.enqueue(who, {
+      signature: clientRequestId,
+      receipt: { clientRequestId, sessionId: who.sessionId, state: "queued" },
+      body: { input: { text: clientRequestId } },
+      ttl: 60_000,
+      ...options,
+    });
+    await enqueue(actor, "a");
+    await enqueue({ ...actor, actorId: "other" }, "other");
+    await enqueue(actor, "b");
+    await enqueue(actor, "c");
+    const revision = await ops.queueRevision(actor);
+    await enqueue(actor, "b");
+    assert.equal(await b.operations.queueRevision(actor), revision);
+    const attempts = await Promise.allSettled([ops, b.operations].map((store, i) =>
+      store.reorderQueued(actor, {
+        queueRequestId: i ? "b" : "c", beforeRequestId: "a", expectedQueueRevision: revision,
+      })));
+    assert.equal(attempts.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(attempts.find((r) => r.status === "rejected").reason.code, "CONFLICT");
+    const snapshot = await ops.queueSnapshot(actor);
+    assert.ok(snapshot.revision > revision);
+    const [first] = await ops.waiting();
+    assert.equal(first.receipt.clientRequestId, snapshot.items[0].clientRequestId);
+    const submission = { receipt: first.receipt, signature: first.signature, queued: true };
+    const { lease } = await b.begin({ ...request, actorId: actor.actorId, submission });
+    const after = await ops.queueRevision(actor);
+    assert.ok(after > snapshot.revision);
+    assert.equal((await ops.cancelQueued(actor, {
+      queueRequestId: first.receipt.clientRequestId,
+    })).state, "accepted");
+    assert.equal(await ops.queueRevision(actor), after);
+    await a.finish(lease, "succeeded");
+    assert.equal((await ops.waiting())[0].scope.actorId, "other");
+    const expired = await enqueue(actor, "expired", { ttl: 0, expires: await ops.now() });
+    const snapshot2 = await b.operations.queueSnapshot(actor);
+    assert.ok(snapshot2.revision >= after + 2);
+    assert.equal((await ops.cancelQueued(actor, { queueRequestId: "expired" })).state, "expired");
+    assert.equal((await ops.receipt(actor, expired)).state, "expired");
+    assert.equal(await ops.queueRevision(actor), snapshot2.revision);
+  });
+
+  test(db + " recovery finalizes provisional handoffs and fences reused run ids", async (t) => {
+    const [a, b] = await connect(t, db);
+    const { lease } = await a.begin(request);
+    const ops = a.operations;
+    const durable = await injection(ops, lease.runId, "durable", { lease, deferred: true });
+    const pending = await injection(ops, lease.runId, "pending", { lease });
+    const inFlight = await injection(ops, lease.runId, "in-flight", { lease });
+    const [first, second] = await ops.waiting(lease);
+    assert.equal(await ops.claim(lease, first), true);
+    assert.equal(await ops.settle(first, "accepted", undefined, "deferred"), true);
+    assert.equal(await ops.claim(lease, second), true);
+    assert.equal((await b.operations.receipt(actor, pending)).state, "accepted");
+    assert.equal((await b.operations.receipt(actor, inFlight)).state, "unconfirmed");
+    await b.recover({ before: await ops.now() + 1000 });
+    assert.equal(await ops.settle(second, "applied", undefined, "applied"), false);
+    await a.begin({ ...next, runId: lease.runId });
+    for (const store of [ops, b.operations]) {
+      assert.equal((await store.receipt(actor, durable)).state, "expired");
+      assert.equal((await store.receipt(actor, pending)).state, "unconfirmed");
+      assert.equal((await store.receipt(actor, inFlight)).state, "unconfirmed");
+      assert.deepEqual(await store.promptInjections(actor, lease.runId), []);
+      await assert.rejects(store.applyPromptInjection(actor, durable), { code: "CONFLICT" });
+      await store.expire();
+    }
+  });
+
+  test(db + " authoritative injection delivery supersedes a lost RPC once", async (t) => {
+    const [a, b] = await connect(t, db);
+    const { lease } = await a.begin(request);
+    const item = await injection(a.operations, lease.runId, "lost-reply", { lease });
+    const [op] = await a.operations.waiting(lease);
+    assert.equal(await a.operations.claim(lease, op), true);
+    await a.operations.deferPromptInjection(actor, op, op.body);
+    const event = {
+      ...lease, type: "prompt.injection", scope: "run", runtimeSequence: "1",
+      eventVersion: 1, data: { clientRequestId: item.clientRequestId, state: "applied" },
+    };
+    assert.equal(await b.commit(lease, event), true);
+    assert.equal(await a.commit(lease, event), false);
+    assert.deepEqual(await b.operations.promptInjections(actor, lease.runId), []);
+    await a.finish(lease, "succeeded");
+    assert.deepEqual(await b.operations.receipt(actor, item), {
+      ...item, state: "applied", delivery: "applied",
+    });
+  });
+
+  test(db + " remote inserts reach only the owning instance and cannot outlive authorization", async (t) => {
+    const [owner, remote] = await connect(t, db);
+    const { lease } = await owner.begin(request);
+    const submitted = [];
+    const authorizing = Promise.withResolvers();
+    const task = {
+      lease, features: new Set(["prompt-injection"]),
+      client: {
+        async injectPrompt(text, clientRequestId) {
+          submitted.push([text, clientRequestId]);
+          return { state: "applied" };
+        },
+      },
+    };
+    const service = (api, authorize) => createWorkspaceService({
+      host: { [workspaceAccess]: api }, authorize, pollMs: 60_000,
+    });
+    const author = service({
+      store: remote, running: () => [], local: () => { throw Error("not local"); },
+    }, () => true);
+    const worker = service({
+      store: owner, running: () => [lease], local: () => task,
+    }, async (_s, action, p) => {
+      if (action === "promptInjection" && p.clientRequestId === "late") {
+        authorizing.resolve();
+        await remote.recover({ before: await remote.operations.now() + 1000 });
+      }
+      return true;
+    });
+    const push = (clientRequestId) => author.call(actor, "submitTurn", {
+      sessionId: actor.sessionId, text: clientRequestId, mode: "insert", clientRequestId,
+    });
+    const first = await push("initial");
+    assert.deepEqual(await push("initial"), first);
+    const second = await push("late");
+    await worker.flush();
+    await authorizing.promise;
+    await worker.close();
+    await author.close();
+    assert.deepEqual(submitted, [["initial", "initial"]]);
+    assert.equal((await remote.operations.receipt(actor, first)).state, "applied");
+    assert.equal((await remote.operations.receipt(actor, second)).state, "unconfirmed");
+    assert.deepEqual(await remote.operations.promptInjections(actor, lease.runId), []);
+  });
+
+  test(db + " concurrent cancellation and admission have one durable winner", async (t) => {
+    const [a, b] = await connect(t, db);
+    const queued = { clientRequestId: "race", sessionId: actor.sessionId, state: "queued" };
+    await a.operations.enqueue(actor, {
+      signature: "race", receipt: queued, body: { input: { text: "race" } }, ttl: 60_000,
+    });
+    const [start, cancel] = await Promise.allSettled([
+      a.begin({
+        ...request, actorId: actor.actorId,
+        submission: { signature: "race", receipt: queued, queued: true },
+      }),
+      b.operations.cancelQueued(actor, { queueRequestId: "race" }),
+    ]);
+    assert.equal(cancel.status, "fulfilled");
+    assert.deepEqual(await a.operations.receipt(actor, queued), cancel.value);
+    const { active } = await b.history(actor);
+    if (cancel.value.state === "cancelled") {
+      assert.equal(start.status, "rejected");
+      assert.equal(start.reason.code, "BUSY");
+      assert.equal(active, null);
+    } else {
+      assert.equal(cancel.value.state, "accepted");
+      assert.equal(start.status, "fulfilled");
+      assert.deepEqual(active, start.value.lease);
+    }
+    assert.deepEqual(await b.operations.queued(actor), []);
   });
 
   test(db + " filters the injection inbox by run before applying the page limit", async (t) => {
@@ -376,3 +541,77 @@ if (process.env.AGENT_HOST_TEST_PG_URL) {
     }
   });
 }
+
+test("SQLite upgrade reconciles legacy unbound inbox rows and a missing queue clock", async (t) => {
+  const path = await temporary(t);
+  const a = await openSqliteStore(path);
+  const { lease } = await a.begin(request);
+  const old = await injection(a.operations, lease.runId, "old", { lease, deferred: true });
+  const uncertain = await injection(a.operations, lease.runId, "uncertain", { lease, deferred: true });
+  const accepted = await injection(a.operations, lease.runId, "accepted", { lease });
+  const [op] = await a.operations.waiting(lease);
+  await a.operations.claim(lease, op);
+  await a.operations.settle(op, "accepted", undefined, "deferred");
+  await a.operations.enqueue(actor, {
+    signature: "queued", receipt: { sessionId: actor.sessionId, clientRequestId: "queued", state: "queued" },
+    body: { input: { text: "retained" } }, ttl: 60_000,
+  });
+  await a.operations.enqueue(actor, {
+    signature: "second", receipt: { sessionId: actor.sessionId, clientRequestId: "second", state: "queued" },
+    body: { input: { text: "newer" } }, ttl: 60_000,
+  });
+  await a.close();
+  // Shape left by a previous host version after a completed or recovered run.
+  const control = new DatabaseSync(path);
+  t.after(() => control.close());
+  control.exec(`UPDATE ak_host_v1_operations SET lease_key=NULL,state='submitted' WHERE state='deferred';
+    UPDATE ak_host_v1_operations SET created=123 WHERE state='queued';
+    DROP TABLE ak_host_v1_queue_clock;`);
+  control.prepare("UPDATE ak_host_v1_operations SET receipt=? WHERE request_id='uncertain'")
+    .run(JSON.stringify({ ...uncertain, state: "unconfirmed" }));
+  const b = await openSqliteStore(path);
+  t.after(() => b.close());
+  const ops = b.operations;
+  assert.equal((await ops.receipt(actor, uncertain)).state, "unconfirmed");
+  assert.deepEqual((await ops.promptInjections(actor, lease.runId)).map((item) => item.clientRequestId),
+    ["old", "uncertain"]);
+  const snapshot = await ops.queueSnapshot(actor);
+  assert.equal(snapshot.items[0].text, "retained");
+  assert.ok(snapshot.revision >= snapshot.items[0].createdAt);
+  const moved = await ops.reorderQueued(actor, {
+    queueRequestId: "second", beforeRequestId: "queued", expectedQueueRevision: snapshot.revision,
+  });
+  assert.deepEqual(await ops.queued(actor), moved.items);
+  assert.deepEqual(moved.items.map((row) => row.clientRequestId), ["second", "queued"]);
+  control.exec(`UPDATE ak_host_v1_runs SET status='interrupted';
+    UPDATE ak_host_v1_sessions SET active_lease=NULL;`);
+  for (const sweep of [false, true]) {
+    if (sweep) await ops.expire();
+    assert.deepEqual(await ops.promptInjections(actor, lease.runId), []);
+    assert.equal((await ops.receipt(actor, old)).state, "expired");
+    assert.equal((await ops.receipt(actor, uncertain)).state, "unconfirmed");
+    assert.equal((await ops.receipt(actor, accepted)).state, "unconfirmed");
+    await assert.rejects(ops.applyPromptInjection(actor, old), { code: "CONFLICT" });
+  }
+  assert.equal(control.prepare("SELECT COUNT(*) AS n FROM ak_host_v1_operations WHERE kind='injection' AND body IS NOT NULL").get().n, 0);
+});
+
+test("SQLite rolls back both run closure and inbox settlement after an interrupted commit", async (t) => {
+  const path = await temporary(t);
+  const store = await openSqliteStore(path);
+  t.after(() => store.close());
+  const { lease } = await store.begin(request);
+  const item = await injection(store.operations, lease.runId, "close", { lease, deferred: true });
+  const control = new DatabaseSync(path);
+  t.after(() => control.close());
+  control.exec(`CREATE TRIGGER fail_close BEFORE UPDATE ON ak_host_v1_sessions
+    WHEN NEW.active_lease IS NULL BEGIN SELECT RAISE(ABORT, 'fault'); END`);
+  await assert.rejects(store.finish(lease, "succeeded"), /fault/);
+  assert.deepEqual((await store.history(actor)).active, lease);
+  assert.equal((await store.operations.receipt(actor, item)).state, "submitted");
+  assert.equal((await store.operations.promptInjections(actor, lease.runId)).length, 1);
+  control.exec("DROP TRIGGER fail_close");
+  await store.finish(lease, "succeeded");
+  assert.equal((await store.operations.receipt(actor, item)).state, "expired");
+  assert.deepEqual(await store.operations.promptInjections(actor, lease.runId), []);
+});

@@ -8,6 +8,7 @@ import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   createCanonicalEventLog,
+  createKernelClient,
   createKernelServer,
   createRuntimePool,
 } from "../bindings/node/index.mjs";
@@ -16,6 +17,9 @@ import {
   serverChannelReserve,
   serverLimits,
 } from "../bindings/node/protocol.generated.mjs";
+
+import { createMultiplexWorker } from "../bindings/node/runtime-pool.mjs";
+import { connect } from "../bindings/node/runtime-connection.mjs";
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
 const peer = resolve(import.meta.dirname, "fixtures/pool-peer.mjs");
@@ -184,7 +188,7 @@ test("generated limits match CLI flags and validate synchronously in both APIs",
     for (const value of [rule.min - 1, rule.max + 1, null, 1.5, "2"]) {
       const opts = { [name]: value };
       assert.throws(() => createKernelServer({ binary, config, ...opts }), RangeError);
-      if (name !== "maxIdleWorkers" && name !== "idleRssMiB")
+      if (name !== "idleRssMiB")
         assert.throws(() => createRuntimePool(opts), RangeError);
     }
   }
@@ -226,16 +230,29 @@ test("shared siblings, independent cancel, ordered replay and immutable startup 
 });
 
 test("queue admits the next eligible session, supports cancellation and fails closed at capacity", async (t) => {
-  const { start } = await setup(t, { maxActive: 1, maxPending: 1 });
+  const { service, start } = await setup(t, { maxActive: 1, maxPending: 1 });
+  assert.equal((await service.stats()).workers, 0);
   const first = await start("first", "hold");
   await until(first.accepted);
   const queued = await start("waiting");
   const denied = await start("refused");
-  assert.equal((await denied.finish("failed")).reason, "backpressure");
+  const rejection = await denied.finish("failed");
+  assert.equal(rejection.reason, "backpressure");
+  assert.deepEqual(rejection.admission, { reason: "overflow", waitMs: 0 });
+  const [snapshot, copy] = await Promise.all([service.stats(), service.stats()]);
+  assert.equal(snapshot.active, 1);
+  assert.equal(snapshot.pending, 1);
+  assert.equal(snapshot.queue.overflows, 1);
+  assert.equal(snapshot.queue.waited, 0);
+  snapshot.queue.overflows = 99;
+  assert.equal(copy.queue.overflows, 1);
   assert.equal(denied.engine(), undefined);
   await queued.cancel();
   await queued.finish("cancelled");
   assert.equal(queued.engine(), undefined);
+  const after = await service.stats();
+  assert.equal(after.pending, 0);
+  assert.equal(after.queue.waited, 1);
   for (const { events } of [denied, queued]) {
     assert.deepEqual(events.map(e => e.type), ["run.closed"]);
     const log = createCanonicalEventLog(events[0]);
@@ -251,14 +268,18 @@ test("queue admits the next eligible session, supports cancellation and fails cl
 });
 
 test("same-session timeout never starts a second writer", async (t) => {
-  const { start } = await setup(t, { waitMs: 60 });
+  const { service, start } = await setup(t, { waitMs: 60 });
   const first = await start("s", "hold");
   await until(first.accepted);
   const second = await start("s");
-  assert.equal(
-    (await second.finish("failed")).reason,
-    "runtime admission timeout",
-  );
+  const denial = await second.finish("failed");
+  assert.equal(denial.reason, "runtime admission timeout");
+  assert.equal(denial.admission.reason, "timeout");
+  assert.ok(denial.admission.waitMs >= 60);
+  assert.deepEqual((await service.stats()).queue, {
+    waited: 1, totalWaitMs: denial.admission.waitMs, maxWaitMs: denial.admission.waitMs,
+    timeouts: 1, overflows: 0,
+  });
   assert.equal(second.engine(), undefined);
   await first.cancel();
   await first.finish("cancelled");
@@ -436,3 +457,85 @@ test(
     );
   },
 );
+
+test("legacy unmarked server channels keep the original closed event shape", async (t) => {
+  const { config } = await setup(t);
+  const exited = Promise.withResolvers();
+  const worker = createMultiplexWorker(
+    { bin: binary, path: config, env: {}, executionMs: 15000 },
+    () => {}, exited.resolve,
+    ["server", "--stdio", "--config", config, "--max-active", "1", "--max-pending", "0"],
+  );
+  const clients = [];
+  const runtimePool = { [connect]: () => worker.open({}) };
+  const events = [];
+  async function start(sessionId) {
+    const client = await createKernelClient({
+      config, binary, runtimePool, commitEvent: e => events.push(e),
+    });
+    clients.push(client);
+    await client.start({ executionId: randomUUID(), epoch: "1", runId: randomUUID(),
+      sessionId, input: "hold", policyRef: "main", workspaceRef: "w", backend: "dsh",
+      requiredCapabilities: ["stream"] });
+    return client;
+  }
+  try {
+    await start("held");
+    await until(() => events.some(e => e.type === "run.input_accepted"));
+    const denied = await start("denied");
+    assert.deepEqual((await denied.completion).data, {
+      outcome: "failed", reason: "backpressure", cleanup: "confirmed",
+    });
+  } finally {
+    worker.retire();
+    await Promise.allSettled(clients.map(c => c.close()));
+    assert.equal(await exited.promise, 0);
+  }
+});
+
+test("zero-backlog native route switch leaves the resident shared engine intact", async (t) => {
+  const { service, start } = await setup(t, {
+    maxWorkers: 1, maxActive: 3, maxPerRuntime: 3, maxPending: 0,
+  });
+  const resident = await start("a");
+  await resident.finish();
+  const sibling = await start("b", "hold");
+  await until(sibling.accepted);
+  const rejected = await start("a", "new", { policyRef: "other" });
+  assert.deepEqual((await rejected.finish("failed")).admission,
+    { reason: "overflow", waitMs: 0 });
+  assert.equal((await service.stats()).retiring, 0);
+  const peer = await start("c");
+  await peer.finish();
+  assert.equal(peer.engine(), sibling.engine());
+  await sibling.cancel();
+  await sibling.finish("cancelled");
+});
+
+test("server close rejects waiting work, preserves active lanes and exposes draining stats", async (t) => {
+  const { service, start } = await setup(t, { maxActive: 1 });
+  const held = await start("held", "hold");
+  await until(held.accepted);
+  const queued = await start("queued");
+  for (let tries = 0; (await service.stats()).pending !== 1; tries++) {
+    assert.ok(tries < 100);
+    await wait(10);
+  }
+  const closing = service.close();
+  assert.equal(closing, service.close());
+  const end = await queued.finish("failed");
+  assert.equal(end.reason, "server draining");
+  assert.equal(end.admission.reason, "draining");
+  const stats = await service.stats();
+  assert.equal(stats.draining, true);
+  assert.equal(stats.active, 1);
+  assert.equal(stats.pending, 0);
+  assert.equal(stats.queue.waited, 1);
+  assert.equal(stats.queue.totalWaitMs, end.admission.waitMs);
+  assert.equal(stats.retiring, 1);
+  assert.equal(queued.engine(), undefined);
+  await held.cancel();
+  await held.finish("cancelled");
+  await closing;
+  await assert.rejects(service.stats(), { code: "RUNTIME_CLOSED" });
+});

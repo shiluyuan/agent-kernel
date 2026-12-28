@@ -155,6 +155,7 @@ pub async fn run(s: Session) {
 }
 pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
     use crate::server::Target;
+    let report_admission = matches!(&target, Some(Target::Server(m)) if m.report_admission);
     let mut admission = None;
     let mut lease = None;
     let mut process = None;
@@ -219,6 +220,7 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
             _ => anyhow::bail!("unsupported backend"),
         }
     };
+    let mut admission_failure = None;
     let (outcome, reason) = tokio::select! {
         biased;
         _=s.cancelled()=>("cancelled",None),
@@ -233,7 +235,12 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
             } else {
                 match result {
                     Ok(Ok(outcome)) => (outcome,None),
-                    Ok(Err(e)) => ("failed",Some(e.to_string())),
+                    Ok(Err(e)) => {
+                        if report_admission && let Some(failure) = e.downcast_ref::<crate::server::AdmissionFailure>() {
+                            admission_failure = Some(json!({"reason":failure.reason,"waitMs":failure.wait_ms}));
+                        }
+                        ("failed",Some(e.to_string()))
+                    },
                     Err(_) => ("interrupted",Some("execution deadline exceeded".into())),
                 }
             }
@@ -268,6 +275,9 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
     let mut result = json!({"outcome":if clean{outcome}else{"interrupted"},"cleanup":if clean{"confirmed"}else{"unconfirmed"}});
     if let Some(why) = reason {
         result["reason"] = json!(why.chars().take(400).collect::<String>());
+    }
+    if let Some(failure) = admission_failure {
+        result["admission"] = failure;
     }
     let _ = s.emit("run.closed", result).await;
 }

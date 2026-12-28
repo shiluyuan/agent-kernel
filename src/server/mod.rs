@@ -8,14 +8,15 @@ mod scheduler;
 use crate::{
     config::{Config, Launch},
     host::pooled,
+    policy::pool::host::Stats,
     runtime::{self, Pool},
 };
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufRead, AsyncWrite},
-    sync::{mpsc, oneshot, watch},
+    sync::{Notify, mpsc, oneshot, watch},
     time::Instant,
 };
 
@@ -40,11 +41,14 @@ where
     let capacity = limits.max_active + limits.max_pending + CHANNEL_RESERVE;
     let (tx, rx) = mpsc::channel(capacity);
     let retired = watch::channel(false).0;
-    let scheduler = tokio::spawn(scheduler::run(limits, rx, retired.clone()));
+    let status = Status::default();
+    let scheduler = tokio::spawn(scheduler::run(limits, rx, retired.clone(), status.clone()));
     let manager = Manager {
         tx,
         limits,
         retired,
+        status,
+        report_admission: false,
     };
     let result = pooled::multiplex(
         config,
@@ -81,7 +85,46 @@ pub(crate) struct Manager {
     tx: mpsc::Sender<Request>,
     limits: Limits,
     retired: watch::Sender<bool>,
+    status: Status,
+    pub(crate) report_admission: bool,
 }
+
+#[derive(Clone, Default)]
+struct Status {
+    snapshot: Arc<std::sync::Mutex<Stats>>,
+    cancelled: Arc<Notify>,
+    drain: Arc<Notify>,
+}
+
+// A cancelled acquire drops the oneshot receiver. Wake the scheduler even if
+// no other request, release or timeout would cause it to purge that waiter.
+struct WakeOnDrop(Option<Arc<Notify>>);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        if let Some(notify) = self.0.take() {
+            notify.notify_one();
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct AdmissionFailure {
+    pub reason: &'static str,
+    pub wait_ms: u64,
+}
+
+impl std::fmt::Display for AdmissionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self.reason {
+            "timeout" => "runtime admission timeout",
+            "overflow" => "backpressure",
+            _ => "server draining",
+        })
+    }
+}
+
+impl std::error::Error for AdmissionFailure {}
 
 struct Request {
     session: String,
@@ -93,6 +136,14 @@ struct Request {
 }
 
 impl Manager {
+    pub(crate) fn request_drain(&self) {
+        self.status.drain.notify_one();
+    }
+
+    pub(crate) fn stats(&self) -> Stats {
+        *self.status.snapshot.lock().expect("runtime stats")
+    }
+
     pub(crate) async fn acquire(&self, c: &Launch) -> Result<Permit> {
         let shared = !self.limits.session_only
             && crate::protocol::driver(&c.spec.backend)
@@ -104,6 +155,7 @@ impl Manager {
         } else {
             None
         };
+        let mut wake = WakeOnDrop(Some(self.status.cancelled.clone()));
         let (reply, result) = oneshot::channel();
         let request = Request {
             session: c.spec.session_id.clone(),
@@ -119,8 +171,16 @@ impl Manager {
         };
         self.tx
             .try_send(request)
-            .map_err(|_| anyhow::anyhow!("backpressure"))?;
-        result.await.context("server stopped")?
+            .map_err(|error| AdmissionFailure {
+                reason: match error {
+                    mpsc::error::TrySendError::Full(_) => "overflow",
+                    mpsc::error::TrySendError::Closed(_) => "draining",
+                },
+                wait_ms: 0,
+            })?;
+        let permit = result.await.context("server stopped")?;
+        wake.0 = None;
+        permit
     }
 }
 

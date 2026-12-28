@@ -24,6 +24,8 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 ## 使用当前 main 快速开发
 
+**尚未发布的源码变更**　[排队与插入](docs/workspace-service.md)在认领时复查队首，结束时收口待处理请求。[运行时](docs/runtime-pool.md)在切换前验证目标配置、权限和容量。[长会话](docs/context.md)可以分页读取、追加单轮并复用摘要。升级 SQLite 上下文库前请先备份，停用旧写入方。旧标签不含这些变更。
+
 在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。
 
 ```bash
@@ -35,6 +37,8 @@ export KERNEL_BIN="$PWD/target/release/agent-kernel"
 node examples/quickstart.mjs
 node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
 ```
+
+只部署一个引擎时，在干净目录把上面的 `npm ci` 替换为 `node scripts/install-engines.mjs --engine dsh`，再运行 `node scripts/verify-engines.mjs --engine dsh`。同样支持 `claude`、`codex` 或 `all`。按需安装时只运行相应引擎的测试。详见[首次运行](docs/first-run.md)。
 
 Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。修改 `src/policy/` 后重跑 `node scripts/build-policy.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
 

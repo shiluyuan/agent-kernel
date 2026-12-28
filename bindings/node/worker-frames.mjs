@@ -5,7 +5,7 @@ export const FRAME_LIMIT = 2 * 1024 * 1024;
 
 // Serialize at submission, even when a previous write is still pending. The
 // caller may mutate the original object immediately after issuing a request.
-export function frameTransport({ input, read, channel, onStart }) {
+export function frameTransport({ input, read, channel, onStart, reportAdmission }) {
   const prefix =
     channel === undefined ? "" : `{"channel":${JSON.stringify(channel)},"frame":`;
   function send(frame, encoded) {
@@ -13,9 +13,12 @@ export function frameTransport({ input, read, channel, onStart }) {
       // Tool replies are already encoded and checked by dispatchHostTool.
       // Only that private path may supply a pre-encoded JSON line.
       let line = encoded;
-      if (line === undefined)
-        line = JSON.stringify(prefix ? { channel, frame } : frame);
-      else if (prefix) line = prefix + line + "}";
+      if (line === undefined) {
+        const envelope = prefix ? { channel, frame } : frame;
+        if (prefix && reportAdmission && frame.method === "kernel.initialize")
+          envelope.reportAdmission = true;
+        line = JSON.stringify(envelope);
+      } else if (prefix) line = prefix + line + "}";
       if (Buffer.byteLength(line) > FRAME_LIMIT)
         throw Error(
           prefix ? "Runtime envelope too large" : "Worker frame too large",

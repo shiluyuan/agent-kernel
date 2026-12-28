@@ -165,3 +165,21 @@ test("bundle imports and session resources agree on logical references and dupli
   const normalized = validateAgentBundle({ ...bundle, resources: [file] });
   assert.deepEqual(normalized.resources, manager.openSession("session", [file]).resources);
 });
+
+test("the receipt belongs to the original operation even if the caller changes its request during claim", async (t) => {
+  const { store, lease } = await open(t);
+  const call = { ...source, operationId: "op", callId: "c", tool: "write", input: { n: 1 } };
+  const expected = structuredClone(call);
+  let dispatched;
+  const handle = createToolHandler(store, lease, (request) => {
+    dispatched = structuredClone(request);
+    return { status: "succeeded", output: request.input.n };
+  });
+  const result = handle(call, new AbortController().signal);
+  call.operationId = "other";
+  call.input.n = 2;
+  assert.equal((await result).output, 1);
+  assert.deepEqual(dispatched, expected);
+  assert.equal((await store.toolReceipt(lease, "op")).status, "succeeded");
+  assert.equal(await store.toolReceipt(lease, "other"), null);
+});

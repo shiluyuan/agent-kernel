@@ -61,7 +61,7 @@ export async function endpoint(mode) {
     });
     if (responses)
       return sendTextResponse(res, input.model, expected, requests.length);
-    if (mode === "claude-rejected") {
+    if (mode === "claude-rejected" || mode === "dsh-rejected") {
       res.writeHead(403, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -84,13 +84,14 @@ export async function endpoint(mode) {
       stop_sequence: null,
       usage: { input_tokens: 8, output_tokens: 0 },
     };
+    const stopReason = mode === "dsh-limit" ? "max_tokens" : "end_turn";
     if (!input.stream) {
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({
           ...msg,
           content: [{ type: "text", text: expected }],
-          stop_reason: "end_turn",
+          stop_reason: stopReason,
         }),
       );
       return;
@@ -114,7 +115,7 @@ export async function endpoint(mode) {
       { type: "content_block_stop", index: 0 },
       {
         type: "message_delta",
-        delta: { stop_reason: "end_turn", stop_sequence: null },
+        delta: { stop_reason: stopReason, stop_sequence: null },
         usage: { output_tokens: 3 },
       },
       { type: "message_stop" },

@@ -1,6 +1,6 @@
-use super::{Limits, Permit, Pool, Release, Request, memory};
+use super::{AdmissionFailure, Limits, Permit, Pool, Release, Request, Status, memory};
 use crate::policy::pool::state::{self, Action, Job, Slot, State};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};
 use tokio::{
@@ -44,6 +44,10 @@ impl Job for Waiting {
     fn idle_until(last: Instant, ms: u64) -> Instant {
         last + Duration::from_millis(ms)
     }
+    fn elapsed_ms(now: Instant, deadline: Instant, budget: u64) -> u64 {
+        now.saturating_duration_since(deadline - Duration::from_millis(budget))
+            .as_millis() as u64
+    }
 }
 
 struct Scheduler {
@@ -63,17 +67,21 @@ struct Scheduler {
 
 impl Scheduler {
     fn new(limits: Limits, releases: mpsc::UnboundedSender<Release>) -> Self {
+        let mut state = State::new(state::Limits {
+            workers: limits.max_workers,
+            active: limits.max_active,
+            per_owner: limits.max_active,
+            pending: limits.max_pending,
+            uses: limits.max_uses,
+            idle_ms: limits.idle_ms,
+            wait_ms: limits.wait_ms,
+        });
+        if let Some(max) = limits.max_idle_workers {
+            state.set_max_idle(max);
+        }
         Self {
             limits,
-            state: State::new(state::Limits {
-                workers: limits.max_workers,
-                active: limits.max_active,
-                per_owner: limits.max_active,
-                pending: limits.max_pending,
-                uses: limits.max_uses,
-                idle_ms: limits.idle_ms,
-                wait_ms: limits.wait_ms,
-            }),
+            state,
             pools: HashMap::new(),
             next: 0,
             releases,
@@ -217,33 +225,33 @@ impl Scheduler {
                     .and_then(Option::as_ref)
                     .is_some_and(|p| *p.retired.borrow());
         }
-        if let Some(max) = self.limits.max_idle_workers
-            && self.state.slots.len() > max
-        {
-            let idle = self.idle_lru();
-            let excess = idle.len().saturating_sub(max);
-            for slot in idle.into_iter().take(excess) {
-                slot.retiring = true;
-            }
-        }
         if stopping {
-            for job in self.state.drain() {
-                let _ = job.request.reply.send(Err(anyhow!("server draining")));
+            for (job, wait_ms) in self.state.drain(now) {
+                let _ = job.request.reply.send(Err(AdmissionFailure {
+                    reason: "draining",
+                    wait_ms,
+                }
+                .into()));
             }
         } else {
-            self.state.retain(|job| !job.request.reply.is_closed());
+            self.state
+                .retain(Some(now), |job| !job.request.reply.is_closed());
             while let Some(action) = self.state.poll(now) {
-                let (job, error) = match action {
+                let (job, reason) = match action {
                     Action::Grant { job, slot } => {
                         self.grant(job, slot);
                         continue;
                     }
                     // The slot stays in the state machine until shutdown completes.
                     Action::Retire(_) => continue,
-                    Action::Timeout(job) => (job, "runtime admission timeout"),
-                    Action::Overflow(job) => (job, "backpressure"),
+                    Action::Timeout(job) => (job, "timeout"),
+                    Action::Overflow(job) => (job, "overflow"),
                 };
-                let _ = job.request.reply.send(Err(anyhow!(error)));
+                let _ = job.request.reply.send(Err(AdmissionFailure {
+                    reason,
+                    wait_ms: self.state.last_wait_ms,
+                }
+                .into()));
             }
         }
         let sample = self.memory_deadline(now);
@@ -270,28 +278,37 @@ pub(super) async fn run(
     limits: Limits,
     mut requests: mpsc::Receiver<Request>,
     retired: watch::Sender<bool>,
+    status: Status,
 ) -> Result<()> {
     let (releases, mut returned) = mpsc::unbounded_channel();
     let mut scheduler = Scheduler::new(limits, releases);
     let mut stopping = false;
+    let mut drain_requested = false;
     loop {
-        if scheduler.failed && !stopping {
+        if (scheduler.failed || drain_requested) && !stopping {
             requests.close();
             // Closing a receiver does not reject the messages it already
             // buffered. Resolve these before waiting on any active siblings.
             while let Ok(request) = requests.try_recv() {
-                let _ = request.reply.send(Err(anyhow!("server draining")));
+                let _ = request.reply.send(Err(AdmissionFailure {
+                    reason: "draining",
+                    wait_ms: 0,
+                }
+                .into()));
             }
             retired.send_replace(true);
             stopping = true;
         }
         let deadline = scheduler.schedule(stopping);
+        *status.snapshot.lock().expect("runtime stats") = scheduler.state.stats();
         if stopping && scheduler.state.slots.is_empty() {
             break;
         }
         tokio::select! {
             biased;
+            _ = status.drain.notified(), if !stopping => drain_requested = true,
             Some(release) = returned.recv() => scheduler.release(release),
+            _ = status.cancelled.notified() => {},
             Some(done) = scheduler.draining.join_next(), if !scheduler.draining.is_empty() => {
                 let (id, clean) = done?;
                 scheduler.failed |= !clean;

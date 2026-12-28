@@ -7,9 +7,9 @@ import { mkdir, open, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tryLockExclusive } from "@deepseek-ai/node-addon-system/flock";
+import { HandoffInterrupted } from "./bridge-channel.mjs";
 
-// Raised only while waiting for ownership, before a native session is opened.
-export class HandoffInterrupted extends Error {}
+export { HandoffInterrupted };
 
 const flags = constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW;
 const contention = (e) => ["EAGAIN", "EWOULDBLOCK"].includes(e.code);

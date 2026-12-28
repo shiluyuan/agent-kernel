@@ -81,7 +81,39 @@ export interface ContextDatabase {
   };
 }
 
+export interface ContextPage {
+  /** Exclusive ordinal for the next (older) page, or undefined at the beginning. */
+  nextBefore?: number;
+  turns: ContextTurn[];
+  totalTurns: number;
+  revision: number;
+}
+
+export interface StoredContextOptions extends Omit<ContextOptions, "summarize"> {
+  expectedRevision?: number;
+  incrementalSummary?: {
+    /** Change this key when the model, prompt, or summary policy changes. */
+    key: string;
+    summarize: (args: {
+      previous?: string;
+      turns: readonly Readonly<ContextTurn>[];
+      maxBytes: number;
+      signal?: AbortSignal;
+    }) => string | Promise<string>;
+  };
+}
+
 export interface ContextStore {
+  loadPage(scope: ContextScope, options?: {
+    before?: number;
+    limit?: number;
+    expectedRevision?: number;
+  }): ContextPage | undefined;
+  /** A duplicate with identical content returns the unchanged revision. */
+  append(scope: ContextScope, turn: ContextTurn, expectedRevision?: number): number;
+  prepare(
+    scope: ContextScope, spec: Execution, options?: StoredContextOptions,
+  ): Promise<Awaited<ReturnType<SessionContext["prepare"]>> | undefined>;
   load(
     scope: ContextScope,
   ): { context: SessionContext; revision: number } | undefined;

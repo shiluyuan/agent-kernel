@@ -265,20 +265,18 @@ export function createWorkspaceService({
     if (p.limit !== undefined && (!Number.isSafeInteger(p.limit) || p.limit < 1 || p.limit > 128))
       fail("INVALID_INPUT");
   }
-  async function injectPrompt(s, p, signature = digest(["promptInjection", p])) {
+  async function injectPrompt(s, p, signature = digest(["promptInjection", p]), target) {
     validatePromptInjection(p);
     await guard(s, "promptInjection", p);
-    const { active } = await store.history(s, { limit: 1 });
-    if (!active || active.runId !== p.runId) fail("STALE_LEASE");
     const old = await ops.receipt(s, p, signature);
     if (old) return old;
-    // A runtime that explicitly advertises promptInjection can receive the
-    // durable item through dispatch. Other adapters consume the same item via
-    // readPromptInjections at their next model step, so it stays deferred.
-    let lease;
+    const active = target ?? (await store.history(s, { limit: 1 })).active;
+    if (!active || active.runId !== p.runId) fail("STALE_LEASE");
+    // All items are generation-bound. A remote owner decides whether it
+    // supports native dispatch; a known local adapter can defer directly.
+    let deferred = false;
     try {
-      const task = api.local(s, p.runId);
-      if (canInject(task)) lease = task.lease;
+      deferred = !canInject(api.local(s, p.runId));
     } catch {}
     const receipt = {
       sessionId: s.sessionId,
@@ -297,7 +295,8 @@ export function createWorkspaceService({
         source: "user",
       },
       receipt,
-      ...(lease ? { lease } : {}),
+      lease: active,
+      deferred,
       ttl: queueMs,
     });
   }
@@ -308,7 +307,7 @@ export function createWorkspaceService({
       runId: active.runId,
       clientRequestId: p.clientRequestId,
       text: p.text,
-    }, signature);
+    }, signature, active);
   }
   async function readPromptInjections(s, p) {
     validatePromptInjection({ ...p, clientRequestId: p.clientRequestId ?? "read-" + randomUUID(), text: p.text ?? "read" });
@@ -346,7 +345,6 @@ export function createWorkspaceService({
           signature,
           body: { input: p, binding: ready.binding },
           receipt: { ...receipt, state: "queued" },
-          position: p.mode === "insert" ? "next" : "back",
           ttl: queueMs,
         });
       }
@@ -418,12 +416,16 @@ export function createWorkspaceService({
       if ((await ops.now()) >= op.expires) return ops.settle(op, "expired");
       const t = api.local(s, p.runId);
       if (t.lease !== lease || t.settled || t.stopping) fail("STALE_LEASE");
+      if (op.kind === "injection") await guard(s, "promptInjection", p);
+      else {
+        await guard(s, "submitControl", p);
+        await guard(s, p.type, p);
+      }
+      // Authorization may have awaited external work. Recheck the generation
+      // and the TTL immediately before handing work to the running adapter.
       if (!(await store.heartbeat(lease))) fail("STALE_LEASE");
       if ((await ops.now()) >= op.expires || t.settled || t.stopping) fail("STALE_LEASE");
-      const opId = commandKey(s, p);
-      let state = "accepted";
       if (op.kind === "injection") {
-        await guard(s, "promptInjection", p);
         if (!canInject(t)) fail("UNSUPPORTED");
         started = true;
         const result = await t.client.injectPrompt(p.text, p.clientRequestId);
@@ -436,8 +438,8 @@ export function createWorkspaceService({
         else await ops.settle(op, "accepted", undefined, "deferred");
         return;
       }
-      await guard(s, "submitControl", p);
-      await guard(s, p.type, p);
+      const opId = commandKey(s, p);
+      let state = "accepted";
       if (p.type === "cancel") {
         started = true;
         await host.cancel(s, p.runId);
@@ -683,7 +685,9 @@ export function createWorkspaceService({
             (await permits(s, "submitControl", p)) &&
             (await permits(s, "steer", p)),
           insert:
-            !api.draining && (await permits(s, "submitTurn", { ...p, mode: "insert" })),
+            !api.draining && !!active &&
+            (await permits(s, "submitTurn", { ...p, mode: "insert" })) &&
+            (await permits(s, "promptInjection", { ...p, runId: active.runId })),
           promptInjection:
             !!active && (await permits(s, "promptInjection", { ...p, runId: active.runId })),
           share: await permits(s, "createAnswerShare", p),
@@ -713,8 +717,9 @@ export function createWorkspaceService({
       }
       if (method === "readTurnWindow") {
         out.pendingRequests = await allowedPending(out.pendingRequests);
-        out.queued = await ops.queued(s);
-        out.queuedRevision = await ops.queueRevision(s);
+        const snapshot = await ops.queueSnapshot(s);
+        out.queued = snapshot.items;
+        out.queuedRevision = snapshot.revision;
         const current = await store.history(s, { limit: 1 });
         if (current.active?.runId) out.promptInjections = await ops.promptInjections(s, current.active.runId);
         const summaries = await store.results.summaries(

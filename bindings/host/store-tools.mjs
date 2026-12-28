@@ -1,5 +1,6 @@
 import { validToolReply, toolReplyStatuses } from "./contracts.generated.mjs";
 import { digest, fail, id, identity, json, key } from "./store-values.mjs";
+import { toolAdmission, settleReceipt } from "./tool-policy.mjs";
 import { saveToolOutput } from "./results-data.mjs";
 
 function receipt(row) {
@@ -26,8 +27,9 @@ export function tools(tx, lockSession) {
       await lockSession(q, lease, !reconcile);
       const [row] = await q(select, ...op);
       if (!row) fail("NOT_FOUND");
-      if (row.status === status && row.result === encoded) return false;
-      if (row.status !== (reconcile ? "unknown" : "pending")) fail("CONFLICT");
+      const decision = settleReceipt(row, reconcile, row.status === status && row.result === encoded);
+      if (decision < 0) fail("CONFLICT");
+      if (decision === 0) return false;
       await q(
         `UPDATE ak_host_v1_tools SET status=?, result=?
                WHERE lease_key=? AND operation_id=?`,
@@ -52,10 +54,9 @@ export function tools(tx, lockSession) {
       return tx(async (q) => {
         await lockSession(q, lease);
         const [row] = await q(select, ...op);
-        if (row) {
-          if (row.request_hash !== hash) fail("CONFLICT");
-          return { claimed: false, ...receipt(row) };
-        }
+        const action = toolAdmission(row, row?.request_hash === hash, false, row?.result != null);
+        if (action === "conflict") fail("CONFLICT");
+        if (action !== "dispatch") return { claimed: false, ...receipt(row) };
         await q(
           `INSERT INTO ak_host_v1_tools(lease_key,operation_id,request_hash,status)
                  VALUES(?,?,?,'pending')`,
@@ -76,7 +77,7 @@ export function tools(tx, lockSession) {
         await lockSession(q, lease);
         const [row] = await q(select, ...op);
         if (!row) fail("NOT_FOUND");
-        if (row.status !== "pending") fail("CONFLICT");
+        if (settleReceipt(row, false, false) !== 1) fail("CONFLICT");
         const result = await saveToolOutput(q, lease, operationId, body);
         await q(
           `UPDATE ak_host_v1_tools SET status=?, result=?

@@ -4,7 +4,8 @@ import { sourceError } from "./contracts.generated.mjs";
 import { policy } from "./rust-policy.mjs";
 import { deadline, sqlite, postgres } from "./store-sql.mjs";
 import { createMemoryStore, verifyMemoryFence } from "./store-memories.mjs";
-import { attachSubmission, createOperations, settlePromptDelivery } from "./operations.mjs";
+import { attachSubmission, createOperations } from "./operations.mjs";
+import { closeInjections, settlePromptDelivery } from "./operations-injections.mjs";
 import { projectWorkspace } from "./store-workspace-index.mjs";
 import { createWorkspaceStore } from "./workspace-store.mjs";
 import { createSupervisorStore } from "./supervisor-store.mjs";
@@ -82,6 +83,7 @@ async function closeRun(db, q, lease, row, status, events, native = null, confir
     token,
   );
   await q("UPDATE ak_host_v1_runs SET status=? WHERE lease_key=?", status, token);
+  await closeInjections(q, lease, db.lock);
   const legacy = await settleNative(q, lease, status, native, next, confirmed);
   await q(
     `UPDATE ak_host_v1_sessions SET active_lease=NULL, lease_ms=NULL, cursor_seq=?,
@@ -245,7 +247,7 @@ function create(db) {
         );
         await q("UPDATE ak_host_v1_runs SET through_seq=? WHERE lease_key=?", seq, token);
         if (fact.scope === "run" && fact.type === "prompt.injection")
-          await settlePromptDelivery(q, token, fact.data);
+          await settlePromptDelivery(q, token, fact.data, db.lock);
         // ACK of run.closed must imply a visible terminal event, a released
         // lease and the matching resume binding even if the process dies now.
         if (close) {

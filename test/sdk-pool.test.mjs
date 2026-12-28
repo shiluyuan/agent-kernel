@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,7 +11,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import { endpoint } from "./fixtures/model-endpoint.mjs";
 
-async function bridge(t, backend, origin) {
+async function bridge(t, backend, origin, dshHome) {
   const root = await mkdtemp(join(tmpdir(), "kernel-sdk-pool-"));
   const cwd = join(root, "workspace");
   await mkdir(cwd);
@@ -30,7 +30,7 @@ async function bridge(t, backend, origin) {
           ? {
               DSH_BASE_URL: origin,
               DEEPSEEK_API_KEY: "local",
-              DSH_HOME: join(root, "dsh"),
+              DSH_HOME: dshHome ?? join(root, "dsh"),
             }
           : {
               ANTHROPIC_BASE_URL: origin,
@@ -320,6 +320,34 @@ test(
     assert.equal(model.bodies.length, 1);
   },
 );
+
+test("DSH reports an interrupted ownership wait without retiring a healthy pool", { timeout: 30000 }, async (t) => {
+  const { createHandoff } = await import("../bridges/sdk-node/dsh-handoff.mjs");
+  const home = await mkdtemp(join(tmpdir(), "kernel-writer-"));
+  const model = await localModel(t);
+  const open = await bridge(t, "dsh", model.origin, home);
+  const owner = await createHandoff(home);
+  t.after(async () => {
+    await owner.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const sessionId = "writer-with-an-existing-lock";
+  await owner.acquire(sessionId);
+  const waiting = open("waiting", sessionId);
+  const requests = join(home, ".agent-kernel", "dsh-v1", "requests");
+  for (let n = 0; n < 500 && !(await readdir(requests)).length; n++)
+    await wait(20);
+  assert.equal((await readdir(requests)).length, 1);
+  await waiting.release(true);
+  assert.equal((await waiting.get("released")).handoffInterruptedAt, "preparing");
+  assert.deepEqual(await readdir(requests), []);
+  assert.deepEqual(model.bodies, []);
+  const next = open("next");
+  await next.start("marker-A");
+  await next.expectCompleted();
+  await next.release();
+  assert.equal(model.bodies.length, 1);
+});
 
 test("DSH release revokes old stream and callback keys even when the same session reopens", async (t) => {
   const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");

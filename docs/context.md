@@ -133,3 +133,36 @@ const next = extractContextHighlights({
 例如，先说「验收编号为 A。」再问「验收编号改为 B？！」，当前约定仍为 A。「编号改为 B？输出格式改为 PDF。」只更新输出格式。连续句末标点只要含有 `?` 或 `？`，该句就不会生成更正、撤回、待办或偏好候选。Markdown 引用行和围栏代码同样跳过。原文仍可通过会话记录查看。
 
 `summarizeUserContext`、`userContextChanges`、`extractContextHighlights` 和 `isContextCorrection` 共用这套分句规则。更新客户端不会自动恢复已被旧解析结果覆盖的值。宿主应在原会话的授权范围内按消息顺序重建受影响的摘要和索引，保留隐藏记录及旧数据的可见性边界，同一事务提交索引与处理位置。原始来源不可用时保持缺失，避免猜测旧值。
+
+## 长会话的分页和增量摘要
+
+在当前 main 中，`createContextStore(db)` 可以直接从 SQLite 准备下一轮。展示历史用 `loadPage`，一次按时间正序返回 1 至 256 轮，默认 64。下一页传入 `nextBefore` 和同一 `expectedRevision`。游标为 `undefined` 时已经到达最早一轮。若翻页期间发生写入，刷新首页后再读。
+
+```js
+const recent = store.loadPage(scope, { limit: 32 });
+if (recent) {
+  const { execution } = await store.prepare(scope, spec, {
+    expectedRevision: recent.revision,
+    maxMessages: 32,
+    summaryBytes: 2048,
+    incrementalSummary: {
+      key: "project-summary-v1",
+      summarize: ({ previous, turns, maxBytes, signal }) =>
+        summarizeProject({ previous, turns, maxBytes, signal }),
+    },
+  });
+  await worker.start(execution);
+  const end = await worker.completion;
+  if (end.data.outcome === "succeeded") {
+    const assistant = await readFinalReply(spec.executionId, spec.epoch);
+    store.append(scope, { id: spec.executionId, user: spec.input, assistant }, recent.revision);
+  }
+}
+```
+
+- `store.append(scope, turn, revision)` 无需加载其余历史，首次写入传 0。版本匹配且 ID、内容均相同时返回原版本。修改同一 ID 的内容会报错。已有内存上下文继续使用 `save`，同一对象的连续保存只插入新增轮次并更新元数据。外层事务回滚后，重新加载再合并本地未提交轮次。完整导出、分支和编辑记忆仍可使用 `load`。
+- `store.prepare` 默认只读预算容纳的最近完整问答，最多 64 轮。启用摘要后，Rust 计算省略的前缀和每批范围。每批最多 64 轮，宿主提供的 `summarizeProject` 合并上一次摘要与新增轮次，按前文的 JSON 字节限制返回文本。宿主负责模型输入限制，超长单轮可在回调内继续拆分。调用期间不持有本模块的数据库事务。
+- 每个作用域保留一个已完成批次的检查点。变更模型、模板、权限或摘要用途时更换 `key`。预算变化导致新窗口与旧摘要重叠时重新摘要。替换整份历史会清理检查点。写入竞争、取消和超限结果不会覆盖后续版本。摘要含会话数据，备份与删除时按原文权限处理。
+- 旧版 `agent_context_v1` 可读。首次成功写入同一作用域时，在一个保存点内迁移至 v2 表并移除旧行。外部事务回滚可撤销迁移。迁移前备份数据库，停止旧写入方，统一更新所有进程。降级必须恢复备份，旧代码无法读取 v2。旧数据在迁移前仍需解析完整快照。
+
+回归入口为 `node --test test/context.test.mjs test/context-store.test.mjs`。真实模型路径见 [Luna 验收](luna-acceptance.md)。

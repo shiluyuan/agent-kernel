@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { hashCanonical } from "./canonical-json.mjs";
 import { runtimeBinding } from "./runtime-binding.mjs";
-import { connect } from "./runtime-connection.mjs";
+import { connect, preflight } from "./runtime-connection.mjs";
 import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
 import { drivers, executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
 
@@ -27,6 +27,13 @@ function integer(n, min, max, message = "Invalid runtime pool limit") {
 export function runtimeLimit(name, value, message) {
   const rule = serverLimits[name];
   return integer(value === undefined ? rule.default : value, rule.min, rule.max, message);
+}
+
+export function maxIdleLimit(options, workers) {
+  const maxIdle = options.maxIdleWorkers === undefined
+    ? workers : runtimeLimit("maxIdleWorkers", options.maxIdleWorkers);
+  if (maxIdle > workers) throw RangeError("maxIdleWorkers cannot exceed maxWorkers");
+  return maxIdle;
 }
 
 export function workerExecutionMs(seconds, message) {
@@ -170,6 +177,27 @@ export function createMultiplexWorker(
     stdio: ["pipe", "pipe", "ignore"],
   });
   const channels = new Map();
+  // Management reads are coalesced, time bounded and never consume a lane.
+  let reading;
+  function finishRead(failure, stats) {
+    if (!reading) return;
+    clearTimeout(reading.timer);
+    if (failure) reading.reject(failure);
+    else reading.resolve(stats);
+    reading = undefined;
+  }
+  function stats() {
+    if (stopping) return Promise.reject(error("RUNTIME_CLOSED"));
+    if (!reading) {
+      const channel = randomUUID();
+      const timer = setTimeout(() => finishRead(error("RUNTIME_STATS_TIMEOUT")), 5000);
+      reading = { ...Promise.withResolvers(), timer, channel };
+      child.stdin.write(JSON.stringify({ channel, stats: true }) + "\n", (e) => {
+        if (e) transportLost();
+      });
+    }
+    return reading.promise;
+  }
   let stopping = false,
     retired = false,
     quarantined = false,
@@ -192,6 +220,7 @@ export function createMultiplexWorker(
   function stop() {
     if (stopping) return;
     stopping = true;
+    finishRead(error("RUNTIME_CLOSED"));
     clearTimeout(drainTimer);
     child.stdin.end();
     if (quarantined) return terminate();
@@ -239,6 +268,7 @@ export function createMultiplexWorker(
   child.stdin.on("error", transportLost);
   child.once("close", (code) => {
     stopping = retired = true;
+    finishRead(error("RUNTIME_CLOSED"));
     clearTimeout(drainTimer);
     clearTimeout(deadline);
     clearTimeout(killTimer);
@@ -247,6 +277,8 @@ export function createMultiplexWorker(
   });
   readWorkerFrames(child.stdout, (packet) => {
     if (packet.retire === true) retire();
+    if (reading && packet.channel === reading.channel && packet.stats)
+      return finishRead(null, packet.stats);
     if (typeof packet.channel !== "string" && packet.retire !== true)
       throw Error("A pooled worker with the matching protocol is required");
     const lane = channels.get(packet.channel);
@@ -257,6 +289,15 @@ export function createMultiplexWorker(
   }).then(transportLost, transportLost);
   return {
     retire,
+    stats,
+    drain() {
+      if (!retired && channels.size) {
+        child.stdin.write(JSON.stringify({ channel: randomUUID(), drain: true }) + "\n", (e) => {
+          if (e) transportLost();
+        });
+      }
+      retire();
+    },
     get retired() {
       return retired;
     },
@@ -310,6 +351,7 @@ export function createMultiplexWorker(
         frames: frameTransport({
           input,
           channel,
+          reportAdmission: route.reportAdmission,
           onStart() {
             if (started) return;
             started = nativePossible = true;
@@ -343,6 +385,8 @@ export function createRuntimePool(options = {}) {
   const { modes: overrides = {} } = options;
   const limit = (name) => runtimeLimit(name, options[name]);
   const maxActive = limit("maxActive");
+  const maxWorkers = limit("maxWorkers");
+  const maxIdle = maxIdleLimit(options, maxWorkers);
   const { maxPerOwner = maxActive } = options;
   integer(maxPerOwner, 1, maxActive);
   const maxPerRuntime = limit("maxPerRuntime");
@@ -351,11 +395,11 @@ export function createRuntimePool(options = {}) {
   for (const [engine, requested] of Object.entries(modes))
     selectMode(scheduler, engine, requested);
   scheduler.pool_init(
-    limit("maxWorkers"), maxActive, maxPerOwner, limit("maxPending"),
+    maxWorkers, maxActive, maxPerOwner, limit("maxPending"),
     limit("maxUses"), limit("idleMs"), limit("waitMs"),
   );
+  scheduler.pool_max_idle(maxIdle);
   const slots = new Map(), pending = new Map();
-  const queue = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
   const drained = Promise.withResolvers();
   let serial = 0, launched = 0, reused = 0, unconfirmedExits = 0;
   let closed = false, scheduled = false, timer;
@@ -367,12 +411,24 @@ export function createRuntimePool(options = {}) {
     queueMicrotask(schedule);
   }
 
-  function launch(id, route) {
+  function setKeys(route) {
+    // Only fixed-size digests cross into Wasm. Never retain a view across growth.
+    const offset = scheduler.pool_keys();
+    new Uint8Array(scheduler.memory.buffer, offset, 96).set(
+      Buffer.from(route.owner + route.session + route.key, "hex"),
+    );
+  }
+
+  function verifyRevision(route) {
     // The configuration may have been replaced while the request was queued.
     // Hosts must still keep each revision immutable for the worker's lifetime.
     let current;
     try { current = hash(readFileSync(route.path)); } catch { /* fail closed */ }
     if (current !== route.configHash) throw error("RUNTIME_CONFIG_CHANGED");
+  }
+
+  function launch(id, route) {
+    verifyRevision(route);
     const exit = (code) => {
       if (code !== 0) unconfirmedExits++;
       scheduler.pool_exit(id);
@@ -413,11 +469,9 @@ export function createRuntimePool(options = {}) {
         continue;
       }
       const job = pending.get(ticket);
-      const waitMs = job.leaveQueue(now, id === -3);
       if (id === -2 || id === -3) {
         const reason = id === -3 ? "timeout" : "overflow";
-        if (id === -3) queue.timeouts++;
-        else queue.overflows++;
+        const waitMs = scheduler.pool_last_wait_ms();
         job.settle(Object.assign(error("RUNTIME_BUSY"), { reason, waitMs }));
         continue;
       }
@@ -447,6 +501,20 @@ export function createRuntimePool(options = {}) {
   }
 
   return Object.freeze({
+    async [preflight](request) {
+      if (closed) throw error("RUNTIME_CLOSED");
+      const route = await describe(request, modes, maxPerRuntime, scheduler);
+      if (closed) throw error("RUNTIME_CLOSED");
+      route.check(request.spec);
+      return () => {
+        if (closed) throw error("RUNTIME_CLOSED");
+        if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
+        verifyRevision(route);
+        setKeys(route);
+        if (!scheduler.pool_can_replace(route.capacity, route.mode === "ephemeral", performance.now()))
+          throw Object.assign(error("RUNTIME_BUSY"), { reason: "overflow", waitMs: 0 });
+      };
+    },
     async [connect](request) {
       if (closed) throw error("RUNTIME_CLOSED");
       const route = await describe(request, modes, maxPerRuntime, scheduler);
@@ -455,17 +523,6 @@ export function createRuntimePool(options = {}) {
       if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
       const ticket = ++serial;
       return new Promise((resolve, reject) => {
-        // Use the scheduler's monotonic millisecond clock. Stop measuring at
-        // the decision, before file verification or a synchronous spawn.
-        let queued = false;
-        function leaveQueue(now, timeout = false) {
-          if (!queued && !timeout) return 0;
-          const waitMs = now - submitted;
-          queue.waited++;
-          queue.totalWaitMs += waitMs;
-          queue.maxWaitMs = Math.max(queue.maxWaitMs, waitMs);
-          return waitMs;
-        }
         function settle(e, lane) {
           pending.delete(ticket);
           route.signal?.removeEventListener("abort", abort);
@@ -473,28 +530,27 @@ export function createRuntimePool(options = {}) {
           else resolve(lane);
         }
         function abort() {
-          scheduler.pool_cancel(ticket);
-          leaveQueue(Math.trunc(performance.now()));
+          scheduler.pool_cancel(ticket, performance.now());
           settle(error("RUNTIME_CANCELLED"));
           changed();
         }
         route.signal?.addEventListener("abort", abort, { once: true });
-        pending.set(ticket, { route, settle, leaveQueue });
-        // Only fixed-size digests cross into Wasm. Never cache a view across growth.
-        const offset = scheduler.pool_keys();
-        new Uint8Array(scheduler.memory.buffer, offset, 96).set(
-          Buffer.from(route.owner + route.session + route.key, "hex"),
-        );
+        pending.set(ticket, { route, settle });
+        setKeys(route);
         const submitted = Math.trunc(performance.now());
         scheduler.pool_submit(ticket, route.capacity, route.mode === "ephemeral", submitted);
         schedule();
-        queued = pending.has(ticket);
       });
     },
     stats() {
+      const offset = scheduler.pool_stats();
+      const [active, waiting, workers, idle, retiring, draining,
+        waited, totalWaitMs, maxWaitMs, timeouts, overflows] =
+        new Float64Array(scheduler.memory.buffer, offset, 11);
       return {
-        active: scheduler.pool_active(), pending: pending.size, workers: slots.size,
-        launched, reused, unconfirmedExits, closed, queue: { ...queue },
+        active, pending: waiting, workers, idle, retiring, draining: !!draining,
+        launched, reused, unconfirmedExits, closed,
+        queue: { waited, totalWaitMs, maxWaitMs, timeouts, overflows },
         runtimes: Array.from(slots, ([id, { worker, engine, mode }]) => ({
           engine, mode, active: worker.size,
           uses: scheduler.pool_uses(id), retiring: worker.retired,
@@ -502,13 +558,11 @@ export function createRuntimePool(options = {}) {
       };
     },
     close() {
+      if (closed) return drained.promise;
       closed = true;
       clearTimeout(timer);
-      for (const [ticket, job] of pending) {
-        scheduler.pool_cancel(ticket);
-        job.leaveQueue(Math.trunc(performance.now()));
-        job.settle(error("RUNTIME_CLOSED"));
-      }
+      scheduler.pool_drain(performance.now());
+      for (const job of pending.values()) job.settle(error("RUNTIME_CLOSED"));
       for (const { worker } of slots.values()) worker.retire();
       changed();
       return drained.promise;

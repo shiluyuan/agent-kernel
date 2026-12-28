@@ -241,3 +241,69 @@ fn driver_mode_can_only_be_narrowed_and_single_use_routes_never_pool() {
         );
     }
 }
+
+#[test]
+fn rejected_switches_cannot_retire_a_shared_or_idle_slot() {
+    for pending in [0, 1] {
+        let mut pool = HostPool::new(Limits {
+            workers: 1,
+            pending,
+            ..limits()
+        });
+        start(&mut pool, request(1, 1, 1, 1), 1, 0);
+        start(&mut pool, request(2, 1, 2, 1), 1, 1);
+        let before = pool.stats();
+        assert_eq!(pool.can_replace(request(9, 1, 1, 2), 2), pending == 1);
+        assert!(pool.can_replace(request(9, 1, 1, 1), 2));
+        assert_eq!(pool.stats(), before);
+        assert_eq!(pool.uses(1), 2);
+        pool.release(1, 2);
+        if pending == 1 {
+            pool.submit(request(3, 1, 2, 1), 3);
+            assert_eq!(pool.poll(3), None);
+        }
+        pool.submit(request(4, 1, 1, 2), 4);
+        assert_eq!(pool.poll(4), Some(Busy(4)));
+        assert!(!pool.retiring(1));
+        start(&mut pool, request(5, 1, 3, 1), 1, 5);
+        pool.release(5, 6);
+        pool.cancel_at(3, 7);
+        pool.release(2, 8);
+        if pending == 0 {
+            pool.submit(request(6, 1, 1, 2), 9);
+            assert_eq!(pool.poll(9), Some(Busy(6)));
+            assert_eq!(pool.stats().idle, 1);
+            start(&mut pool, request(7, 1, 1, 1), 1, 10);
+        }
+    }
+}
+
+#[test]
+fn shared_metrics_account_for_cancellation_expiry_and_drain_once() {
+    let mut pool = HostPool::new(Limits {
+        active: 1,
+        ..limits()
+    });
+    start(&mut pool, request(1, 1, 1, 1), 1, 0);
+    for id in 2..=3 {
+        pool.submit(request(id, 1, 1, 1), id.into());
+        assert_eq!(pool.poll(id.into()), None);
+    }
+    pool.submit(request(4, 1, 1, 1), 4);
+    assert_eq!(pool.poll(4), Some(Busy(4)));
+    assert_eq!(pool.last_wait_ms(), 0);
+    pool.cancel_at(2, 6);
+    assert_eq!(pool.poll(55), Some(Busy(3)));
+    assert_eq!(pool.last_wait_ms(), 52);
+    pool.submit(request(5, 1, 1, 1), 56);
+    assert_eq!(pool.poll(56), None);
+    pool.drain(60);
+    pool.drain(65);
+    let s = pool.stats();
+    assert!(s.draining);
+    assert_eq!((s.active, s.retiring, s.pending), (1, 1, 0));
+    assert_eq!(s.queue.waited, 3);
+    assert_eq!(s.queue.max_wait_ms, 52);
+    assert_eq!(s.queue.total_wait_ms, 60);
+    assert_eq!((s.queue.timeouts, s.queue.overflows), (1, 1));
+}

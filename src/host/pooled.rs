@@ -140,6 +140,26 @@ where
             let frame = packet.get_mut("frame").map(Value::take).unwrap_or_default();
             let id = packet["channel"].as_str().context("missing channel")?;
             ensure!(uuid::Uuid::try_parse(id).is_ok(), "invalid channel");
+            // Management requests never consume execution lanes. Older servers
+            // ignore unknown non-initialize envelopes on a fresh channel.
+            if frame.is_null()
+                && !channels.contains_key(id)
+                && let Target::Server(manager) = &pool
+            {
+                if packet["drain"] == true {
+                    manager.request_drain();
+                    continue;
+                }
+                if packet["stats"] != true {
+                    continue;
+                }
+                writer
+                    .send(wire::Frame::encode(
+                        &json!({"channel":id,"stats":manager.stats()}),
+                    )?)
+                    .await?;
+                continue;
+            }
             let closing = packet["close"] == true;
             let lane = if let Some(lane) = channels.get_mut(id) {
                 lane
@@ -158,9 +178,15 @@ where
                     continue;
                 }
                 let (tx, rx) = mpsc::channel(128);
+                // Older hosts validate run.closed with a closed schema. Only
+                // opted-in channels may receive structured admission details.
+                let mut target = pool.clone();
+                if let Target::Server(manager) = &mut target {
+                    manager.report_admission = packet["reportAdmission"] == true;
+                }
                 jobs.spawn(connection(
                     config.clone(),
-                    Some(pool.clone()),
+                    Some(target),
                     id.to_owned(),
                     rx,
                     writer.clone(),

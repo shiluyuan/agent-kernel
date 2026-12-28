@@ -32,6 +32,21 @@ export class DeepSeekHarness {
           send("session.event", {
             event: { type, data: { extra: "PRIVATE", ...data } },
           });
+        if (input.startsWith("native-")) {
+          const finishReason = input.slice("native-".length);
+          event("turn/start", { turn: 1 });
+          for (const step of [1, 2]) {
+            event("step/start", { turn: 1, step });
+            // The installed SDK writes bare step/end in a finally block.
+            event("step/end", { turn: 1, step });
+            event("step/end", { turn: 1, step });
+          }
+          event("turn/end", {
+            turn: 1,
+            reason: { kind: finishReason, error: "PRIVATE" },
+          });
+          return { sessionId, events: [], finishReason };
+        }
         send("session.status", { sessionId: "other", status: "idle" });
         send("subagent.started", {
           parentSessionId: "other",

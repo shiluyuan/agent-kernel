@@ -7,6 +7,7 @@ import {
   error,
   createMultiplexWorker,
   runtimeLimit,
+  maxIdleLimit,
   workerExecutionMs,
 } from "./runtime-pool.mjs";
 import { serverChannelReserve, serverLimits } from "./protocol.generated.mjs";
@@ -30,13 +31,12 @@ export function kernelServer(
     runtimeLimit(name, value, "Invalid server limit " + name);
     argv.push(serverLimits[name].flag, String(value));
   }
-  if (options.maxIdleWorkers > (options.maxWorkers ?? serverLimits.maxWorkers.default))
-    throw RangeError("maxIdleWorkers cannot exceed maxWorkers");
+  maxIdleLimit(options, options.maxWorkers ?? serverLimits.maxWorkers.default);
   // A single startup read for the outer transport watchdog. No reads,
   // environment hashing or execution/history copies on subsequent turns.
   const seconds = JSON.parse(readFileSync(path, "utf8")).timeoutSeconds;
   const executionMs = workerExecutionMs(seconds, "Invalid timeoutSeconds");
-  const route = { bin, path, env: { ...env }, executionMs };
+  const route = { bin, path, env: { ...env }, executionMs, reportAdmission: true };
   const capacity =
     (options.maxActive ?? serverLimits.maxActive.default) +
     (options.maxPending ?? serverLimits.maxPending.default) +
@@ -47,11 +47,20 @@ export function kernelServer(
     [connect]() {
       if (closing || worker?.retired) throw error("RUNTIME_CLOSED");
       worker ??= createMultiplexWorker(route, () => {}, exit.resolve, argv);
-      if (worker.size >= capacity) throw error("RUNTIME_BUSY");
+      if (worker.size >= capacity)
+        throw Object.assign(error("RUNTIME_BUSY"), { reason: "overflow", waitMs: 0 });
       return Object.assign(worker.open({}), { executionMs: route.executionMs });
     },
   };
   return Object.freeze({
+    async stats() {
+      if (closing && !worker?.size) throw error("RUNTIME_CLOSED");
+      if (!worker) return {
+        active: 0, pending: 0, workers: 0, idle: 0, retiring: 0, draining: false,
+        queue: { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 },
+      };
+      return structuredClone(await worker.stats());
+    },
     async createClient({
       commitEvent,
       invokeTool,
@@ -80,7 +89,7 @@ export function kernelServer(
               if (code !== 0) throw error("RUNTIME_EXIT_UNCONFIRMED");
             })
           : Promise.resolve();
-        worker?.retire();
+        worker?.drain();
       }
       return closing;
     },

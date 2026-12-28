@@ -3,8 +3,9 @@ import { policy } from "./rust-policy.mjs";
 import { historyText as text } from "./history-text.mjs";
 import { historyLimits } from "./protocol.generated.mjs";
 import { interruptible } from "./host-callback.mjs";
+import { openContextStore } from "./context-store.mjs";
 
-const contexts = new WeakSet();
+const contexts = new WeakMap();
 const size = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
 
 function limit(n, min, max, field) {
@@ -57,11 +58,11 @@ function select(turns, notes, budget, count) {
   return { start, history: [...notes, ...groups.reverse().flat()] };
 }
 
-async function compress(fn, turns, maxBytes, signal) {
-  const value = await interruptible(signal, () => fn({ turns, maxBytes, signal }));
+function validateSummary(value, maxBytes) {
   text(value, "summary");
   if (size(value) > maxBytes) throw new RangeError("Summary exceeds history budget");
-  return note("Earlier conversation summary\n" + value);
+  note("Earlier conversation summary\n" + value);
+  return value;
 }
 
 /** History and memory are committed host data, never native session credentials. */
@@ -129,7 +130,7 @@ export function createSessionContext(identity, snapshot) {
     return branch;
   }
 
-  async function prepare(spec, options = {}) {
+  async function prepareWindow(spec, options = {}, offset = 0, summarizePrefix) {
     const rules = policy();
     const { maxBytes: MAX_BYTES, maxMessages: MAX_MESSAGES } = historyLimits;
     const {
@@ -173,8 +174,8 @@ export function createSessionContext(identity, snapshot) {
     const prior = ordered;
     let page = select(prior, notes, maxBytes, maxMessages);
     let summarizedTurns = 0;
-    if (summarize !== undefined && page.start > 0) {
-      if (typeof summarize !== "function")
+    if ((summarizePrefix || summarize !== undefined) && offset + page.start > 0) {
+      if (!summarizePrefix && typeof summarize !== "function")
         throw new TypeError("Invalid summarizer");
       limit(summaryBytes, 3, maxBytes, "summaryBytes");
       // Reserve exactly one user-level note. Count JSON string escaping.
@@ -186,16 +187,15 @@ export function createSessionContext(identity, snapshot) {
         maxMessages,
       );
       const current = version;
-      const summary = await compress(
-        summarize,
-        prior.slice(0, page.start),
-        summaryBytes,
-        signal,
+      summarizedTurns = offset + page.start;
+      const value = await interruptible(signal, () =>
+        summarizePrefix
+          ? summarizePrefix(summarizedTurns, summaryBytes, signal)
+          : summarize({ turns: prior.slice(0, page.start), maxBytes: summaryBytes, signal }),
       );
       signal?.throwIfAborted();
       if (version !== current) throw Error("Context changed while summarizing");
-      page.history[notes.length] = summary;
-      summarizedTurns = page.start;
+      page.history[notes.length] = note("Earlier conversation summary\n" + validateSummary(value, summaryBytes));
     }
     execution.history = page.history;
     const bytes = size(execution.history);
@@ -209,7 +209,7 @@ export function createSessionContext(identity, snapshot) {
         bytes,
         messages: execution.history.length,
         keptTurns: prior.length - page.start,
-        omittedTurns: page.start - summarizedTurns,
+        omittedTurns: offset + page.start - summarizedTurns,
         summarizedTurns,
         memories: notes.length,
       },
@@ -221,7 +221,7 @@ export function createSessionContext(identity, snapshot) {
     append,
     remember,
     fork,
-    prepare,
+    prepare: (spec, options) => prepareWindow(spec, options),
     forget(key) {
       if (!memories.delete(id(key))) return false;
       version++;
@@ -236,58 +236,14 @@ export function createSessionContext(identity, snapshot) {
       };
     },
   });
-  contexts.add(context);
+  contexts.set(context, { ordered, memories, prepareWindow });
   return context;
 }
 
 // Synchronous prepared statements allow the host to include a context write
 // in the same SQLite transaction as its execution ledger and final reply.
 export function createContextStore(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS agent_context_v1 (
-    scope TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL
-  )`);
-  const read = db.prepare(
-    "SELECT revision, payload FROM agent_context_v1 WHERE scope = ?",
-  );
-  const insert = db.prepare(
-    "INSERT INTO agent_context_v1(scope,revision,payload) VALUES(?,1,?) ON CONFLICT(scope) DO NOTHING",
-  );
-  const update = db.prepare(
-    "UPDATE agent_context_v1 SET payload = ?, revision = revision + 1 WHERE scope = ? AND revision = ?",
-  );
-  return Object.freeze({
-    load(scope) {
-      const row = read.get(JSON.stringify(scopeOf(scope)));
-      if (!row) return undefined;
-      const revision = limit(
-        Number(row.revision),
-        1,
-        Number.MAX_SAFE_INTEGER,
-        "context revision",
-      );
-      return {
-        context: createSessionContext(scope, JSON.parse(row.payload)),
-        revision,
-      };
-    },
-    save(context, expectedRevision = 0) {
-      limit(
-        expectedRevision,
-        0,
-        Number.MAX_SAFE_INTEGER - 1,
-        "expectedRevision",
-      );
-      if (!contexts.has(context))
-        throw new TypeError("Invalid session context");
-      const key = JSON.stringify(context.scope);
-      const payload = JSON.stringify(context.snapshot());
-      const result =
-        expectedRevision === 0
-          ? insert.run(key, payload)
-          : update.run(payload, key, expectedRevision);
-      if (Number(result.changes) !== 1)
-        throw Error("Context revision conflict");
-      return expectedRevision + 1;
-    },
+  return openContextStore(db, {
+    contexts, createSessionContext, scopeOf, limit, id, validateSummary,
   });
 }

@@ -17,6 +17,8 @@ for (const mode of [
   "dsh",
   "claude",
   "acp-v1",
+  "dsh-rejected",
+  "dsh-limit",
   "dsh-questions",
   "dsh-responses",
   "dsh-host",
@@ -190,6 +192,20 @@ for (const mode of [
         model: acp ? undefined : model,
       });
       const end = await client.completion;
+      if (mode === "dsh-limit" || mode === "dsh-rejected") {
+        const limited = mode === "dsh-limit";
+        const status = limited ? "interrupted" : "failed";
+        assert.ok(api.requests.length > 0);
+        assert.equal(end.data.outcome, status);
+        assert.equal(end.data.cleanup, "confirmed");
+        const updates = events.filter((e) => e.type === "activity.delta");
+        assert.deepEqual(updates.map((e) => e.data.changes.status), [status, status]);
+        assert.equal(updates[0].data.changes.steps[0].status, limited ? "cancelled" : status);
+        assert.equal(events.filter((e) => e.type === "diagnostic" &&
+          e.data.code === "answer.incomplete.length").length, limited ? 1 : 0);
+        assert.doesNotMatch(JSON.stringify(events), /Provider detail for operators only/);
+        return;
+      }
       if (mode === "claude-rejected") {
         assert.ok(api.requests.length > 0);
         assert.equal(end.data.outcome, "failed");

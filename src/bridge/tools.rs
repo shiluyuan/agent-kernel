@@ -77,7 +77,7 @@ impl Tools {
         // Keep terminal markers. Dropping one could reopen the same card. At
         // capacity, fail rather than lose evidence of a dispatched operation.
         ensure!(
-            self.calls.len() < 8192 || self.calls.contains_key(id),
+            self.calls.len() < crate::policy::tool::MAX_CALLS || self.calls.contains_key(id),
             "SDK tool tracking limit"
         );
         let call = self.calls.entry(id.to_owned()).or_default();

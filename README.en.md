@@ -12,6 +12,8 @@ Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By de
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.
 
+**Unreleased on main** · [Queue admission](docs/workspace-service.md) rechecks order at commit. [Context storage](docs/context.md) supports paged reads, single-turn appends and incremental summaries. Back up the SQLite database and stop older writers before the first v2 write. A fresh checkout can install and verify one engine with `node scripts/install-engines.mjs --engine dsh` and `node scripts/verify-engines.mjs --engine dsh` after building the policy modules. Choose `codex`, `claude` or `all` for other deployments.
+
 **On main** · The [Rust runtime server](docs/kernel-server.md) manages multiple engines, bounded admission, session affinity and idle eviction under one trusted configuration. Build the worker and client from the same checkout. Existing per-turn clients keep their default behavior.
 
 **Modular SDK imports** · [Subpaths and measurements](docs/sdk-entrypoints.md) · [rc.4 upgrade notes](docs/releases/v0.8.0-rc.4.md)

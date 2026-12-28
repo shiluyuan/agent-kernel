@@ -9,7 +9,11 @@ const unknown = () => ({
 });
 const denied = () => ({ status: "denied", error: "Tool unavailable" });
 export function createToolHandler(store, lease, invoke) {
-  return async (call, signal) => {
+  // The caller can reuse or mutate its objects while the database is locked.
+  // Keep the same identity and input across claim, dispatch and settlement.
+  lease = Object.freeze({ ...lease });
+  return async (request, signal) => {
+    const call = Object.freeze(structuredClone(request));
     if (
       !invoke ||
       signal.aborted ||

@@ -373,7 +373,16 @@
       "properties": {
         "outcome": {"enum": ["succeeded", "failed", "cancelled", "interrupted"]},
         "cleanup": {"enum": ["confirmed", "unconfirmed"]},
-        "reason": {"type": "string"}
+        "reason": {"type": "string"},
+        "admission": {
+          "type": "object",
+          "properties": {
+            "reason": {"enum": ["timeout", "overflow", "draining"]},
+            "waitMs": {"type": "integer", "minimum": 0}
+          },
+          "required": ["reason", "waitMs"],
+          "additionalProperties": false
+        }
       },
       "required": ["outcome", "cleanup"],
       "additionalProperties": false,

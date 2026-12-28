@@ -61,6 +61,10 @@ unset KERNEL_CLIENT_ARCHIVE
 git clone --branch v0.7.0 --depth 1 https://github.com/shiluyuan/agent-kernel.git
 cd agent-kernel
 cargo build --locked --release
+if test -f scripts/build-policy.mjs; then
+  rustup target add wasm32-unknown-unknown
+  node scripts/build-policy.mjs
+fi
 export KERNEL_DIR="$PWD"
 export KERNEL_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/agent-kernel")"
 ```
@@ -159,19 +163,29 @@ Kernel 可独立使用。把后端的已授权投影通过 SSE 或 HTTP 返回�
 
 在前面创建的 `$DEMO_DIR/host` 目录继续操作。只安装要使用的引擎。下面的安装命令需要访问 npm，只有最后发送问题时才可能产生模型费用。
 
-```sh
-# Codex
-npm ci --prefix "$KERNEL_DIR/bridges/codex-cli" --ignore-scripts
-# Claude 或 DSH
-npm ci --prefix "$KERNEL_DIR/bridges/sdk-node"
-```
-
-两个目录都已安装时运行 `node "$KERNEL_DIR/scripts/verify-engines.mjs"`。只装第二个目录时追加 `--sdk-only`。只安装 Codex 时运行 `"$KERNEL_DIR/bridges/codex-cli/node_modules/.bin/codex" --version`。检查器核对版本，不会发起推理。当前 main 的报告中 `worker` 和 `client` 应分别匹配你选择的二进制和源码客户端。
-
-先用服务账号准备一个独立的空白工作区。将下方第一行改为要运行的后端名 `codex`、`claude` 或 `dsh`。示例只把选中的后端写入配置，凭据由运行环境注入。每个服务账号应有独立的可写配置目录。
+在新部署目录中选用 `codex`、`claude` 或 `dsh`，然后用相同参数核对安装结果。
 
 ```sh
 export ENGINE=codex
+if test -f "$KERNEL_DIR/scripts/install-engines.mjs"; then
+  node "$KERNEL_DIR/scripts/install-engines.mjs" --engine "$ENGINE"
+  node "$KERNEL_DIR/scripts/verify-engines.mjs" --engine "$ENGINE"
+elif test "$ENGINE" = codex; then
+  npm ci --prefix "$KERNEL_DIR/bridges/codex-cli" --ignore-scripts
+  "$KERNEL_DIR/bridges/codex-cli/node_modules/.bin/codex" --version
+else
+  npm ci --prefix "$KERNEL_DIR/bridges/sdk-node"
+  node "$KERNEL_DIR/scripts/verify-engines.mjs" --sdk-only
+fi
+```
+
+当前源码及其 Linux 归档支持 Claude 与 DSH 分开安装。安装器在临时目录选取对应的直接依赖，通过 `npm ci` 按原锁文件安装，不改动项目清单和锁文件。若目标目录已有 `node_modules`，安装器拒绝覆盖。升级或从单 SDK 改为双 SDK 时，使用新部署目录。上面的后两个分支适用于没有新安装器的 v0.7.0 归档，其中 Claude 和 DSH 仍一起安装。
+
+新安装器与配套校验器都接受 `--sdk-only`（Claude 和 DSH）或 `--engine all`（三个引擎）。省略参数也会选择全部引擎。校验器核对所选引擎、Worker 和客户端的版本，不发起模型请求。源码构建需先导出前文的 `KERNEL_BIN`。
+
+先用服务账号准备一个独立的空白工作区。沿用上一步的 `ENGINE`，示例只把选中的后端写入配置，凭据由运行环境注入。每个服务账号应有独立的可写配置目录。
+
+```sh
 cd "$DEMO_DIR/host"
 mkdir -p "$DEMO_DIR/workspace"
 node --input-type=module <<'JS'

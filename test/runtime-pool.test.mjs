@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   createKernelClient,
+  createRuntimeManager,
+  createRuntimeProfile,
   createRuntimePool,
 } from "../bindings/node/index.mjs";
 
@@ -87,11 +89,13 @@ async function fixture(t, options = {}) {
       });
     return Object.assign(c, { run, events });
   }
-  return { client, pool: runtimePool };
+  return { client, pool: runtimePool, config };
 }
 test("pool validates limits and prevents unsupported sharing", () => {
   for (const options of [
     { maxWorkers: 0 },
+    { maxWorkers: 1, maxIdleWorkers: 2 },
+    { maxIdleWorkers: -1 },
     { maxActive: 1, maxPerOwner: 2 },
     { maxPending: -1 },
     { maxPerRuntime: 33 },
@@ -279,4 +283,91 @@ test("crash retires the broken engine without replaying the request", async (t) 
   await b.run("fresh");
   assert.equal((await b.completion).data.outcome, "succeeded");
   assert.equal(pool.stats().launched, 2);
+});
+
+test("overflowing route switches never evict healthy shared workers", async (t) => {
+  const { client, pool } = await fixture(t, {
+    maxWorkers: 1, maxActive: 3, maxPerRuntime: 3, maxPending: 0,
+  });
+  const first = await client("a"), sibling = await client("b");
+  await first.close();
+  await assert.rejects(client("a", "owner", "dsh", { runtimeRevision: "new" }),
+    { code: "RUNTIME_BUSY", reason: "overflow", waitMs: 0 });
+  assert.equal(pool.stats().retiring, 0);
+  assert.equal((await client("c")).pid, sibling.pid);
+  assert.equal(pool.stats().launched, 1);
+});
+
+test("idle cap retires only LRU workers and keeps the remaining lane reusable", async (t) => {
+  const { client, pool } = await fixture(t, { maxWorkers: 2, maxIdleWorkers: 1 });
+  const a = await client("a", "one"), b = await client("b", "two");
+  await a.close();
+  await b.close();
+  await until(() => pool.stats().workers === 1);
+  assert.equal(pool.stats().idle, 1);
+  const c = await client("c", "two");
+  assert.equal(c.pid, b.pid);
+  const draining = pool.close();
+  assert.equal(pool.stats().draining, true);
+  assert.equal(pool.stats().retiring, 1);
+  await c.close();
+  await draining;
+  assert.equal(pool.stats().retiring, 0);
+});
+
+test("continuation preflight uses the target kernel and preserves the old lease on failure", async (t) => {
+  const { pool, config } = await fixture(t, { maxWorkers: 1 });
+  const binary = process.env.KERNEL_BIN ?? resolve("target/release/agent-kernel");
+  const manager = createRuntimeManager({ binary, config, env: {}, runtimePool: pool });
+  // Fixture owns the shared pool, so it must never have a live lease on teardown.
+  try {
+    const profile = (backend, policyRef = "p") => createRuntimeProfile({
+      sessionId: "conversation", ownerId: "test", backend, policyRef, workspaceRef: "w",
+    });
+    const events = [];
+    const old = await manager.open({ profile: profile("dsh"), commitEvent: e => events.push(e) });
+    const start = { executionId: randomUUID(), epoch: "2", runId: randomUUID(), input: "next" };
+    const plan = { profile: profile("claude"), history: [{ role: "user", content: "previous" }], start };
+    const before = pool.stats();
+    for (const route of [{ config: config + ".missing" }, { binary: binary + ".missing" }]) {
+      await assert.rejects(manager.continue(old, { ...plan, route }));
+    }
+    await assert.rejects(manager.continue(old, { ...plan, profile: profile("claude", "denied") }),
+      { code: "RUNTIME_PREVIEW_REJECTED" });
+    assert.equal(manager.stats().sessions, 1);
+    assert.deepEqual(pool.stats(), before);
+    assert.deepEqual(events, []);
+    assert.equal((await old.client.preview({ ...start, ...profile("dsh").runtimeSpec })).valid, true);
+    const next = await manager.continue(old, plan);
+    assert.equal((await next.completion).data.outcome, "succeeded");
+    assert.equal(events.filter(e => e.type === "run.closed").length, 1);
+  } finally {
+    await manager.close();
+  }
+});
+
+test("continuation checks capacity without releasing a zero-backlog lease", async (t) => {
+  const { pool, config } = await fixture(t, { maxWorkers: 1, maxPending: 0 });
+  const binary = process.env.KERNEL_BIN ?? resolve("target/release/agent-kernel");
+  const manager = createRuntimeManager({ binary, config, env: {}, runtimePool: pool });
+  try {
+    const profile = revision => createRuntimeProfile({
+      sessionId: "lane", ownerId: "test", backend: "dsh", policyRef: "p", workspaceRef: "w", revision,
+    });
+    const first = await manager.open({ profile: profile("v1"), commitEvent() {} });
+    const plan = {
+      start: { executionId: randomUUID(), epoch: "2", runId: randomUUID(), input: "next" },
+      history: [],
+    };
+    const before = pool.stats();
+    await assert.rejects(manager.continue(first, { ...plan, profile: profile("v2") }),
+      { code: "RUNTIME_BUSY", reason: "overflow", waitMs: 0 });
+    assert.equal(manager.stats().sessions, 1);
+    assert.deepEqual(pool.stats(), before);
+    const second = await manager.continue(first, { ...plan, profile: profile("v1") });
+    assert.equal((await second.completion).data.outcome, "succeeded");
+    assert.equal(first.client.pid, second.client.pid);
+  } finally {
+    await manager.close();
+  }
 });

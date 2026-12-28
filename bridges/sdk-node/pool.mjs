@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { HandoffInterrupted } from "./dsh-handoff.mjs";
-import { createChannel } from "./bridge-channel.mjs";
+import { createChannel, HandoffInterrupted } from "./bridge-channel.mjs";
 
 // Process configuration is immutable. Rust scopes the process to one trust
 // boundary. Refuse accidental changes even if a caller bypasses that check.
@@ -34,11 +33,11 @@ export function createPool(send) {
     lane.port = createChannel(write);
     lanes.set(channel, lane);
     function fail(error) {
-      // A refused handoff never entered the engine. Its release is known
-      // clean and must not quarantine an unrelated active sibling.
-      lane.failed = !(
-        lane.state === "preparing" && error instanceof HandoffInterrupted
-      );
+      // Report the observed phase. Rust decides whether the handoff was
+      // interrupted before admission and whether this process can be reused.
+      if (error instanceof HandoffInterrupted)
+        lane.handoffInterruptedAt = lane.state;
+      else lane.failed = true;
       lane.state = "ended";
       return write({ op: "error", message: "Native SDK execution failed" });
     }
@@ -112,7 +111,14 @@ export function createPool(send) {
       if (!clean) draining = true;
       lanes.delete(channel);
     }
-    await send({ channel, frame: { op: "released", clean } });
+    await send({
+      channel,
+      frame: {
+        op: "released",
+        clean,
+        handoffInterruptedAt: lane.handoffInterruptedAt,
+      },
+    });
   }
 
   return {

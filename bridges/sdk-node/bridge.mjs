@@ -1,6 +1,5 @@
 import { once } from "node:events";
 import { createChannel } from "./bridge-channel.mjs";
-import { createPool } from "./pool.mjs";
 
 let flushing = Promise.resolve();
 function send(packet) {
@@ -51,7 +50,7 @@ function single() {
 }
 
 const pooled = process.env.AGENT_KERNEL_RUNTIME_POOL === "1";
-const bridge = pooled ? createPool(send) : single();
+const bridge = pooled ? (await import("./pool.mjs")).createPool(send) : single();
 try {
   let tail = Buffer.alloc(0);
   for await (const bytes of process.stdin) {

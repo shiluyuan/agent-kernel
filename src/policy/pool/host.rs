@@ -1,7 +1,7 @@
 //! Owner-aware host adapter. The caller supplies monotonic milliseconds and
 //! unique, nonzero tickets. No child process or credential enters this state.
-pub use super::state::Limits;
 use super::state::{self, Job, State};
+pub use super::state::{Limits, QueueStats, Stats};
 
 pub type Key = [u8; 32];
 
@@ -43,6 +43,9 @@ impl Job for Request {
     fn idle_until(last: u64, ms: u64) -> u64 {
         last.saturating_add(ms)
     }
+    fn elapsed_ms(now: u64, deadline: u64, budget: u64) -> u64 {
+        now.saturating_sub(deadline.saturating_sub(budget))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,8 +68,37 @@ impl HostPool {
             .submit(request, now.saturating_add(self.0.limits.wait_ms));
     }
 
+    /// Simulate release and re-admission using a new unique ticket. No
+    /// reservations or mutations are made. Submission always rechecks.
+    pub fn can_replace(&self, request: Request, now: u64) -> bool {
+        self.0.can_replace(request, now)
+    }
+
+    /// Legacy untimed withdrawal. Use cancel_at to account for cancelled waits.
     pub fn cancel(&mut self, ticket: u32) {
-        self.0.retain(|r| r.ticket != ticket);
+        self.0.retain(None, |r| r.ticket != ticket);
+    }
+
+    pub fn cancel_at(&mut self, ticket: u32, now: u64) {
+        self.0.retain(Some(now), |r| r.ticket != ticket);
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.0.stats()
+    }
+
+    pub fn last_wait_ms(&self) -> u64 {
+        self.0.last_wait_ms
+    }
+
+    pub fn set_max_idle(&mut self, max: usize) {
+        self.0.set_max_idle(max);
+    }
+
+    /// The caller stops submissions first, then settles pending tickets
+    /// and releases active leases as their physical workers exit.
+    pub fn drain(&mut self, now: u64) {
+        self.0.drain(now).for_each(drop);
     }
 
     pub fn release(&mut self, ticket: u32, now: u64) {

@@ -101,3 +101,29 @@ KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-
 使用本轮构建的 Worker、Host 和 Client。七轮上下文切换、双账号隔离与 SQLite 重开、运行中输入、常驻进程续接和工作流恢复通过。三个引擎各自完成 Skill 加宿主工具、Skill 加外部 MCP，逐次核对一次实际工具调用、随机回执和终态遥测。工作流另验证在有限预算下选中相关来源，重放未重新派发已完成操作。Codex 经受限宿主工具修改临时工作树，核实文件、Git diff、原工作树和续接。
 
 宿主工具编辑和原生编辑分开记录。本地运行环境不能创建嵌套网络隔离。GitHub Runner 的原生测试使用 Codex CLI 和可重复的本地 Responses 服务。部署环境启用原生编辑前仍须在目标机器完成探针。
+
+## 2026-12-28 main 的 P0 和 P1 回归
+
+本轮使用本地源码构建的 Rust Worker、Client 和 Host。Codex、DSH、Claude Code 是三个执行引擎。模型使用 gpt-5.6-luna 和 gpt-6-luna，Claude Code 经 LiteLLM 调用 gpt-5.6-luna。只向模型发送合成内容，所有随机标识均在测试时生成。
+
+| 验收路径 | 观察到的结果 |
+| --- | --- |
+| [队列竞争](../test/live-queue.mjs) | 已经选中第一条但准备尚未结束时，将第三条移到最前并撤销第二条。过期的选择未启动 Worker。仅运行两次，两份回复分别匹配第三、第一条的标识 |
+| [工作区插入](../test/live-inbox.mjs) | Codex 和 DSH 在工具调用期间收到单独生成的标识。重发相同的插入请求仍只有一个执行和一次工具调用。回执为 applied，最终回答含工具回执和插入标识。关闭插入权限的 Codex 对照组在结束后为 expired，回答中没有插入标识 |
+| [Claude Code 插入](../test/live-extensions.mjs) | 在一次受审批的宿主 MCP 回调中插入新标识。核实一次原生接收事件，回答同时包含技能、工具和插入标识。此项使用 Client 直连 |
+| [隔离、重启与切换](../test/live-host-policy.mjs) | 并行账号隔离。重新打开 SQLite 后 DSH 使用已保存的摘要和指定记忆。超长历史、取消、无效路由和未配置策略均拒绝，原客户端继续取得有效回复，再切至 DSH 找回原标识 |
+| [七轮对话](../test/live-context.mjs) | 同一路由续接后改变思考强度、切换两个 Luna 模型，再跨 DSH、Claude Code 和 Codex。第 2 至 7 轮均找回首轮随机标识，逐轮验证持久化事件恢复 |
+| [扩展](../test/live-extensions.mjs)和[工作流](../test/live-governance.mjs) | 三个引擎分别验证技能与自定义工具、技能与外部 MCP 共六种组合。Codex 写入工具回执，DSH 验证结果，恢复没有重复调用 |
+
+以下命令使用前文的隔离配置，产生真实模型费用。工作区测试要求 `project` 和 `default`，具备只读 `lookup` 回调及 `stream`、`callback-tools`、`prompt-injection` 权限。对照组使用单独的配置，明确移除 `prompt-injection`。仅从请求的必需能力中省略该项，无法关闭策略已授予的能力。
+
+```bash
+node test/live-queue.mjs
+node test/live-inbox.mjs codex
+node test/live-inbox.mjs dsh
+KERNEL_LIVE_CONFIG="$CONFIG_WITHOUT_INJECTION" node test/live-inbox.mjs codex --deferred
+KERNEL_MODEL="$KERNEL_MESSAGES_MODEL" node test/live-extensions.mjs claude tool --inject
+node test/live-host-policy.mjs
+```
+
+极端状态另外使用可重复的本地测试。DSH 的长度截断和无状态步骤在官方 SDK 与本地 HTTP 端点验证。100 个并发 Codex 会话使用本地 SSE，取消 10 个，其余 90 个回复逐项核对，所有进程退出。并发和故障注入结果不能用来推算云端模型的容量。

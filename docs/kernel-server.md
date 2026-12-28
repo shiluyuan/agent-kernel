@@ -56,6 +56,7 @@ export function openRuntime(binary, config) {
         await client.close();
       }
     },
+    stats: () => server.stats(),
     close: () => server.close(),
   };
 }
@@ -83,6 +84,21 @@ export function openRuntime(binary, config) {
 | `--session-only` | `sessionOnly` | false | 禁止跨会话复用，仍可同会话跨轮复用 |
 
 配置相同且有空位的执行按到达顺序准入。等待某个会话或旧写入句柄的请求不会占住其他可用引擎。等待队列满时原因是 `backpressure`，等待超时是 `runtime admission timeout`。逻辑连接上限为 maxActive + maxPending + 8，额外通道可用于目录查询和短暂收尾。未启动或未关闭的客户端也会占用连接。
+
+### 读取准入状态
+
+`await server.stats()` 返回最近一次 Rust 调度完成后的数值快照。未启动时查询返回零值，不会启动进程。查询不占执行名额，不向会话发送事件。服务排空期间仍有通道时可继续查询，关闭完成后返回 `RUNTIME_CLOSED`。并发读取共用一次查询，每个调用获得独立副本。旧服务忽略查询时，5 秒后返回 `RUNTIME_STATS_TIMEOUT`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `active` / `pending` | 已获准的执行数和等待中的执行数，不包括仅建立连接的客户端 |
+| `workers` / `idle` / `retiring` | 引擎槽位总数、可复用的空闲数、退役中数量。只有进程退出后才释放槽位 |
+| `draining` | 调度器是否已停止接单并进入排空 |
+| `queue` | 与[多账号池](runtime-pool.md#配额故障和关闭)相同的已结束等待次数、累计和最大耗时、超时和队满拒绝次数。不包含传输层提前拒绝 |
+
+调用 `server.close()` 会拒绝新通道，通知调度器结束等待中的请求，允许已获得名额的执行继续。宿主仍须关闭所有客户端，`await server.close()` 会等待进程退出。直接使用外层协议时，发送 `{"channel":"<uuid>","drain":true}` 请求排空，服务会发送 `{"retire":true}` 通知。
+
+查询统计时，用新的 UUID 发送 `{"channel":"<uuid>","stats":true}`，响应为 `{"channel":"<uuid>","stats":{...}}`。每个会话建立时，可在包含 `kernel.initialize` 的外层包中加入 `"reportAdmission":true`。本版 Node 服务已自动启用。队满、超时或服务排空时，`run.closed.data.admission` 提供 `reason`（`overflow`、`timeout` 或 `draining`）与实际 `waitMs`。兼容旧宿主的通道仍只返回原有 `data.reason`。等待位不足的换路由请求不会触发已有进程退役。
 
 ### 空闲资源回收
 

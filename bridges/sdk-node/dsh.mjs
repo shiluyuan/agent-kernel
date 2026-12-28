@@ -1,8 +1,6 @@
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
 import { field, tag } from "./bridge-channel.mjs";
-import { createHandoff } from "./dsh-handoff.mjs";
-import { openHost } from "./dsh-host.mjs";
 import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(name, import.meta.url));
 const visible = (blocks) =>
@@ -93,8 +91,12 @@ export async function openRuntime(config, pooled = false, retire) {
     config.capabilities.includes("prompt-injection") ||
     config.callbackTools?.length ||
     config.tools.length;
-  const bridge = hosted ? await openHost(config, undefined, pooled) : undefined;
-  if (bridge) patches.push(patch("./dsh-host.yml"));
+  let bridge;
+  if (hosted) {
+    const { openHost } = await import("./dsh-host.mjs");
+    bridge = await openHost(config, undefined, pooled);
+    patches.push(patch("./dsh-host.yml"));
+  }
   if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
   const effortMap = Object.fromEntries(
     (config.modelGateway?.reasoningEfforts ?? []).map((effort) => [
@@ -139,8 +141,10 @@ export async function openRuntime(config, pooled = false, retire) {
   let handoff;
   try {
     await harness.start();
-    if (process.env.DSH_HOME && (pooled || config.nativeSessionId))
+    if (process.env.DSH_HOME && (pooled || config.nativeSessionId)) {
+      const { createHandoff } = await import("./dsh-handoff.mjs");
       handoff = await createHandoff(process.env.DSH_HOME, retire);
+    }
   } catch (error) {
     await bridge?.close();
     await harness.close();

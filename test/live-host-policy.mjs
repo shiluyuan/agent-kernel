@@ -10,7 +10,8 @@ import { createAgentHost } from "../bindings/host/core.mjs";
 import { openSqliteStore } from "../bindings/host/store.mjs";
 import { createKernelClient } from "../bindings/node/client.mjs";
 import { createRuntimeManager, createRuntimePool, createRuntimeProfile } from "../bindings/node/server.mjs";
-import { createSessionContext } from "../bindings/node/context.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { createContextStore, createSessionContext } from "../bindings/node/context.mjs";
 
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;
 assert.ok(config && model, "Set KERNEL_LIVE_CONFIG and KERNEL_MODEL");
@@ -107,6 +108,10 @@ async function verifySwitch() {
     await assert.rejects(manager.continue(prior, {
       ...switchOptions, route: { binary: "" },
     }), TypeError);
+    const denied = createRuntimeProfile({ ...identity, backend: "dsh", policyRef: "unconfigured-" + randomUUID() });
+    await assert.rejects(manager.continue(prior, {
+      ...switchOptions, profile: denied,
+    }), { code: "RUNTIME_PREVIEW_REJECTED" });
     assert.equal(manager.stats().sessions, 1);
     await prior.client.start({ ...profile.runtimeSpec, ...request("1", user.content) });
     assert.equal((await prior.client.completion).data.outcome, "succeeded");
@@ -121,7 +126,7 @@ async function verifySwitch() {
     });
     assert.equal((await resumed.client.completion).data.outcome, "succeeded");
     assert.ok(answers.at(-1)?.includes(reference));
-    console.log(JSON.stringify({ oversizeRejected: true, preCancelled: true, invalidRoute: true, originalUsable: true, switched: true, verified: true }));
+    console.log(JSON.stringify({ oversizeRejected: true, preCancelled: true, invalidRoute: true, deniedPolicy: true, originalUsable: true, switched: true, verified: true }));
   } finally {
     await manager.close();
   }
@@ -149,12 +154,26 @@ try {
 
   const memory = "B-" + randomUUID().slice(0, 12);
   context.remember("build reference", memory);
-  const prepared = await context.prepare({
+  const db = new DatabaseSync(join(dir, "context.sqlite"));
+  const contexts = createContextStore(db);
+  const expectedRevision = contexts.save(context);
+  const recent = contexts.loadPage(context.scope, { limit: 1, expectedRevision });
+  assert.equal(recent.totalTurns, 2);
+  assert.equal(recent.nextBefore, 1);
+  const options = {
+    maxMessages: 2, maxBytes: 1024, memoryKeys: ["build reference"], expectedRevision,
+    incrementalSummary: { key: "project-reference-v1", summarize: ({ turns }) => turns[0].user.split(".")[0] },
+  };
+  const target = {
     ...execution, sessionId, backend: "dsh", requiredCapabilities: ["stream"],
-  }, {
-    maxMessages: 2, maxBytes: 1024, memoryKeys: ["build reference"],
-    summarize: ({ turns }) => turns[0].user.split(".")[0],
-  });
+  };
+  const initial = await contexts.prepare(context.scope, target, options);
+  db.close();
+  const reopened = new DatabaseSync(join(dir, "context.sqlite"));
+  options.incrementalSummary.summarize = () => assert.fail("missed durable checkpoint");
+  const prepared = await createContextStore(reopened).prepare(context.scope, target, options);
+  reopened.close();
+  assert.deepEqual(prepared, initial);
   assert.equal(prepared.stats.keptTurns, 0);
   assert.equal(prepared.stats.summarizedTurns, 2);
   assert.equal(prepared.stats.memories, 1);
@@ -162,7 +181,7 @@ try {
   settings.execution = prepared.execution;
   await turn("first", "Give both the project reference and build reference, exactly. No tools.",
     [markers.get("first"), memory]);
-  console.log(JSON.stringify({ backend: "dsh", ...prepared.stats, verified: true }));
+  console.log(JSON.stringify({ backend: "dsh", checkpointReused: true, ...prepared.stats, verified: true }));
   await verifySwitch();
 } finally {
   await host?.close();

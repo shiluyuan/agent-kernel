@@ -32,7 +32,9 @@
 | 决策 | Rust 入口 | 宿主职责与回归 |
 | --- | --- | --- |
 | 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs` | 原生服务与 Node 适配器各自负责进程生命周期。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
-| 续接与上下文 | `src/policy/session.rs`、`context.rs` | 宿主解析账户与模型路由，校验授权，保存摘要。见 `test/host-resume.test.mjs` |
+| 队列顺序、取消、插入回执 | `src/policy/queue.rs` | `bindings/host/operations-queue.mjs` 与 `operations-injections.mjs` 在持久化事务中应用决策。见 `test/queue-operations.test.mjs` |
+| 工具去重、结算与只读重试 | `src/policy/tool.rs` | DSH 保存进程内回执，Host 绑定租约、请求摘要和下游凭证。见 `test/contract-parity.test.mjs` 与 `test/receipt-recovery.test.mjs` |
+| 续接与上下文 | `src/policy/session.rs`、`context.rs` | 宿主解析账户与模型路由，校验授权并分页保存历史和摘要。见 `test/host-resume.test.mjs` 与 `test/context-store.test.mjs` |
 | 事件、审批与完成证据 | `src/policy/contracts.rs` | 宿主校验对象形状和执行身份，提交事件后再确认。见 `test/contract-parity.test.mjs` |
 | 工作流依赖、预算和恢复 | `src/policy/workflow.rs` | 宿主生成操作 ID、保存快照、调用外部操作和对账。见 `test/workflow-compatibility.test.mjs` |
 | 模型错误分类与熔断 | `src/policy/provider.rs` | 宿主从错误响应提取信号，按路由隔离实例，决定何时发请求。见 `test/provider.test.mjs` |

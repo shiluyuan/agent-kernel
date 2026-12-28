@@ -460,3 +460,83 @@ test("negotiated DSH inbox preserves order and commits final receipts on either 
   assert.equal(applied.delivery, "applied");
   assert.equal((await service.call(scope, "getReceipt", request("a"))).state, "rejected");
 });
+
+test("dragging during prepare invalidates the selected head before run creation", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const preparing = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const admitted = [];
+  let paused = false;
+  const api = {
+    store, running: () => [], configure: () => ({ execution: { backend: "dsh" } }),
+    async admit(s, params, extra) {
+      const result = await store.begin({
+        ...s, ...params, ...extra, runId: "run", executionId: "execution", epoch: "1",
+      });
+      if (result.created) admitted.push(params.input);
+    },
+  };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api }, authorize: () => true, pollMs: 60000,
+    async prepareTurn(_s, input, settings) {
+      if (paused) {
+        preparing.resolve();
+        await resume.promise;
+      }
+      return { input: input.text, settings };
+    },
+  });
+  t.after(() => service.close());
+  const call = (method, fields) => service.call(scope, method, { sessionId: scope.sessionId, ...fields });
+  for (const id of ["a", "b"]) await call("submitTurn", { mode: "queue", text: id, clientRequestId: id });
+  paused = true;
+  const flush = service.flush();
+  await preparing.promise;
+  const moved = await call("reorderQueuedTurn", {
+    queueRequestId: "b", beforeRequestId: "a",
+    expectedQueueRevision: await store.operations.queueRevision(scope),
+  }).finally(() => resume.resolve());
+  await flush;
+  assert.deepEqual(admitted, []);
+  assert.equal((await store.history(scope)).active, null);
+  assert.equal((await call("getReceipt", { clientRequestId: "a" })).state, "queued");
+  await service.flush();
+  assert.deepEqual(admitted, ["b"]);
+  const snapshot = await store.operations.queueSnapshot(scope);
+  assert.deepEqual(snapshot.items.map((row) => row.clientRequestId), ["a"]);
+  assert.ok(snapshot.revision > moved.revision);
+});
+
+test("insertion availability follows prompt permission and the active run", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  let permitted = true;
+  const api = { store, running: () => [], local: () => ({ backend: "dsh" }) };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api }, pollMs: 60000,
+    authorize: (_s, action) => action !== "promptInjection" || permitted,
+  });
+  t.after(() => service.close());
+  const ask = (method, p) => service.call(scope, method, { sessionId: scope.sessionId, ...p });
+  const available = async () => (await ask("describeSession")).capabilities.insert;
+  const insert = { mode: "insert", text: "current only", clientRequestId: "insert" };
+  assert.equal(await available(), false);
+  await assert.rejects(ask("submitTurn", insert), { code: "STALE_LEASE" });
+  const { lease } = await store.begin({
+    ...scope, clientRequestId: "turn", runId: "run", executionId: "execution", epoch: "1", input: "work",
+  });
+  assert.equal(await available(), true);
+  permitted = false;
+  assert.equal(await available(), false);
+  permitted = true;
+  const receipt = await ask("submitTurn", insert);
+  assert.equal(receipt.state, "submitted");
+  assert.deepEqual(await store.operations.waiting(lease), []);
+  await store.finish(lease, "succeeded");
+  assert.equal(await available(), false);
+  assert.equal((await ask("submitTurn", insert)).state, "expired");
+  assert.deepEqual(await ask("readPromptInjections", { runId: "run" }), []);
+  await assert.rejects(ask("applyPromptInjection", { runId: "run", clientRequestId: "insert" }),
+    { code: "CONFLICT" });
+});

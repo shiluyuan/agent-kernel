@@ -98,6 +98,7 @@
     "workflow-plan.mjs",
     "workflow.d.ts",
     "context.mjs",
+    "context-store.mjs",
     "context.d.ts",
     "task-context",
     "local-mcp",

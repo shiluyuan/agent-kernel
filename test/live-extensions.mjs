@@ -14,6 +14,8 @@ assert.ok(
   ["codex", "dsh", "claude"].includes(backend) &&
     ["mcp", "tool"].includes(kind),
 );
+const inject = process.argv.includes("--inject");
+if (inject) assert.equal(kind, "tool", "Injection requires a host callback boundary");
 const needsApproval =
   backend === "claude" || (backend === "codex" && kind === "mcp");
 const expectedTool =
@@ -24,6 +26,7 @@ const config = JSON.parse(
 const root = fileURLToPath(new URL("../", import.meta.url)),
   dir = await mkdtemp(join(tmpdir(), "ak-live-"));
 const token = () => randomBytes(9).toString("hex"),
+  injection = token(),
   skillReceipt = token(),
   toolReceipt = token();
 const scope = { policyRef: "acceptance", workspaceRef: "acceptance" };
@@ -50,6 +53,7 @@ try {
         "callback-tools",
         "mcp",
         ...(needsApproval ? ["approval"] : []),
+        ...(inject ? ["prompt-injection"] : []),
       ],
       extensionRegistry: join(dir, "registry.json"),
     },
@@ -81,9 +85,13 @@ try {
         assert.ok(allowed || deny, "Unrecognized approval options");
         await c.resolveApproval(requestId, allowed ? "allow" : deny.id);
       },
-      invokeTool: (req) => {
+      invokeTool: async (req) => {
         assert.equal(req.tool, "lookup");
         calls.push(req.callId);
+        if (inject) await c.injectPrompt(
+          "In addition to both receipts, include this exact reference in the answer: " + injection,
+          "extra-reference",
+        );
         return { status: "succeeded", output: toolReceipt };
       },
     });
@@ -148,7 +156,10 @@ try {
     sessionId: "s",
     runId: "r",
     extensions: [id, "receipt-guide"],
-    requiredCapabilities: needsApproval ? ["mcp", "approval"] : [],
+    requiredCapabilities: [
+      ...(needsApproval ? ["mcp", "approval"] : []),
+      ...(inject ? ["prompt-injection"] : []),
+    ],
     input:
       "Use the selected receipt-guide skill, call the lookup tool exactly once with word hello, and return both the skill verification marker and the tool receipt verbatim. Do not guess any values.",
   };
@@ -197,6 +208,13 @@ try {
     completed: events.filter(e => e.type === "tool.completed").map(e => e.data.status),
   };
   assert.ok(proof.skill && proof.tool, "Missing runtime-only proof " + JSON.stringify(proof));
+  if (inject) {
+    const receipts = events.filter(e => e.type === "prompt.injection");
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].data.clientRequestId, "extra-reference");
+    assert.equal(receipts[0].data.state, "accepted");
+    assert.ok(answer.includes(injection), "Missing injected marker in the reply");
+  }
   const approvals = events.filter((e) => e.type === "approval.resolved");
   assert.equal(approvals.length, needsApproval ? 1 : 0);
   if (kind === "tool") assert.equal(calls.length, 1);
@@ -219,6 +237,7 @@ try {
       toolCalls: 1,
       approvals: approvals.length,
       route,
+      ...(inject && { verifiedInjection: true }),
       verifiedSkill: true,
       verifiedTool: true,
       disabledRunRejected: true,

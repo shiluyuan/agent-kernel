@@ -2,9 +2,8 @@
 // Keep a marker for every admitted ID even if its reply is too large to cache.
 import { createHash } from "node:crypto";
 import { field } from "./bridge-channel.mjs";
-
-const maxCalls = 8192; // Same upper bound as the Rust tool projection.
-const maxReplyBytes = 8 * 1024 * 1024;
+import { toolAdmission } from "../../bindings/host/tool-policy.mjs";
+import { policy } from "../../bindings/host/rust-policy.mjs";
 
 // Inputs are JSON from the loopback server. Object key order is immaterial,
 // but array order, the selected transport and the tool itself are significant.
@@ -35,7 +34,7 @@ export function createToolDispatch(out, mcp) {
       if (closed) throw Error("Inactive callback");
       const encoded = JSON.stringify(result);
       const bytes = Buffer.byteLength(encoded);
-      if (retained + bytes <= maxReplyBytes) {
+      if (policy().tool_keep_reply(retained, bytes)) {
         slot.reply = encoded;
         retained += bytes;
       }
@@ -53,24 +52,25 @@ export function createToolDispatch(out, mcp) {
 
   return {
     async call(body, remote) {
-      const { callId, tool, input } = body;
+      const { callId, tool, input } = structuredClone(body);
       if (closed || !field(callId)) throw Error("Invalid callback");
       const key = signature(remote, tool, input);
       const old = calls.get(callId);
-      if (old) {
-        if (old.key !== key) throw Error("Tool identity conflict");
-        if (old.pending) return old.pending;
-        if (old.reply !== undefined) return JSON.parse(old.reply);
-        // A rejected, lost or uncached reply cannot authorize another attempt.
-        throw Error("Tool result unavailable");
+      switch (toolAdmission(old, old?.key === key, old?.pending, old?.reply !== undefined, calls.size)) {
+        case "conflict": throw Error("Tool identity conflict");
+        case "join": return old.pending;
+        case "replay": return JSON.parse(old.reply);
+        case "unavailable": throw Error("Tool result unavailable");
+        case "full": throw Error("Tool tracking limit");
+        case "dispatch": break;
+        default: throw Error("Invalid tool admission");
       }
-      if (calls.size >= maxCalls) throw Error("Tool tracking limit");
       const slot = { key };
       calls.set(callId, slot);
       // Publish the pending promise synchronously, before any callback can
       // re-enter this route. Release the settled value after dispatch.
       slot.pending = Promise.resolve()
-        .then(() => dispatch(slot, body, remote))
+        .then(() => dispatch(slot, { callId, tool, input }, remote))
         .finally(() => { slot.pending = undefined; });
       return slot.pending;
     },

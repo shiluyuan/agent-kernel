@@ -40,6 +40,7 @@ export interface WorkspaceTurnInput extends WorkspaceRequest {
   modelId?: string;
   skills?: readonly WorkspaceSkill[];
   resumeRunId?: string;
+  /** queue starts another turn later. insert adds context to the active run only. */
   mode?: "send" | "queue" | "insert";
   references?: readonly WorkspaceReference[];
   expectedConfigRevision?: string;
@@ -163,6 +164,7 @@ type WorkspaceInputs = SupervisorInputs & {
     queueRequestId: string;
     beforeRequestId?: string;
     afterRequestId?: string;
+    /** Pass readTurnWindow.queuedRevision to reject stale drag operations. */
     expectedQueueRevision?: number;
   };
   cancelQueuedTurn: { sessionId: string; queueRequestId: string };

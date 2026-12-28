@@ -158,7 +158,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 accepted = true;
             }
             Some("dsh.notice") if spec.backend == "dsh" => {
-                if let Some((kind, data)) = projection.observe(id, &f)? {
+                for (kind, data) in projection.observe(id, &f)? {
                     s.emit(kind, data).await?;
                 }
             }
@@ -256,24 +256,33 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 } else {
                     f["outcome"].as_str()
                 };
-                return match outcome {
-                    Some("succeeded") if accepted && incomplete => Ok("interrupted"),
-                    Some("succeeded") if accepted => Ok("succeeded"),
-                    Some("failed") => Ok("failed"),
-                    Some("interrupted") => Ok("interrupted"),
-                    Some("cancelled") => Ok("cancelled"),
+                let outcome = match outcome {
+                    Some("succeeded") if accepted && incomplete => "interrupted",
+                    Some("succeeded") if accepted => "succeeded",
+                    Some("failed") => "failed",
+                    Some("interrupted") => "interrupted",
+                    Some("cancelled") => "cancelled",
                     _ => bail!("invalid bridge outcome"),
                 };
+                for (kind, data) in projection.finish(outcome) {
+                    s.emit(kind, data).await?;
+                }
+                return Ok(outcome);
             }
-            Some("error") => bail!(
-                "SDK error: {}",
-                f["message"]
-                    .as_str()
-                    .unwrap_or("native execution failed")
-                    .chars()
-                    .take(180)
-                    .collect::<String>()
-            ),
+            Some("error") => {
+                for (kind, data) in projection.finish("failed") {
+                    s.emit(kind, data).await?;
+                }
+                bail!(
+                    "SDK error: {}",
+                    f["message"]
+                        .as_str()
+                        .unwrap_or("native execution failed")
+                        .chars()
+                        .take(180)
+                        .collect::<String>()
+                )
+            }
             _ => bail!("unexpected SDK packet"),
         }
     }
