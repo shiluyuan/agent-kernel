@@ -1,5 +1,6 @@
 // The SQL transaction owns reservation and settlement. No engine calls in a transaction.
 import { digest, fail, id, json, scope, key } from "./store-values.mjs";
+import { policy } from "./rust-policy.mjs";
 import { createResults, resultsSchema } from "./results.mjs";
 
 import { revisionsSchema, verifyRevision, versionQueries } from "./answer-versions.mjs";
@@ -31,6 +32,9 @@ export const operationsSchema = [
     PRIMARY KEY(owner_id,session_id,actor_id,request_id))`,
   "CREATE INDEX IF NOT EXISTS ak_host_v1_waiting ON ak_host_v1_operations (state,created)",
   "CREATE INDEX IF NOT EXISTS ak_host_v1_dispatch ON ak_host_v1_operations (lease_key,state)",
+  `CREATE INDEX IF NOT EXISTS ak_host_v1_inbox ON ak_host_v1_operations
+    (owner_id,session_id,actor_id,run_id,created,request_id)
+    WHERE kind='injection' AND state='submitted'`,
 ];
 const where = " WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=?";
 const args = (s, r) => [...scope(s), id(s.actorId), id(r.clientRequestId)];
@@ -51,50 +55,24 @@ async function insert(q, s, op, clock) {
   const [time] = await q("SELECT " + clock + " AS stamp");
   const now = Number(time.stamp);
   let created = now;
-  // Order accepted queue entries by database serialization even in the same millisecond.
+  // Serialize on the per-session clock before reading the queue head. A second
+  // PostgreSQL writer must see the first writer's insertion, even in the same ms.
   if (op.receipt.state === "queued" || op.kind === "injection") {
+    const [row] = await q(
+      `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
+      ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
+       WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
+       ELSE excluded.stamp END RETURNING stamp`,
+      ...scope(s),
+      now,
+    );
+    created = Number(row.stamp);
     if (op.position === "next") {
-      // A next turn belongs after the active run and before every already
-      // queued turn. The active run is never touched here. Keeping the
-      // position in the durable table also makes this survive restart and
-      // multiple workers.
       const [head] = await q(
         "SELECT MIN(created) AS created FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued' AND expires>" + clock,
         ...scope(s),
       );
-      if (head?.created !== null && head?.created !== undefined) {
-        created = Number(head.created) - 1;
-        const [clockRow] = await q(
-          "SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?",
-          ...scope(s),
-        );
-        const nextStamp = Math.max(Number(clockRow?.stamp ?? 0), now) + 1;
-        await q(
-          "INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?) ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=excluded.stamp",
-          ...scope(s),
-          nextStamp,
-        );
-      } else {
-        const [row] = await q(
-          `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
-          ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
-           WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
-           ELSE excluded.stamp END RETURNING stamp`,
-          ...scope(s),
-          now,
-        );
-        created = Number(row.stamp);
-      }
-    } else {
-      const [row] = await q(
-        `INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) VALUES(?,?,?)
-        ON CONFLICT (owner_id,session_id) DO UPDATE SET stamp=CASE
-         WHEN ak_host_v1_queue_clock.stamp>=excluded.stamp THEN ak_host_v1_queue_clock.stamp+1
-         ELSE excluded.stamp END RETURNING stamp`,
-        ...scope(s),
-        now,
-      );
-      created = Number(row.stamp);
+      if (head?.created != null) created = Number(head.created) - 1;
     }
   }
   const { receipt, signature, kind, body, lease, unique, expires } = op;
@@ -202,6 +180,16 @@ function queueRow(row, position) {
 }
 export function createOperations(tx, lockSession, dbClock, lock) {
   const now = async (q) => Number((await q("SELECT " + dbClock + " AS stamp"))[0].stamp);
+  // Both the inbox and the write must be correct before the next expiry sweep.
+  // Deferred adapters may have no native lease. A bound lease must still be running.
+  const liveInjection = ` AND kind='injection' AND run_id=? AND state='submitted' AND expires>${dbClock}
+    AND (lease_key IS NULL OR EXISTS (SELECT 1 FROM ak_host_v1_runs r
+      WHERE r.lease_key=${table}.lease_key AND r.status='running'))`;
+  async function lockInjection(q, ids) {
+    const [row] = await q("SELECT * FROM " + table + where + " AND kind='injection'" + lock, ...ids);
+    if (!row) fail("NOT_FOUND");
+    return row;
+  }
   return {
     ...createResults(tx, lockSession, dbClock),
     operations: {
@@ -218,41 +206,25 @@ export function createOperations(tx, lockSession, dbClock, lock) {
               !(row.kind === "cancel" && row.state === "unconfirmed"))
           )
             return receipt;
-          const pending = ["dispatching", "unconfirmed"].includes(row.state);
-          const retainedInjection =
-            row.kind === "injection" && receipt.state === "unconfirmed";
+          let status = "running";
           if (row.lease_key) {
             const [run] = await q(
               "SELECT status FROM ak_host_v1_runs WHERE lease_key=?",
               row.lease_key,
             );
-            if (run?.status !== "running") {
-              if (row.kind === "cancel" && pending)
-                return {
-                  ...receipt,
-                  state:
-                    run?.status === "cancelled"
-                      ? "accepted"
-                      : run?.status === "interrupted"
-                        ? "unconfirmed"
-                        : "expired",
-                };
-              return { ...receipt, state: pending ? "unconfirmed" : "expired" };
-            }
+            status = run?.status;
           }
-          return {
-            ...receipt,
-            state:
-              Number(row.expires) <= (await now(q))
-                ? pending
-                  ? "unconfirmed"
-                  : "expired"
-                : pending
-                  ? "unconfirmed"
-                  : retainedInjection
-                    ? "unconfirmed"
-                    : row.state,
-          };
+          const result = policy().session_receipt(
+            row.state === "dispatching" || receipt.state === "unconfirmed",
+            row.kind === "cancel",
+            status === "running",
+            status === "cancelled",
+            status === "interrupted",
+            Number(row.expires) <= (await now(q)),
+          );
+          const state = [receipt.state, "expired", "unconfirmed", "accepted"][result];
+          if (!state) fail("CONFLICT");
+          return { ...receipt, state };
         }, true);
       },
       enqueue(s, op) {
@@ -287,25 +259,24 @@ export function createOperations(tx, lockSession, dbClock, lock) {
       promptInjections(s, runId, limit = 32) {
         return tx(async (q) => {
           if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) fail("INVALID_INPUT");
-          const rows = await q(
-            "SELECT * FROM " + table +
-              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND state='submitted' AND expires>" + dbClock +
-              " ORDER BY created,request_id LIMIT 128",
-            ...scope(s),
-            id(s.actorId),
-          );
           const expected = id(runId);
-          return rows
-            .map((row) => ({ row, body: row.body ? JSON.parse(row.body) : {} }))
-            .filter(({ body }) => body.runId === expected)
-            .slice(0, limit)
-            .map(({ row, body }) => ({
-              clientRequestId: read(row).clientRequestId,
+          const rows = await q(
+            "SELECT * FROM " + table + " WHERE owner_id=? AND session_id=? AND actor_id=?" +
+              liveInjection + " ORDER BY created,request_id LIMIT ?",
+            ...scope(s), id(s.actorId), expected, limit,
+          );
+          return rows.map((row) => {
+            const receipt = read(row);
+            const body = row.body && JSON.parse(row.body);
+            if (body?.runId !== expected || receipt.runId !== expected) fail("CONFLICT");
+            return {
+              clientRequestId: receipt.clientRequestId,
               runId: expected,
               text: typeof body.text === "string" ? body.text : "",
               createdAt: Number(row.created),
-              receipt: read(row),
-            }));
+              receipt,
+            };
+          });
         }, true);
       },
       deferPromptInjection(
@@ -316,15 +287,8 @@ export function createOperations(tx, lockSession, dbClock, lock) {
         state = "unconfirmed",
       ) {
         return tx(async (q) => {
-          const requestId = id(op.receipt.clientRequestId);
-          const [row] = await q(
-            "SELECT * FROM " + table +
-              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND request_id=?",
-            ...scope(s),
-            id(s.actorId),
-            requestId,
-          );
-          if (!row) fail("NOT_FOUND");
+          const ids = args(s, op.receipt);
+          const row = await lockInjection(q, ids);
           if (row.state !== "dispatching") return read(row);
           const current = read(row);
           const receipt = {
@@ -334,44 +298,30 @@ export function createOperations(tx, lockSession, dbClock, lock) {
             reason: id(reason),
           };
           await q(
-            "UPDATE " + table + " SET state='submitted',lease_key=NULL,receipt=?,body=? WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='dispatching'",
+            "UPDATE " + table + " SET state='submitted',lease_key=NULL,receipt=?,body=?" +
+              where + " AND kind='injection' AND state='dispatching'",
             json(receipt),
             json(body),
-            ...scope(s),
-            id(s.actorId),
-            requestId,
+            ...ids,
           );
           return receipt;
         });
       },
       applyPromptInjection(s, request) {
         return tx(async (q) => {
-          const requestId = id(request.clientRequestId);
+          const ids = args(s, request);
           const expectedRunId = id(request.runId);
-          const [row] = await q(
-            "SELECT * FROM " + table +
-              " WHERE owner_id=? AND session_id=? AND actor_id=? AND kind='injection' AND request_id=?",
-            ...scope(s),
-            id(s.actorId),
-            requestId,
-          );
-          if (!row) fail("NOT_FOUND");
+          const row = await lockInjection(q, ids);
           const current = read(row);
-          if (current.runId !== expectedRunId) fail("STALE_LEASE");
+          if (row.run_id !== expectedRunId || current.runId !== expectedRunId) fail("STALE_LEASE");
           if (row.state === "applied") return current;
-          if (row.state !== "submitted") fail("CONFLICT");
-          const receipt = {
-            ...current,
-            state: "applied",
-            delivery: "applied",
-          };
-          await q(
-            "UPDATE " + table + " SET state='applied',receipt=?,body=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND kind='injection' AND state='submitted'",
-            json(receipt),
-            ...scope(s),
-            id(s.actorId),
-            requestId,
+          const receipt = { ...current, state: "applied", delivery: "applied" };
+          const [updated] = await q(
+            "UPDATE " + table + " SET state='applied',receipt=?,body=NULL" +
+              where + liveInjection + " RETURNING request_id",
+            json(receipt), ...ids, expectedRunId,
           );
+          if (!updated) fail("CONFLICT");
           return receipt;
         });
       },

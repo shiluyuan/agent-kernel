@@ -11,18 +11,20 @@ function optionalText(value, name) {
 function stringList(value, name, max = 64) {
   if (!Array.isArray(value) || value.length > max)
     throw new TypeError("Invalid runtime profile " + name);
-  const list = value.map((item) => text(item, name, 256));
+  const list = Array.from(value, (item) => text(item, name, 256));
   if (new Set(list).size !== list.length)
     throw new TypeError("Duplicate runtime profile " + name);
   return Object.freeze(list);
 }
-function toolsList(value) {
+export function toolsList(value, strict = false) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 256)
     throw new TypeError("Invalid runtime profile tools");
-  const tools = value.map((tool) => {
+  const tools = Array.from(value, (tool) => {
     if (!tool || typeof tool !== "object")
       throw new TypeError("Invalid runtime profile tool");
+    if (strict && (Array.isArray(tool) || Object.keys(tool).some(k => k !== "name" && k !== "transport")))
+      throw new TypeError("Unknown agent bundle capabilities.tools field");
     const name = text(tool.name, "tool name", 256);
     if (tool.transport !== "callback" && tool.transport !== "mcp")
       throw new TypeError("Invalid runtime profile tool transport");
@@ -60,7 +62,7 @@ const fields = {
     return value;
   },
   requiredCapabilities: (value = ["stream"]) => stringList(value, "requiredCapabilities"),
-  tools: toolsList,
+  tools: value => toolsList(value),
 };
 
 export function continuationSpec(start, route, history) {

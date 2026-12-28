@@ -4,35 +4,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { policy } from "./rust-policy.mjs";
 import { digest, fail, id, key, scope } from "./store-values.mjs";
-
-// Match model::resolve, including legacy model aliases and gateway overrides.
-// Keep this projection private. Neither the configuration nor environment
-// values are sent to Wasm, persisted in the ledger or returned in an error.
-function modelBinding(config, spec, names) {
-  const requested = spec.modelRef ?? spec.model;
-  if (requested == null) return null;
-  const profiles = config.modelProfiles ?? {};
-  const profile = Object.hasOwn(profiles, requested) ? profiles[requested] : null;
-  const provider = spec.providerRef ?? profile?.gateway;
-  const gateways = config.modelGateways ?? {};
-  let gateway = null;
-  if (provider != null) {
-    if (!Object.hasOwn(gateways, provider)) fail();
-    gateway = gateways[provider];
-    for (const name of gateway.inheritEnv ?? []) names.add(name);
-    if (gateway.credentialRef != null)
-      for (const name of config.credentials?.[gateway.credentialRef] ?? []) names.add(name);
-    // Config::prepare also reads this source independently of inheritEnv.
-    if (gateway.apiKeyEnv && ["codex", "dsh", "claude"].includes(spec.backend))
-      names.add(gateway.apiKeyEnv);
-  }
-  return {
-    model: profile?.model ?? requested,
-    reasoningEffort: spec.reasoningEffort ?? profile?.defaultReasoningEffort ?? null,
-    provider: provider ?? null,
-    gateway,
-  };
-}
+import { runtimeBinding, steeringKeys } from "./runtime-binding.generated.mjs";
 
 // Clients without a configuration file supply their own service/account
 // generation via resumeRevision.
@@ -40,30 +12,21 @@ async function route(client, spec) {
   if (!client.config) return digest(JSON.parse(JSON.stringify(client.env ?? {})));
   try {
     const config = JSON.parse(await readFile(client.config, "utf8"));
-    const selected =
-      spec.backend === "bridge-v1"
-        ? config.bridgeAgents[spec.agentRef]
-        : spec.agentRef
-          ? config.acpAgents[spec.agentRef]
-          : config.backends[spec.backend];
-    const program = spec.backend === "bridge-v1" ? selected.program : selected;
-    const names = new Set(program.inheritEnv ?? []);
-    if (spec.credentialRef)
-      for (const name of config.credentials[spec.credentialRef]) names.add(name);
-    const model = modelBinding(config, spec, names);
+    const { selected, program, model, names, policy, apiKeySource, resolved } = runtimeBinding(config, spec);
+    if (!resolved) fail();
     // DSH steering grants are per execution. They do not identify the engine
     // account, and retaining their values would block every subsequent turn.
     if (spec.backend === "dsh") {
-      for (const name of ["AGENT_KERNEL_DSH_STEER_PORT", "AGENT_KERNEL_DSH_STEER_TOKEN"]) {
+      for (const name of steeringKeys) {
         names.delete(name);
         if (program.env) delete program.env[name];
         if (model?.gateway?.env) delete model.gateway.env[name];
       }
     }
+    // Config::prepare also reads this account input independently of inheritEnv.
+    if (apiKeySource) names.add(apiKeySource);
     const inherited = [...names].sort().map((name) => [name, client.env[name] ?? null]);
     const workspace = await realpath(config.workspaces[spec.workspaceRef]);
-    const policy = config.policies[spec.policyRef];
-    if (!policy) fail();
     // Other engines, workspaces, policies and global timeouts can change
     // independently without invalidating this session's verified route.
     const inputs = [workspace, selected, policy, inherited];

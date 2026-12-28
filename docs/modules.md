@@ -38,7 +38,7 @@
 | 模型错误分类与熔断 | `src/policy/provider.rs` | 宿主从错误响应提取信号，按路由隔离实例，决定何时发请求。见 `test/provider.test.mjs` |
 | 授权记忆的打分与排序 | `src/policy/memory.rs` | 宿主过滤权限、过期和禁用项，分词、计算向量特征并处理同分顺序。见 `test/memory-recall.test.mjs` |
 
-修改策略后执行 `node scripts/build-policy.mjs`。协议发生变化时运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中的两个 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
+修改策略后执行 `node scripts/build-policy.mjs`。协议发生变化时运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中各功能的 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
 
 ## 给引擎维护者
 

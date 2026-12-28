@@ -62,6 +62,8 @@ pub(crate) fn choose<T: Ord>(
 
 #[path = "pool/host.rs"]
 pub mod host;
+#[path = "pool/route.rs"]
+pub mod route;
 #[path = "pool/state.rs"]
 pub(crate) mod state;
 #[cfg(target_arch = "wasm32")]

@@ -332,3 +332,16 @@ test("corrections survive long unpunctuated Unicode and decimal punctuation", ()
     { ...user("b", "Only EUR at 1.25."), category: "decision" },
   ]);
 });
+
+test("ranking preserves fractional priorities, signed zero ties and safe integer budgets", () => {
+  const sources = [
+    user("a", "USD", { priority: 0 }),
+    user("b", "EUR", { priority: -0 }),
+  ];
+  assert.equal(build(sources, { maxChars: 52 }).sources[0].id, "b");
+  sources[0].priority = Number.MIN_VALUE;
+  assert.equal(build(sources, { maxChars: 52, query: "EUR" }).sources[0].id, "a");
+  for (const maxChars of [2 ** 32, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(build(sources, { maxChars }), build(sources));
+  }
+});

@@ -5,7 +5,9 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/client.mjs";
+import { previewAgentBundle } from "../bindings/node/agent-bundle.mjs";
+import { createKernelTelemetry } from "../bindings/node/telemetry.mjs";
 const backend = process.argv[2],
   kind = process.argv[3] ?? "tool";
 assert.ok(
@@ -150,7 +152,18 @@ try {
     input:
       "Use the selected receipt-guide skill, call the lookup tool exactly once with word hello, and return both the skill verification marker and the tool receipt verbatim. Do not guess any values.",
   };
-  const selected = { ...spec, extensionRevision: revision };
+  const resource = { kind: "workspace", ref: scope.workspaceRef, revision: String(revision) };
+  const manifest = {
+    kind: "agent-kernel.agent-bundle", schemaVersion: "agent.bundle/v1",
+    id: "receipt", version: "1", displayName: "Receipt",
+    profile: { ...scope, backend, model: spec.model, requiredCapabilities: spec.requiredCapabilities },
+    capabilities: { extensions: spec.extensions }, resources: [resource],
+  };
+  const inventory = { availableResources: [resource], availableExtensions: [id, "receipt-guide"] };
+  assert.equal(previewAgentBundle(manifest, { ...inventory, availableExtensions: [] }).valid, false);
+  const bundle = previewAgentBundle(manifest, inventory);
+  assert.equal(bundle.valid, true);
+  const selected = { ...spec, extensions: bundle.selectedExtensions, extensionRevision: revision };
   const preview = await c.preview(selected);
   assert.equal(preview.valid, true, preview.reason);
   assert.equal(preview.extensionRevision, revision);
@@ -168,6 +181,10 @@ try {
   await c.start(selected);
   const end = await c.completion;
   assert.equal(end.data.outcome, "succeeded", JSON.stringify(end.data));
+  const telemetry = createKernelTelemetry({ backend });
+  for (const event of events) telemetry.observe(event);
+  assert.equal(telemetry.snapshot().outcome, "succeeded");
+  assert.equal(telemetry.snapshot().through, end.runtimeSequence);
   const answer = events
     .filter((e) => e.type === "message.completed")
     .map((e) => e.data.text ?? "")

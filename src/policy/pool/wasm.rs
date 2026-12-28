@@ -1,5 +1,7 @@
 //! One instance per JS pool. Neither keys nor memory views escape a submission.
-use super::host::{Action, HostPool, Key, Limits, Request};
+use super::host::{HostPool, Key, Limits, Request};
+use super::route::{self, Mode};
+use super::state::Action;
 use std::cell::{Cell, RefCell};
 
 thread_local! {
@@ -10,6 +12,23 @@ thread_local! {
 
 fn with_pool<R>(f: impl FnOnce(&mut HostPool) -> R) -> R {
     POOL.with_borrow_mut(|pool| f(pool.as_mut().expect("initialized pool")))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pool_mode(
+    supported: usize,
+    requested: usize,
+    dynamic: bool,
+    dsh: bool,
+    steering: bool,
+) -> i32 {
+    let modes = [Mode::Ephemeral, Mode::Session, Mode::Shared];
+    match (modes.get(supported), modes.get(requested)) {
+        (Some(&max), Some(&mode)) => {
+            route::resolve(max, mode, dynamic, dsh, steering).map_or(-1, |mode| mode as i32)
+        }
+        _ => -1,
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -60,9 +79,10 @@ pub extern "C" fn pool_submit(ticket: u32, width: usize, ephemeral: bool, now: f
 // A positive target is the slot to open. A new slot uses its first ticket as ID.
 #[unsafe(no_mangle)]
 pub extern "C" fn pool_poll(now: f64) -> u32 {
-    let (id, target) = match with_pool(|p| p.poll(now as u64)) {
-        Some(Action::Grant { ticket, slot }) => (ticket, slot as i32),
-        Some(Action::Busy(id)) => (id, -2),
+    let (id, target) = match with_pool(|p| p.poll_detailed(now as u64)) {
+        Some(Action::Grant { job, slot }) => (job.ticket, slot as i32),
+        Some(Action::Overflow(job)) => (job.ticket, -2),
+        Some(Action::Timeout(job)) => (job.ticket, -3),
         Some(Action::Retire(id)) => (id, -1),
         None => (0, 0),
     };

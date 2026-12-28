@@ -37,6 +37,8 @@ async function execute({ binary, config, spec, commitEvent, invokeTool, baseline
 - `wrap` 原样传递信号和返回值。只有 `commitEvent` 成功后才统计事件。存储出错会累加 `commitFailures` 并向上抛出原错误。统计过程遇到断序或租约冲突时设置 `incomplete`，不会阻断已成功的持久化。
 - 存储在重放时仍会收到每条事件，必须校验相同源键的内容一致。追踪器用 `through` 去重。重放不会重复计算用量，也不会重新调用宿主工具。
 - 离线重建时新建追踪器，按顺序对每个已验证的持久化事件调用 `trace.observe(event, atMs)`，从序号 1 开始。重复返回 `false`，新增返回 `true`。缺号、跨租约或闭合后出现新序号会抛错。离线重建无法还原宿主实际调用、提交失败和原有 `traceId`。
+- 第一条事件绑定 `executionId`、`epoch`、`sessionId`。首条序号连续的 `scope: "run"` 事件再绑定 `runId`。之后即使重复旧序号，换了运行 ID 也会拒绝。会话级事件必须属于协议允许的类型且 `runId` 为 `null`。
+- 顶层 `scope: "session"` 的事件只推进 `through` 和 `events`，不参与本轮的用量、时延、工具和诊断统计。区分事件归属和用量口径。顶层 `scope: "run"` 且 `data.scope: "session"` 的累计用量仍按会话基线计算。
 - `snapshot()` 返回独立的可序列化副本。随机生成的 `traceId` 用于关联宿主自己的日志。快照只输出固定枚举、计数、耗时、金额、宿主提供的币种及版本号。不会输出会话或工具标识、模型名、输入输出、推理、诊断原文、错误原文。不要把秘密写入价格版本号。
 
 ## 启动和首段正文
@@ -65,7 +67,7 @@ async function execute({ binary, config, spec, commitEvent, invokeTool, baseline
 | 字段 | 解释 |
 | --- | --- |
 | 顶层 `firstDeltaMs` | 从 `run.input_accepted` 到首个非空 assistant 文本增量。沿用原有口径，缺少任一端则为 `null` |
-| `durationMs`、`cleanupMs` | 首事件到关闭、原生结束到关闭 |
+| `durationMs`、`cleanupMs` | 首个本轮事件到关闭、原生结束到关闭 |
 | `tools` | 按 callId 配对的工具事件。仅有完成事件时计入完成数与状态，开始数和计时样本数不变。关闭时仍在执行的调用按未知结果计数，耗时缺失 |
 | `callbacks` | 宿主 `invokeTool` 的实际尝试。抛错计入宿主失败，中止后结果未知，迟到返回不重复计数 |
 | `models` | 宿主通过 `await trace.measureModel(() => modelCall())` 包装的实际调用。内核内部调用不自动计入 |

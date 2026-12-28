@@ -7,7 +7,10 @@ import {
   createCanonicalEventLog, createKernelServer, createProviderCircuit,
   createWorkflow, assertEvidenceGate,
 } from "../bindings/node/index.mjs";
-import { createToolHandler, openSqliteStore, recallRanker } from "../bindings/host/index.mjs";
+import { createToolHandler } from "../bindings/host/core.mjs";
+import { openSqliteStore } from "../bindings/host/store.mjs";
+import { recallRanker } from "../bindings/host/recall.mjs";
+import { buildTaskContext } from "../bindings/node/task-context/index.mjs";
 
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;
 assert.ok(config && model, "Set KERNEL_LIVE_CONFIG and KERNEL_MODEL");
@@ -40,7 +43,15 @@ async function run({ id, operationId, dependencies }) {
   const collect = id === "collect";
   const backend = collect ? "codex" : "dsh";
   assert.equal(durable.steps.find(s => s.id === id)?.status, "running");
-  const source = collect ? recalled[0].content : records.get(dependencies[0].resultRef);
+  const selection = buildTaskContext({
+    query: question, maxChars: 180,
+    sources: [
+      { id: "release", kind: "memory", text: recalled[0].content, required: true, whole: true },
+      { id: "travel", kind: "memory", text: privateRef.repeat(32), whole: true },
+    ],
+  });
+  assert.deepEqual(selection.sources.map(s => s.id), ["release"]);
+  const source = collect ? selection.sources[0].text : records.get(dependencies[0].resultRef);
   assert.ok(source && !source.includes(privateRef));
   const input = source + (collect
     ? "\nCall lookup exactly once with word hello. Reply with the exact K- project reference and the complete R- tool receipt, one per line. No other tools."

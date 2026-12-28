@@ -1,3 +1,4 @@
+import { logicalRef as checkRef } from "./resource-manager.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
 
 const transports = new Set(["stdio", "http", "sse", "callback"]);
@@ -18,19 +19,11 @@ function text(value, field, max = 256) {
 }
 
 function logicalRef(value, field) {
-  const ref = text(value, field, 512);
-  if (
-    ref.startsWith("/") ||
-    ref.startsWith("\\") ||
-    ref.startsWith("~") ||
-    ref.split(/[\\/]/).some((part) => part === "." || part === "..") ||
-    sensitiveValue.test(ref)
-  )
-    throw new TypeError(`MCP snapshot ${field} must be a non-secret logical identifier`);
-  return ref;
+  return checkRef(text(value, field, 512), "MCP snapshot " + field, sensitiveValue);
 }
 
 function safeValue(value, seen = new Set()) {
+  if (seen.size >= 64) throw new TypeError("MCP snapshot schema too deep");
   if (value === null || typeof value === "boolean" || typeof value === "number") {
     if (typeof value === "number" && !Number.isFinite(value))
       throw new TypeError("MCP snapshot values must be finite");
@@ -46,13 +39,15 @@ function safeValue(value, seen = new Set()) {
   seen.add(value);
   if (Array.isArray(value)) {
     if (value.length > 256) throw new TypeError("MCP snapshot array is too large");
-    const result = value.map((entry) => safeValue(entry, seen));
+    const result = Array.from(value, (entry) => safeValue(entry, seen));
     seen.delete(value);
     return result;
   }
+  if (![null, Object.prototype].includes(Object.getPrototypeOf(value)))
+    throw new TypeError("MCP snapshot values must be plain JSON");
   const result = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (key.length > 128 || sensitiveKey.test(key))
+    if (key.length > 128 || key === "__proto__" || sensitiveKey.test(key))
       throw new TypeError(`MCP snapshot field ${key} is restricted`);
     result[key] = safeValue(entry, seen);
   }
@@ -158,10 +153,10 @@ export function createMcpCapabilitySnapshot({
     throw new TypeError("Invalid MCP snapshot servers");
   if (!Array.isArray(tools) || tools.length > 256)
     throw new TypeError("Invalid MCP snapshot tools");
-  const normalizedServers = servers.map(normalizeServer);
+  const normalizedServers = Array.from(servers, normalizeServer);
   const serverIds = new Set(normalizedServers.map((server) => server.id));
   if (serverIds.size !== normalizedServers.length) throw new TypeError("Duplicate MCP snapshot server");
-  const normalizedTools = tools.map((tool) => normalizeTool(tool, serverIds));
+  const normalizedTools = Array.from(tools, (tool) => normalizeTool(tool, serverIds));
   const toolNames = new Set(normalizedTools.map((tool) => tool.name));
   if (toolNames.size !== normalizedTools.length) throw new TypeError("Duplicate MCP snapshot tool");
   normalizedServers.sort((a, b) => a.id.localeCompare(b.id));
@@ -181,19 +176,7 @@ export function createMcpCapabilitySnapshot({
 }
 
 export function hashMcpCapabilitySnapshot(snapshot) {
-  if (
-    !snapshot ||
-    snapshot.kind !== "agent-kernel.mcp-capability-snapshot" ||
-    snapshot.version !== 1 ||
-    typeof snapshot.hash !== "string" ||
-    !/^[a-f0-9]{64}$/.test(snapshot.hash)
-  )
-    throw new TypeError("Invalid MCP capability snapshot");
-  assertSnapshotKeys(snapshot);
-  const { hash, ...withoutHash } = snapshot;
-  const rebuilt = createMcpCapabilitySnapshot(withoutHash);
-  if (hash !== rebuilt.hash) throw new Error("mcp_snapshot_hash_mismatch");
-  return hash;
+  return validateMcpCapabilitySnapshot(snapshot).hash;
 }
 
 export function validateMcpCapabilitySnapshot(snapshot) {

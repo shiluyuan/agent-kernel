@@ -2,7 +2,7 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍现有的 Node 多配置进程池。
 
-候选版使用 Rust Worker 和 Node Client 0.8.0-rc.3、Host 0.6.0-rc.3。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
+候选版使用 Rust Worker 和 Node Client 0.8.0-rc.4、Host 0.6.0-rc.4。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
 
 **进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。
 
@@ -120,10 +120,12 @@ const client = await createKernelClient({
 
 - Host 自动填写运行时归属和执行配置。同一会话只允许一个活动执行。重复提交同一个请求 ID 返回原回执。直接提交另一轮会得到 `BUSY`。要排队时用[工作区服务](workspace-service.md)。
 - 直接调用 `createKernelClient` 时，可信服务端必须传 `runtimeOwnerId` 和包含 `sessionId` 的 `runtimeSpec`，按需传 `runtimeActorId`、`runtimeRevision`、`runtimeSignal`。业务方负责核实原生 ID 归属，必须在 finally 中关闭每个客户端。直接调用不会自动获得 Host 的持久化保护。
-- 池按所有者、操作者、版本、路径、配置文件、进程环境与执行参数分组。Rust 再次核对解析后的工作区、策略、模型和工具等。共享进程无法隔离同一目录内的文件修改。需隔离写入时，请使用独立工作区或 worktree。
+- 池按所有者、操作者、版本、路径、配置文件、进程环境与执行参数分组。嵌套对象的字段顺序不影响路由，数组顺序和字段值仍参与校验。配置文件继续按原始字节校验。Rust 再次核对解析后的工作区、策略、模型和工具等。共享进程无法隔离同一目录内的文件修改。需隔离写入时，请使用独立工作区或 worktree。
 - 需要精确撤销消息、重建历史或使用工作区上下文时，关闭 `resume`。进程仍可复用。没有可验证来源的旧原生 ID 需新建会话或由服务端执行一次明确重置，详见[迁移步骤](host-native-resume.md)。
 
 ## 调度与进程边界
+
+Host 的原生续接和 Node 进程池共用[模型与网关解析](../bindings/node/runtime-binding.mjs)。`modelRef` 和旧版 `model` 都能选择模型配置，显式 `providerRef` 优先于模型的默认网关。若 DSH 的程序或选中网关通过 `env`、`inheritEnv` 或 `credentialRef` 提供转向授权，Rust [复用策略](../src/policy/pool/route.rs)会将本次请求限制为 `ephemeral`。未选中的网关不影响复用模式。转向授权随执行轮换，账号凭据仍受续接指纹保护。
 
 Rust 常驻服务和多账号进程池共用[调度状态机](../src/policy/pool/state.rs)，统一处理候选队列、超时、会话独占、租约归还、最大使用次数、空闲过期和进程退出。[选槽逻辑](../src/policy/pool.rs)优先匹配同一账号的会话，原进程退出前不迁移。没有匹配项时，优先复用相同配置的空闲通道，池满时仅淘汰最久闲置的进程。进程退出通知和通道关闭通知可以乱序到达。
 
@@ -145,7 +147,11 @@ Rust 常驻服务和多账号进程池共用[调度状态机](../src/policy/pool
 
 这些限额针对一个池。多实例部署需另行协调全局配额。内置 SQLite 和 PostgreSQL 按[每条租约自己的期限](host-store.md#多实例的租约期限)回收失联执行。停止和审批仍应路由至执行所在的实例。池内同一会话优先返回原 worker。分组发生变化时，先停止旧 worker 接单，等待其他会话结束并确认进程退出。
 
-`stats()` 返回活动数、等待数、worker 数、累计启动和复用次数、关闭状态以及各 worker 的引擎、模式、活动数、使用次数与退役状态。`unconfirmedExits` 累计记录未能确认正常退出的 worker，排障时需同时核对执行终态和原生子进程。直接客户端等待超时或队列满返回 `RUNTIME_BUSY`，等待中取消返回 `RUNTIME_CANCELLED`，池关闭返回 `RUNTIME_CLOSED`。Host 异步接单，业务端应查看执行终态。
+`stats()` 返回活动数、等待数、worker 数、累计启动和复用次数、关闭状态以及各 worker 的引擎、模式、活动数、使用次数与退役状态。`unconfirmedExits` 累计记录未能确认正常退出的 worker，排障时需同时核对执行终态和原生子进程。
+
+直接客户端在队列已满或等待超时时都返回 `error.code === "RUNTIME_BUSY"`。队列已满时 `error.reason` 为 `"overflow"`，`error.waitMs` 为 0。超时时 `error.reason` 为 `"timeout"`，`error.waitMs` 为调度器观察到的实际等待毫秒数。等待中取消返回 `RUNTIME_CANCELLED`，池关闭返回 `RUNTIME_CLOSED`。Host 异步接单，业务端应查看执行终态。
+
+`stats().pending` 表示当前仍在等待的请求数。`stats().queue` 返回池创建以来的累计快照。`timeouts` 和 `overflows` 分别统计超时和队满拒绝次数。`waited`、`totalWaitMs` 和 `maxWaitMs` 分别统计已结束等待的请求数、总等待毫秒数和最长等待毫秒数。等待时间按单调时钟从提交给调度器算到获准或结束等待，包含超时、取消和关闭，排除立即获准、队满拒绝、读取配置和进程启动。
 
 共享 worker 初始化或关闭超时后，池隔离该进程，允许其他已接单的会话完成，并在操作系统确认退出后释放进程名额。池内执行从发出 `run.start` 起另有 `timeoutSeconds + 12` 秒的保护期限，防止 Rust 失去响应时无限等待。此期限包含事件持久化和 ACK 耗时，请为数据库延迟留出余量。Codex 池最多保留 32 个空闲 thread。退订报错、状态未知、超过 4 秒未收到响应或待处理队列达到上限时，旧进程停止接单，已运行的 turn 可以继续。
 

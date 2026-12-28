@@ -54,3 +54,7 @@ DSH 可以使用宿主提供的可移植技能。直接发送原生 `skills` 要
 - `resources` 描述会话需要的仓库、数据集、文件或沙箱，资源权限与 Agent capability 分离。导入、预览和导出与[会话资源](session-resources.md)共用逻辑引用检查，同一类型和 ID 只能出现一次。Bundle v1 仍支持产品自定义类型。将这类资源交给会话管理器前，宿主需要把它们映射到受支持的类型。
 
 这使 Ark、Loom 和 MRI Data Agent 可以共享同一份组装协议，只替换产品身份、业务 callback 和服务端 policy。
+
+## 可选的扩展与资源清单
+
+`previewAgentBundle(bundle, { availableExtensions, availableResources })` 可以在创建会话前检查扩展 ID 和按 kind、ref 匹配的资源。省略某种清单表示未检查这类资源，空数组表示确认没有。请求固定了 revision 时，清单需提供相同值。只读授权不满足读写请求。缺失、版本冲突和权限不足分别报告 `resource_unavailable`、`resource_revision_mismatch`、`resource_read_only`。业务自定义的资源类型在 v1 Bundle 中仍可用。预览不会访问真实资源或授予权限，启动前仍需宿主授权和 Worker 预检。

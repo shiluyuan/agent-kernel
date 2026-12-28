@@ -26,7 +26,11 @@ IDs and titles are limited to 512 UTF-16 code units, status and reason fields to
 
 A start creates revision 1. Its first matching end creates revision 2 with base revision 1. Repeated starts, repeated ends, unmatched ends and unrelated SDK notifications produce no activity. A missing end reason means success. Errors and blocked steps fail, aborted steps are cancelled, and unfamiliar reasons are interrupted.
 
-The bridge records the host disposition before returning from the tool callback. It sends that disposition and the SDK error flag separately. Rust preserves `cancelled`, `denied`, `unknown` and `failed` even when the SDK reports a generic error. When the callback succeeded or no callback ran, the SDK error flag selects `failed` or `succeeded`. A terminal observation closes only its own call. Event deduplication does not guarantee that a tool operation ran only once.
+The bridge records the host disposition before returning from the tool callback. It sends that disposition and the SDK error flag separately. Rust preserves `cancelled`, `denied`, `unknown` and `failed` even when the SDK reports a generic error. When the callback succeeded or no callback ran, the SDK error flag selects `failed` or `succeeded`. A terminal observation closes only its own call.
+
+The loopback handler claims each call ID before invoking a host callback or a registered MCP tool. Matching requests share the pending operation. A later replay receives the same serialized reply if it was retained. The transport, tool name and JSON arguments must match. Object key order is ignored and array order is significant. A conflicting request fails before dispatch.
+
+Each active route holds up to 8,192 call identities and 8 MiB of serialized replies in total. At the identity limit new calls fail. Lost or oversized replies leave a marker that prevents another invocation. An MCP transport exception is recorded as `unknown`. Cancellation stops admission and releases cached replies while preserving dispositions for late SDK results. A new execution gets a fresh route, even for a reused session. Writes that need protection across executions or crashes still require durable business keys and reconciliation.
 
 The SDK result determines the run outcome separately. A completed run still needs an accepted input and successful host verification. An aborted run is cancelled. A length or maximum-token stop emits the fixed diagnostic `answer.incomplete.length` and interrupts the run. Other unknown finish reasons fail closed. Wait for `run.closed` to determine the final outcome and cleanup status.
 
@@ -38,7 +42,7 @@ cargo build --locked
 export KERNEL_BIN="$PWD/target/debug/agent-kernel"
 node --test test/dsh-event-projection.test.mjs
 npm ci --prefix bridges/sdk-node
-node --test test/dsh-steering.test.mjs
+node --test test/dsh-host.test.mjs test/dsh-steering.test.mjs
 node --test --test-name-pattern='^dsh' test/sdk.test.mjs
 ```
 

@@ -141,6 +141,12 @@ test("affinity survives overflow and blocks migration while a session is residen
   await d.close();
   const continued = await pending;
   assert.equal(continued.pid, a.pid);
+  const { queue } = pool.stats();
+  assert.equal(queue.waited, 1);
+  assert.ok(queue.maxWaitMs > 0);
+  assert.equal(queue.maxWaitMs, queue.totalWaitMs);
+  queue.waited = 42;
+  assert.equal(pool.stats().queue.waited, 1);
   const native = c.events.find((e) => e.type === "runtime.session_bound").data
     .nativeSessionId;
   const again = await client("c");
@@ -201,7 +207,10 @@ test("owner quota, abortable admission, bounded wait queue, graceful drain", asy
     { code: "RUNTIME_CANCELLED" },
   );
   await until(() => pool.stats().pending === 1);
-  await assert.rejects(client("third"), { code: "RUNTIME_BUSY" });
+  await assert.rejects(client("third"), { code: "RUNTIME_BUSY", reason: "overflow", waitMs: 0 });
+  assert.deepEqual(pool.stats().queue, {
+    waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 1,
+  });
   const other = await client("b", "other");
   ac.abort();
   await denied;
@@ -216,6 +225,11 @@ test("owner quota, abortable admission, bounded wait queue, graceful drain", asy
   await a.close();
   await closing;
   assert.equal(pool.stats().active, 0);
+  const { queue } = pool.stats();
+  assert.equal(queue.waited, 2);
+  assert.equal(queue.timeouts, 0);
+  assert.equal(queue.overflows, 1);
+  assert.ok(queue.totalWaitMs >= queue.maxWaitMs && queue.maxWaitMs > 0);
 });
 test("ephemeral, session, idle eviction, rotation and admission deadline", async (t) => {
   const { client, pool } = await fixture(t, {
@@ -229,7 +243,15 @@ test("ephemeral, session, idle eviction, rotation and admission deadline", async
   const a = await client("one"),
     b = await client("two");
   assert.notEqual(a.pid, b.pid);
-  await assert.rejects(client("three"), { code: "RUNTIME_BUSY" });
+  await assert.rejects(client("three"), (e) => {
+    assert.equal(e.code, "RUNTIME_BUSY");
+    assert.equal(e.reason, "timeout");
+    assert.ok(e.waitMs >= 120);
+    assert.deepEqual(pool.stats().queue, {
+      waited: 1, totalWaitMs: e.waitMs, maxWaitMs: e.waitMs, timeouts: 1, overflows: 0,
+    });
+    return true;
+  });
   await a.run("hello");
   assert.equal((await a.completion).data.outcome, "succeeded");
   await Promise.all([a.close(), b.close()]);

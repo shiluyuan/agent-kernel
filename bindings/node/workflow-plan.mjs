@@ -95,7 +95,7 @@ function plan({ id, version, steps, planVersion = 1, maxSteps, maxCost, deadline
   }
   for (const { dependsOn } of steps)
     if (dependsOn?.some(key => !sources.has(key))) invalid();
-  const api = newPolicy();
+  const api = newPolicy("workflow");
   const rows = Array.from(byId.values());
   const index = new Map(rows.map((step, i) => [step.id, i]));
   for (const step of rows) {

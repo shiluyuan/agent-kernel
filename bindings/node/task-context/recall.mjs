@@ -1,14 +1,15 @@
 import { statements } from "./statements.mjs";
 
 // No model calls, implicit access to history, or process-wide content cache.
-const types = new Set([
+// Kind order is shared with policy::task::Candidate.
+const types = [
   "user",
   "assistant",
   "memory",
   "file",
   "summary",
   "decision",
-]);
+];
 
 function check(value, max = Number.MAX_SAFE_INTEGER) {
   if (
@@ -51,8 +52,9 @@ export function normalize(sources) {
     } = source;
     if (seen.has(check(id, 1024)))
       throw new TypeError("Duplicate context source ID");
+    const code = types.indexOf(kind);
     if (
-      !types.has(kind) ||
+      code < 0 ||
       typeof required !== "boolean" ||
       typeof whole !== "boolean" ||
       !Number.isFinite(priority)
@@ -64,7 +66,7 @@ export function normalize(sources) {
     if (label !== undefined) data.label = check(label, 1024);
     data.text = check(text);
     // Deliberately don't spread host records into the model payload.
-    rows.push({ data, required, whole, priority, index: rows.length });
+    rows.push({ data, required, whole, priority, kind: code, index: rows.length });
   }
   return rows;
 }
@@ -93,46 +95,14 @@ export function cue(text) {
   }
 }
 
-function highlight(data) {
+function cueAnchor(data) {
   if (data.kind !== "user") return;
-  // Pick the latest matching statement so an in-turn correction wins.
-  let found;
+  let anchor;
   for (const { offset, text } of statements(data.text)) {
     const match = cue(text);
-    if (!match) continue;
-    found = {
-      entry: { ...data, text, category: match.category },
-      anchor: data.text.indexOf(text, offset) + match.index,
-    };
+    if (match) anchor = data.text.indexOf(text, offset) + match.index;
   }
-  return found;
-}
-
-export function extractContextHighlights({
-  sources,
-  maxItems = 24,
-  previous,
-  authorizedIds,
-}) {
-  if (!Number.isSafeInteger(maxItems) || maxItems < 0)
-    throw new RangeError("Invalid maxItems");
-  const allowed = authorizedIds === undefined ? null : idSet(authorizedIds);
-  if (previous !== undefined && !allowed)
-    throw new TypeError("Reauthorize previous context IDs");
-  const rows = normalize(sources);
-  const replaced = new Set(rows.map((row) => row.data.id));
-  const latest = new Map();
-  for (const { data } of [
-    ...normalize(previous ?? []).filter((row) => !replaced.has(row.data.id)),
-    ...rows,
-  ]) {
-    if (allowed && !allowed.has(data.id)) continue;
-    const entry = highlight(data)?.entry;
-    if (!entry) continue;
-    latest.delete(entry.text);
-    latest.set(entry.text, entry);
-  }
-  return maxItems ? [...latest.values()].slice(-maxItems) : [];
+  return anchor;
 }
 
 const stop = new Set(
@@ -166,16 +136,7 @@ function* words(text) {
   }
 }
 
-const weights = {
-  user: 3,
-  assistant: 1,
-  decision: 9,
-  memory: 8,
-  summary: 4,
-  file: 2,
-};
-
-export function rankSources(rows, query) {
+export function matchSources(rows, query) {
   if (typeof query !== "string" || !query.isWellFormed())
     throw new TypeError("Invalid query");
   const terms = new Set();
@@ -185,7 +146,7 @@ export function rankSources(rows, query) {
   }
 
   for (const [position, row] of rows.entries()) {
-    const { kind, text, label } = row.data;
+    const { text, label } = row.data;
     const matched = new Set();
     let anchor;
     if (terms.size) {
@@ -199,23 +160,11 @@ export function rankSources(rows, query) {
         for (const [term] of words(label))
           if (terms.has(term)) matched.add(term);
     }
-    let score = weights[kind] + Math.min(8, matched.size) * 9;
-    if (kind === "user") {
-      const hit = highlight(row.data);
-      if (hit) {
-        score += 6;
-        anchor ??= hit.anchor;
-      }
-    }
-    // Extra weight for the few newest records, with insertion order as tie-breaker.
-    row.score = score + Math.max(0, 6 - (rows.length - 1 - position));
-    row.anchor = anchor ?? text.search(/\S/u);
+    const fallback = cueAnchor(row.data);
+    row.matches = matched.size;
+    row.cue = fallback !== undefined;
+    row.age = rows.length - 1 - position;
+    row.anchor = anchor ?? fallback ?? text.search(/\S/u);
   }
-  return rows.sort(
-    (a, b) =>
-      Number(b.required) - Number(a.required) ||
-      b.priority - a.priority ||
-      b.score - a.score ||
-      b.index - a.index,
-  );
+  return rows;
 }

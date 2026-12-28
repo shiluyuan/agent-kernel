@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-kernel-client",
-  "version": "0.8.0-rc.3",
+  "version": "0.8.0-rc.4",
   "description": "Node.js host client for the Agent Kernel stdio worker",
   "repository": {
     "type": "git",
@@ -13,6 +13,50 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./index.mjs"
+    },
+    "./client": {
+      "types": "./client.d.ts",
+      "import": "./client.mjs"
+    },
+    "./server": {
+      "types": "./server.d.ts",
+      "import": "./server.mjs"
+    },
+    "./provider": {
+      "types": "./provider.d.ts",
+      "import": "./provider.mjs"
+    },
+    "./workflow": {
+      "types": "./workflow.d.ts",
+      "import": "./workflow.mjs"
+    },
+    "./telemetry": {
+      "types": "./telemetry.d.ts",
+      "import": "./telemetry.mjs"
+    },
+    "./context": {
+      "types": "./context.d.ts",
+      "import": "./context.mjs"
+    },
+    "./local-mcp": {
+      "types": "./local-mcp/index.d.ts",
+      "import": "./local-mcp/index.mjs"
+    },
+    "./task-context": {
+      "types": "./task-context/index.d.ts",
+      "import": "./task-context/index.mjs"
+    },
+    "./evidence-gates": {
+      "types": "./evidence-gates.d.ts",
+      "import": "./evidence-gates.mjs"
+    },
+    "./public-summary": {
+      "types": "./public-summary.d.ts",
+      "import": "./public-summary.mjs"
+    },
+    "./process-recorder": {
+      "types": "./process-recorder.d.ts",
+      "import": "./process-recorder.mjs"
     }
   },
   "engines": {
@@ -20,6 +64,15 @@
   },
   "files": [
     "index.mjs",
+    "client.mjs",
+    "client.d.ts",
+    "server.mjs",
+    "server.d.ts",
+    "runtime-binding.mjs",
+    "runtime-connection.mjs",
+    "provider-policy.wasm",
+    "workflow-policy.wasm",
+    "task-policy.wasm",
     "rust-policy.mjs",
     "host-callback.mjs",
     "history-text.mjs",

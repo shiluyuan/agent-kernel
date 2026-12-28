@@ -280,7 +280,7 @@ async function runTurn(session, host, out, input, attachments = []) {
         out.toolResult(session.id, {
           callId,
           name: field(data.name),
-          hostStatus: host?.takeToolStatus(callId),
+          hostStatus: host?.toolStatus(callId),
           isError: Boolean(msg.isError || data.error),
           output: bounded(visible(msg.content || data.content)) ||
             (data.error ? "Tool failed" : ""),

@@ -306,7 +306,8 @@ test("native routes bind the selected model, effective gateway and inherited env
   const dir = await mkdtemp(join(tmpdir(), "host-model-"));
   const file = join(dir, "config.json");
   const gateway = {
-    baseUrl: "https://test.invalid", inheritEnv: ["REGION"],
+    baseUrl: "https://test.invalid", inheritEnv: ["REGION", "AGENT_KERNEL_DSH_STEER_TOKEN"],
+    env: { AGENT_KERNEL_DSH_STEER_PORT: "7001" },
     credentialRef: "route", apiKeyEnv: "SOURCE",
   };
   const config = {
@@ -342,11 +343,23 @@ test("native routes bind the selected model, effective gateway and inherited env
         obj[key] = prior;
       }
       config.modelGateways.other.baseUrl += "/unrelated";
+      env.AGENT_KERNEL_DSH_STEER_TOKEN = randomUUID();
+      gateway.env.AGENT_KERNEL_DSH_STEER_PORT = String(Number(gateway.env.AGENT_KERNEL_DSH_STEER_PORT) + 1);
       if (route.providerRef) config.modelProfiles.stable.gateway = "other";
       await write();
       assert.equal((await turn()).spec.nativeSessionId, first.nativeSessionId);
     }
     assert.equal(calls.length, 4);
+    // A source read as an API key still identifies the account even if its
+    // name is also used for transient DSH steering grants.
+    gateway.apiKeyEnv = "AGENT_KERNEL_DSH_STEER_TOKEN";
+    settings.resetNativeSession = true;
+    await write();
+    await turn();
+    settings.resetNativeSession = false;
+    env.AGENT_KERNEL_DSH_STEER_TOKEN = randomUUID();
+    await assert.rejects(host.start(scope, next()), conflict);
+    assert.equal(calls.length, 5);
   } finally {
     await host.close();
     await rm(dir, { recursive: true, force: true });

@@ -146,3 +146,26 @@ test("review example uses the worker decision and binds its revision before open
   }, identity);
   assert.equal(Object.hasOwn(plain.profile.runtimeSpec, "extensionRevision"), false);
 });
+
+test("offline bundle preview checks extension availability, revision and resource access separately", () => {
+  const resource = { ...bundle.resources[0], access: "read_write" };
+  const b = { ...bundle, capabilities: { ...bundle.capabilities, extensions: ["review"] }, resources: [resource] };
+  const preview = (grants) => previewAgentBundle(b, {
+    availableExtensions: ["review"], availableResources: grants,
+  });
+  assert.equal(previewAgentBundle(b).valid, true);
+  assert.deepEqual(previewAgentBundle(b, { availableExtensions: [] }).errors, ["extension_unavailable:review"]);
+  assert.deepEqual(preview([]).errors, ["resource_unavailable:dataset:study-42"]);
+  assert.deepEqual(preview(bundle.resources).errors, ["resource_read_only:dataset:study-42"]);
+  assert.deepEqual(preview([{ ...resource, revision: "stale" }]).errors,
+    ["resource_revision_mismatch:dataset:study-42"]);
+  assert.equal(preview([resource]).valid, true);
+  assert.equal(preview([resource, resource]).valid, false);
+  assert.equal(preview([resource]).bundleHash, hashAgentBundle(b));
+});
+
+test("bundle lists never turn a sparse manifest into a partial grant", () => {
+  for (const name of ["tools", "skills", "extensions"])
+    assert.throws(() => validateAgentBundle({ ...bundle, capabilities: { [name]: Array(1) } }));
+  assert.throws(() => validateAgentBundle({ ...bundle, triggers: Array(1) }));
+});

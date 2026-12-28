@@ -4,7 +4,13 @@ mod codex;
 mod inbox;
 mod sdk;
 
-use crate::{config::Launch, native::Native, process::Managed, session::Session};
+use crate::{
+    config::Launch,
+    native::Native,
+    policy::pool::route::{self, Mode},
+    process::Managed,
+    session::Session,
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -77,27 +83,34 @@ pub(crate) struct Lease {
 // Config, program environment and account are fixed at worker creation. Check
 // resolved policy inputs again here: an extension can change after admission.
 pub(crate) fn can_pool(c: &Launch) -> bool {
-    c.relay.is_none()
-        && crate::protocol::driver(&c.spec.backend)
-            .is_some_and(|d| d.session_strategy != "ephemeral")
-        && !(c.spec.backend == "dsh"
-            && [
-                "AGENT_KERNEL_DSH_STEER_PORT",
-                "AGENT_KERNEL_DSH_STEER_TOKEN",
-            ]
-            .iter()
-            .any(|key| {
-                c.program.env.contains_key(*key) || c.program.inherit_env.iter().any(|v| v == key)
-            }))
+    supports(c, Mode::Session)
+}
+
+fn supports(c: &Launch, requested: Mode) -> bool {
+    let supported = match crate::protocol::driver(&c.spec.backend).map(|d| d.session_strategy) {
+        Some("shared") => Mode::Shared,
+        Some("session") => Mode::Session,
+        _ => Mode::Ephemeral,
+    };
+    let steering = [
+        "AGENT_KERNEL_DSH_STEER_PORT",
+        "AGENT_KERNEL_DSH_STEER_TOKEN",
+    ]
+    .iter()
+    .any(|key| c.program.env.contains_key(*key) || c.program.inherit_env.iter().any(|v| v == key));
+    route::resolve(
+        supported,
+        requested,
+        c.relay.is_some(),
+        c.spec.backend == "dsh",
+        steering,
+    ) == Some(requested)
 }
 
 pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {
     let s = &c.spec;
     ensure!(
-        can_pool(c)
-            && (!shared
-                || crate::protocol::driver(&s.backend)
-                    .is_some_and(|d| d.session_strategy == "shared")),
+        supports(c, if shared { Mode::Shared } else { Mode::Session }),
         "unsupported pooled backend or per-execution credentials"
     );
     let tools = s

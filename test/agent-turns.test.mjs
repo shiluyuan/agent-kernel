@@ -118,6 +118,29 @@ test("two windows, encrypted history, ordered disposition, restart and one reser
   assert.deepEqual(c.prepare(scope, "r", "r2", 0), { fresh: false, input });
   assert.throws(() => c.prepare(scope, "r", "r3", 0), TurnConflict);
 });
+test("a same-value state write fences duplicate prepare, receipt lookup and direct record", async (t) => {
+  let reads = 0;
+  const db = openAgentTurns({
+    ...options,
+    lookupReceipt: async () => { reads++; return null; },
+  });
+  t.after(() => db.close());
+  db.saveState(scope, 0, { n: 1 });
+  db.record(scope, { events: [start, end], messages: [] });
+  assert.equal(db.prepare(scope, "r", "r2", 1).fresh, true);
+  db.saveState(scope, 1, { n: 1 });
+  const stale = { message: "Stale reservation" };
+  for (const version of [1, 2])
+    assert.throws(() => db.prepare(scope, "r", "r2", version), stale);
+  await assert.rejects(db.reconcile(scope, "r"), stale);
+  assert.equal(reads, 0);
+  const events = [start, end].map((e) => ({ ...e, runId: "r2" }));
+  for (const state of [{}, { baseVersion: 2, state: { n: 2 } }])
+    assert.throws(() => db.record(scope, { events, messages: [], ...state }), stale);
+  assert.equal(db.pending(scope, "r").closed, true);
+  assert.deepEqual(db.loadState(scope), { version: 2, value: { n: 1 } });
+});
+
 test("state versions, snapshot revocation, authorization, expiry and complete resume", (t) => {
   let now = 0;
   const db = openAgentTurns({ ...options, now: () => now });

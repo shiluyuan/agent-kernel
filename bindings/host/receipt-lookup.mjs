@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lookupWithDeadline } from "./receipt-policy.mjs";
@@ -14,6 +13,7 @@ export function receiptReconciler({
   transaction,
   current,
   permit,
+  permitContinuation,
   copy,
   id,
   check,
@@ -58,19 +58,7 @@ export function receiptReconciler({
       if (prior && head.active === prior.nextRunId) return null;
       const r = current(k, head, runId);
       if (!r.next) throw new conflict("No reserved continuation");
-      if (
-        (r.reservedVersion !== undefined &&
-          head.version !== r.reservedVersion) ||
-        !isDeepStrictEqual(r.next.state, head.value)
-      )
-        throw new conflict("Stale reservation");
-      for (const job of r.jobs) {
-        if (job.answer?.status !== "resolved") continue;
-        permit(s, "present", job);
-        permit(s, "resolve", job);
-        if (job.expiresAt !== undefined)
-          check(Date.parse(job.expiresAt) > now(), "Expired action");
-      }
+      permitContinuation(s, head, r, head.version);
       return { kind: "continuation", runId, nextRunId: r.next.runId };
     }
     const r = current(k, head, runId);

@@ -237,6 +237,15 @@ export interface RuntimePool {
     reused: number;
     /** Worker exits with no clean OS status, including forced termination. */
     unconfirmedExits: number;
+    /** Lifetime queue exits, including cancelled and closed waiters. */
+    queue: {
+      waited: number;
+      totalWaitMs: number;
+      maxWaitMs: number;
+      timeouts: number;
+      /** Immediate capacity rejections, excluded from waited and duration. */
+      overflows: number;
+    };
     closed: boolean;
     runtimes: Array<{
       engine: Backend;
@@ -458,6 +467,8 @@ export function previewAgentBundle(
     availableCapabilities?: string[];
     availableTools?: string[];
     availableSkills?: string[];
+    availableExtensions?: string[];
+    availableResources?: ReadonlyArray<AgentBundle["resources"][number]>;
   },
 ): {
   valid: boolean;

@@ -692,3 +692,29 @@ test("HTTP write commits but socket closes before reply, recovery only performs 
   assert.deepEqual((await restarted.toolReceipt(lease, "op")).result.output, { order: "7" });
   assert.deepEqual(requests, ["POST", "GET"]);
 });
+
+test("session-wide messages and diagnostics cannot consume the run's first body milestone", async () => {
+  const writes = [];
+  const supervisor = createWorkspaceSupervisor({
+    store: { supervisor: { recordMetrics: (_, record) => writes.push(record) } },
+    authorize: () => true, createKernelTelemetry,
+  });
+  const lease = { ...target, executionId: "exec1", epoch: "1" };
+  const hooks = supervisor.clientOptions(lease, { execution: { model: "fixture" } }, {
+    commitEvent() { return "committed"; },
+  });
+  const commit = (n, type, data, scope = "run") => hooks.commitEvent({
+    ...lease, eventVersion: 1, scope, runId: scope === "session" ? null : lease.runId,
+    runtimeSequence: String(n), type, data,
+  });
+  const message = { role: "assistant", text: "reply", messageId: "m" };
+  assert.equal(await commit(1, "message.completed", message, "session"), "committed");
+  await commit(2, "diagnostic", { severity: "warning", code: "answer.incomplete.length" }, "session");
+  await commit(3, "message.delta", { ...message, phase: "commentary" });
+  assert.deepEqual(writes, []);
+  await commit(4, "message.completed", { ...message, phase: "final_answer" });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].through, "4");
+  assert.ok(Number.isFinite(writes[0].timings.firstTextMs));
+  assert.equal(writes[0].failureCode, null);
+});

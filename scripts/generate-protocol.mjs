@@ -73,8 +73,10 @@ function save(file, data, binding = "node") {
     assert.equal(readFileSync(path, "utf8"), preamble + data, "stale " + path);
   } else writeFileSync(path, preamble + data);
 }
-// The host and client ship independently. Emit the same envelope checks in
-// both packages, without an import of an unpublished sibling directory.
+// The host and client ship independently. Keep route selection and envelope
+// checks identical without an import of an unpublished sibling directory.
+save("runtime-binding.generated.mjs", readFileSync("bindings/node/runtime-binding.mjs", "utf8"), "host");
+
 const sourceValidation = `
 export function sourceError(event, binding, legacy = false) {
   const unversioned = legacy && !Object.hasOwn(event, "eventVersion");

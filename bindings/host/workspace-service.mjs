@@ -1,3 +1,5 @@
+import { workspaceAccess } from "./workspace-access.mjs";
+export { workspaceAccess };
 import { supervisorMethods } from "./supervisor.mjs";
 import { revisionPolicy, validateRevision } from "./answer-versions.mjs";
 import { randomUUID } from "node:crypto";
@@ -6,8 +8,6 @@ import { resolveDecision } from "./decisions.mjs";
 import { digest, fail, id, json, key } from "./store-values.mjs";
 import { validateControl, validateDecision, validateTurn } from "./workspace-validation.mjs";
 
-// This capability is only shared with the server-side Host, never a wire method.
-export const workspaceAccess = Symbol("AgentHostWorkspace");
 
 function canInject(task) {
   // A negotiated feature set is authoritative, including an explicit denial.

@@ -1,9 +1,9 @@
 // One trusted, immutable route. Admission, session affinity, engine selection
 // and idle eviction are all performed by the Rust server after run.start.
+import { connect } from "./runtime-connection.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  connect,
   error,
   createMultiplexWorker,
   runtimeLimit,

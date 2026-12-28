@@ -5,4 +5,4 @@ node_modules/
 *.sqlite-shm
 *.sqlite-wal
 
-/bindings/*/kernel-policy.wasm
+/bindings/*/*-policy.wasm

@@ -299,7 +299,7 @@ Manager 的健康检查至少需要同时返回 Host 和 Pool 的状态。只看
 
 | 检查 | 必须观察的结果 | 处理建议 |
 | --- | --- | --- |
-| admission | `RUNTIME_BUSY`、`RUNTIME_CANCELLED`、`RUNTIME_CLOSED` | 区分排队超时、用户取消和服务关闭，不要自动重放输入 |
+| admission | `RUNTIME_BUSY`、`RUNTIME_CANCELLED`、`RUNTIME_CLOSED` | 内置池用 `error.reason` 区分队满 `overflow` 和超时 `timeout`，通过 `error.waitMs` 和 [`manager.stats().pool.queue`](runtime-pool.md#配额故障和关闭) 查看等待耗时。不要自动重放输入 |
 | pool | `active`、`pending`、`workers`、`launched`、`reused` | 和产品 owner、backend 维度的限流指标合并 |
 | worker | `engine`、`mode`、`active`、`uses`、`retiring` | 退役 worker 停止接新执行，等待在途 lane 排空 |
 | cleanup | `run.closed.cleanup` 和 `unconfirmedExits` | `unconfirmedExits` 增长时暂停该 worker 的新分配并对账 |

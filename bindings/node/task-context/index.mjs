@@ -1,5 +1,5 @@
-import { idSet, normalize, rankSources } from "./recall.mjs";
-export { extractContextHighlights } from "./recall.mjs";
+import { idSet, normalize, matchSources } from "./recall.mjs";
+import { plan } from "./policy.mjs";
 
 const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
 // Count JSON escapes in validated, well-formed strings. A large source can
@@ -26,7 +26,8 @@ function result(sources, omitted) {
 function passage(row, budget) {
   const { text } = row.data;
   if (row.size <= budget) return text;
-  const { segments, hit } = row;
+  const segments = graphemes.segment(text);
+  const hit = segments.containing(row.anchor);
   let start = hit.index;
   let end = start + hit.segment.length;
   const render = () =>
@@ -58,47 +59,32 @@ function passage(row, budget) {
   return render();
 }
 
-// Reserve distinct passages before filling in long documents. Keep each
-// required passage even if one earlier document is larger than the budget.
-function allocate(rows, remaining) {
-  const selected = [];
+function minimumCost(row) {
+  if (row.whole) return row.size;
+  const { text } = row.data;
+  const hit = graphemes.segment(text).containing(row.anchor);
+  return (
+    cost(hit.segment) +
+    Number(hit.index > 0) +
+    Number(hit.index + hit.segment.length < text.length)
+  );
+}
+
+// Rust ranks and reserves passages. Return the exact cost of each Unicode
+// cut to the pool before computing the next share of unused space.
+function allocate(rows, required, budget) {
+  if (!rows.length) return { excerpts: [], remaining: budget };
   for (const row of rows) {
-    const overhead = JSON.stringify({ ...row.data, text: "" }).length + 1;
-    if (remaining < overhead + 1 && !row.required) continue;
+    row.overhead = JSON.stringify({ ...row.data, text: "" }).length + 1;
     row.size = cost(row.data.text);
-    const limit = remaining - overhead;
-    if (!row.required && limit < Math.min(row.size, 24)) continue;
-    if (row.whole) row.budget = row.size;
-    else row.budget = row.required ? 0 : Math.min(limit, 192, row.size);
-    if (row.budget < row.size) {
-      const segments = graphemes.segment(row.data.text);
-      const hit = segments.containing(row.anchor);
-      const minimum =
-        cost(hit.segment) +
-        Number(hit.index > 0) +
-        Number(hit.index + hit.segment.length < row.data.text.length);
-      row.budget = Math.max(row.budget, minimum);
-      row.segments = segments;
-      row.hit = hit;
-    }
-    // A whole record or even a single cluster can exceed the remaining
-    // space. Do not charge an optional row that cannot yield a passage.
-    if (row.budget > limit) {
-      if (!row.required) continue;
-      throw new RangeError("Required context exceeds maxChars");
-    }
-    selected.push(row);
-    remaining -= overhead + row.budget;
+    row.minimum = minimumCost(row);
   }
-  // Redistribute spare space, starting with shorter passages. A long source
-  // never consumes the space reserved for another required excerpt.
-  selected.sort((a, b) => a.size - a.budget - (b.size - b.budget));
+  const { selected, share, remaining: left } = plan(rows, required, budget);
+  let remaining = left;
   const excerpts = [];
-  for (const [i, row] of selected.entries()) {
-    const available =
-      row.budget + Math.floor(remaining / (selected.length - i));
-    const text = passage(row, available);
-    remaining += row.budget - cost(text);
+  for (const [i, { row, reserved }] of selected.entries()) {
+    const text = passage(row, share(reserved, remaining, selected.length - i));
+    remaining += reserved - cost(text);
     excerpts.push({ index: row.index, data: { ...row.data, text } });
   }
   return { excerpts, remaining };
@@ -121,7 +107,7 @@ export function buildTaskContext({
       if (!known.has(id)) throw new Error("Unknown context source");
   }
   const exclude = idSet(excludeIds);
-  const rows = rankSources(
+  const rows = matchSources(
     eligible.filter(
       ({ data }) => (!include || include.has(data.id)) && !exclude.has(data.id),
     ),
@@ -130,10 +116,12 @@ export function buildTaskContext({
   // One bracket is charged here. The per-row comma pays the other one.
   const pinned = allocate(
     rows.filter((row) => row.required),
-    maxChars - 1,
+    true,
+    Math.max(0, maxChars - 1),
   );
   const extras = allocate(
     rows.filter((row) => !row.required),
+    false,
     pinned.remaining,
   );
   const selected = [...pinned.excerpts, ...extras.excerpts]
@@ -156,6 +144,7 @@ export function restrictTaskContext(context, authorizedIds) {
 }
 
 export {
+  extractContextHighlights,
   isContextCorrection,
   summarizeUserContext,
   userContextChanges,

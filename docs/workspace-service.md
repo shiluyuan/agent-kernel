@@ -132,4 +132,6 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 
 回执使用 `delivery: "deferred"` 表示已持久化、尚未被模型请求消费，应用确认后变为 `state: "applied"`。引擎无法在当前请求动态改变上下文时，继续保留 deferred 状态，不伪装成已即时生效。适配器应使用客户端请求 ID 做幂等确认，避免进程重启时丢失或重复应用。
 
+`readPromptInjections` 先按参与者和 `runId` 筛选，再按提交顺序读取，默认 32 条，最多 128 条。读取不会延长有效期。确认时以数据库时钟为准，已到期或所绑定的原生租约已结束的待处理请求会返回 `CONFLICT`。重复确认已成功的请求仍返回原有 `applied` 回执。若曾发出请求但传输中断，超时后回执仍为 `unconfirmed`，需要核对投递结果。
+
 `mode: "queue"` 仍表示执行一轮新的用户回合。`submitControl` 的 `steer` 仍是另一种能力，它允许支持该协议的引擎在当前 turn 中处理 next-step 输入。两者不互相替代。

@@ -1,3 +1,4 @@
+import { policyLayout } from "./policy-layout.mjs";
 // Build the same Rust policies used by the worker, without WASI or host imports.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
@@ -6,11 +7,11 @@ import { fileURLToPath } from "node:url";
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(cwd);
 mkdirSync("target", { recursive: true });
-const policies = {
-  host: ["context", "contracts", "memory", "session"],
-  node: ["context", "contracts", "pool", "provider", "workflow"],
-};
-for (const [binding, modules] of Object.entries(policies)) {
+for (const [binding, features] of Object.entries(policyLayout)) {
+  for (const [feature, { modules }] of Object.entries(features)) build(binding, feature, modules);
+}
+
+function build(binding, feature, modules) {
   const out = "target/kernel-" + binding + "-" + process.pid + ".wasm";
   try {
     execFileSync("rustc", [
@@ -24,7 +25,7 @@ for (const [binding, modules] of Object.entries(policies)) {
     });
     const wasm = new WebAssembly.Module(readFileSync(out));
     if (WebAssembly.Module.imports(wasm).length) throw new Error("Unexpected policy imports");
-    renameSync(out, "bindings/" + binding + "/kernel-policy.wasm");
+    renameSync(out, "bindings/" + binding + "/" + feature + "-policy.wasm");
   } finally {
     rmSync(out, { force: true });
   }

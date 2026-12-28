@@ -4,7 +4,7 @@ For a source checkout, run `rustup target add wasm32-unknown-unknown && node scr
 
 On main, [createKernelServer](https://github.com/shiluyuan/agent-kernel/blob/main/docs/kernel-server.md) delegates bounded engine scheduling and idle eviction to Rust. Use a matched source build and one server per trusted configuration.
 
-**Release candidate** · This client (0.8.0-rc.3) supports [opt-in runtime pooling](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md) with the matching Rust worker and Host 0.6.0-rc.3. See the [native session migration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md) before upgrading. The examples below install stable v0.7.0.
+**Release candidate** · This client (0.8.0-rc.4) supports [opt-in runtime pooling](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md) with the matching Rust worker and Host 0.6.0-rc.4. See the [native session migration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md) before upgrading. The examples below install stable v0.7.0.
 
 Use `@shiluyuan/agent-kernel-client` on a Node.js 22+ backend to start a Linux worker, persist events, invoke approved tools and control one execution. The ESM package includes TypeScript declarations. For these SQLite examples and the optional [Host SDK](https://github.com/shiluyuan/agent-kernel/blob/v0.7.0/bindings/host/README.md), use Node.js 24.9+.
 

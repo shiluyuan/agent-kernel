@@ -1,4 +1,4 @@
-import { policy } from "./rust-policy.mjs";
+import { memoryPolicy } from "./rust-policy.mjs";
 import { recallRanker, skipSavedMemories } from "./recall.mjs";
 import { TurnConflict } from "./agent-turns.mjs";
 
@@ -104,7 +104,7 @@ export function memoryBank(store, scope, { embedding, now = Date.now } = {}) {
       similarity: (m) => {
         if (!q || m.model !== model || m.vector?.length !== q.length) return 0;
         const cos = m.vector.reduce((sum, v, i) => sum + v * q[i], 0);
-        return policy().recall_embedding(cos);
+        return memoryPolicy().recall_embedding(cos);
       },
     });
     ranker.add(rows);

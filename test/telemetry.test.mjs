@@ -342,3 +342,43 @@ test("explicit price options are pinned and per-million fractions remain exact",
   trace.observe(usage(2, { input: "1", output: "0", cacheRead: "0" }, { revision: 2 }));
   assert.equal(trace.snapshot().cost, "0.000000000000000001");
 });
+
+test("offline usage binds a run after session metadata and rejects foreign or invalid envelopes", () => {
+  const trace = createKernelTelemetry(config);
+  const session = (e) => ({ ...e, scope: "session", runId: null });
+  const metadata = session(event(1, "session.state_observed", { state: "running" }));
+  assert.equal(trace.observe(metadata, 2), true);
+  const first = usage(2, { input: "1", output: "2" });
+  assert.throws(() => trace.observe({ ...first, sessionId: "elsewhere" }), /lease/);
+  assert.throws(() => trace.observe({ ...first, runId: null }));
+  assert.throws(() => trace.observe({ ...first, runtimeSequence: "18446744073709551616" }), /sequence/);
+  assert.throws(() => trace.observe({ ...first, runtimeSequence: "4", runId: "other" }), /Missing/);
+  assert.equal(trace.observe(first, 8), true);
+  const before = trace.snapshot();
+  const next = usage(3, { input: "999", output: "999" }, { revision: 2 });
+  for (const bad of [
+    { ...next, runId: "other" }, { ...first, runId: "other" },
+    { ...next, scope: "session" }, { ...next, scope: "invalid" },
+    session(event(3, "run.closed")), event(3, "session.state_observed"),
+  ]) assert.throws(() => trace.observe(bad), /scope/);
+  assert.deepEqual(trace.snapshot(), before);
+  assert.equal(trace.observe(session(next), 50), true);
+  assert.deepEqual(trace.snapshot().usage, before.usage);
+  trace.observe(event(4, "run.closed", { outcome: "succeeded", cleanup: "confirmed" }), 12);
+  assert.equal(trace.snapshot().durationMs, 4);
+  assert.equal(trace.snapshot().events, 4);
+  assert.equal(trace.snapshot().through, "4");
+});
+
+test("a committed cross-run observation marks telemetry incomplete without contaminating counts", async () => {
+  const trace = createKernelTelemetry(config);
+  const hooks = trace.wrap({ commitEvent() { return "committed"; } });
+  await hooks.commitEvent(usage(1, { input: "1", output: "0" }));
+  const wrong = { ...usage(2, { input: "99", output: "8" }, { revision: 2 }), runId: "other" };
+  assert.equal(await hooks.commitEvent(wrong), "committed");
+  const snapshot = trace.snapshot();
+  assert.equal(snapshot.incomplete, true);
+  assert.equal(snapshot.through, "1");
+  assert.equal(snapshot.usage.counts.input, "1");
+  assert.equal(snapshot.costIssue, "incomplete");
+});

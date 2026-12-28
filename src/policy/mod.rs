@@ -2,8 +2,10 @@
 //! No I/O, process handles, credentials or application callbacks.
 pub mod context;
 pub mod contracts;
+pub mod inventory;
 pub mod memory;
 pub mod pool;
 pub mod provider;
 pub mod session;
+pub mod task;
 pub mod workflow;

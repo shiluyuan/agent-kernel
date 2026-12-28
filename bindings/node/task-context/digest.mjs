@@ -1,4 +1,5 @@
 import { cue, idSet, normalize } from "./recall.mjs";
+import { balance, categories } from "./policy.mjs";
 import { statements } from "./statements.mjs";
 
 // Only bind explicit assignments to the same named field. Never guess that
@@ -104,30 +105,7 @@ function projected(text, parts) {
   return pieces.join("") + text.slice(start);
 }
 
-function balance(entries, max) {
-  if (!max) return [];
-  if (entries.length <= max || max < 4) return entries.slice(-max);
-  // Reserve a floor for each category. Use the rest for the newest sources
-  // across all categories. A single busy topic cannot displace every other one.
-  const keep = new Set();
-  const count = Math.max(1, Math.floor(max / 8));
-  for (const category of ["decision", "todo", "preference"]) {
-    const items = entries.filter((item) => item.category === category);
-    for (const item of items.slice(0, count)) keep.add(item);
-  }
-  // Also protect recent corrections when they arrive midway through a long
-  // conversation. Leave at least one place for the newest non-correction.
-  if (max >= 8)
-    for (const item of entries
-      .filter((e) => isContextCorrection(e.text))
-      .slice(-count))
-      keep.add(item);
-  for (let i = entries.length - 1; i >= 0 && keep.size < max; i--)
-    keep.add(entries[i]);
-  return entries.filter((item) => keep.has(item));
-}
-
-export function summarizeUserContext({
+function activeMessages({
   sources,
   maxItems = 24,
   previous,
@@ -163,6 +141,23 @@ export function summarizeUserContext({
     }
     messages.push({ data, parts });
   }
+  return { messages, maxItems, replaced };
+}
+
+// A short suggestion uses the last still-active statement in each message.
+// Use the same field and task identities as the digest and durable changes.
+export function extractContextHighlights(options) {
+  const { messages, maxItems } = activeMessages(options);
+  const entries = [];
+  for (const { data, parts } of messages) {
+    const hit = parts.findLast((part) => part.category);
+    if (hit) entries.push({ ...data, text: hit.text, category: hit.category });
+  }
+  return maxItems ? entries.slice(-maxItems) : [];
+}
+
+export function summarizeUserContext(options) {
+  const { messages, maxItems, replaced } = activeMessages(options);
   const entries = [],
     edits = [];
   for (const { data, parts } of messages) {
@@ -173,7 +168,7 @@ export function summarizeUserContext({
       });
     const kept = parts.filter((part) => part.category);
     if (!kept.length) continue;
-    const category = ["decision", "todo", "preference"].find((kind) =>
+    const category = categories.find((kind) =>
       kept.some((part) => part.category === kind),
     );
     entries.push({
@@ -182,7 +177,7 @@ export function summarizeUserContext({
       category,
     });
   }
-  return { highlights: balance(entries, maxItems), edits };
+  return { highlights: balance(entries, maxItems, isContextCorrection), edits };
 }
 
 // Durable hosts can replace one clause at a time without a history window.

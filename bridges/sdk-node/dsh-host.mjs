@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createToolDispatch } from "./dsh-tools.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 
 // Each execution owns its HTTP callbacks and the join between stream attempts
@@ -8,7 +9,7 @@ function createRoute(out, stream, mcp) {
     ended = new Map(),
     visible = new Set(),
     injections = new Map();
-  const outcomes = new Map();
+  const dispatch = createToolDispatch(out, mcp);
   const monitoring = new Set();
   let cancelled = false;
   function finish(seq) {
@@ -42,6 +43,7 @@ function createRoute(out, stream, mcp) {
     },
     cancel() {
       cancelled = true;
+      dispatch.close();
       for (const notify of monitoring) notify();
     },
     frame(f) {
@@ -65,29 +67,8 @@ function createRoute(out, stream, mcp) {
         });
       }
     },
-    async call({ callId, tool, input }, remote) {
-      if (cancelled) throw Error("Inactive callback");
-      out?.event?.("tool.started", { callId, name: tool, input });
-      try {
-        const result = remote
-          ? await mcp.invoke(tool, input)
-          : await out.ask("tool", { callId, tool, input });
-        outcomes.set(callId, result.status);
-        return result;
-      } catch (error) {
-        // The SDK may also send a tool/result. Rust keeps the first terminal
-        // observation and never publishes exception details from a failed RPC.
-        out?.event?.("tool.completed", {
-          callId, name: tool, status: "failed", output: "Tool failed",
-        });
-        throw error;
-      }
-    },
-    takeToolStatus(id) {
-      const status = outcomes.get(id);
-      outcomes.delete(id);
-      return status;
-    },
+    call: dispatch.call,
+    toolStatus: dispatch.status,
     inject(item) {
       if (
         !item ||

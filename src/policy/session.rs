@@ -1,6 +1,48 @@
 //! Native session decisions under the host's exclusive row lock. Only facts
 //! cross the Wasm boundary. The host owns IDs, route digests and durable I/O.
 
+/// A same-value write still supersedes a continuation. Old v1 reservations
+/// have no generation and can only be checked against their captured value.
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn session_continuation(
+    caller_current: bool,
+    has_reserved_version: bool,
+    reserved_version_current: bool,
+    same_state: bool,
+) -> bool {
+    caller_current && same_state && (!has_reserved_version || reserved_version_current)
+}
+
+/// A read may race the expiry sweep. An in-flight effect stays uncertain
+/// unless the terminal run proves the outcome of a cancellation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Receipt {
+    Unchanged,
+    Expired,
+    Unconfirmed,
+    Accepted,
+}
+
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn session_receipt(
+    in_flight: bool,
+    cancel: bool,
+    live: bool,
+    cancelled: bool,
+    interrupted: bool,
+    expired: bool,
+) -> Receipt {
+    use Receipt::*;
+    match (in_flight, cancel, live) {
+        (true, true, false) if cancelled => Accepted,
+        (true, true, false) if !interrupted => Expired,
+        (true, _, _) => Unconfirmed,
+        (false, _, _) if !live || expired => Expired,
+        _ => Unchanged,
+    }
+}
+
 /// A matching identity must also describe the exact committed generation.
 /// An outstanding lease marker fences a previous crash or uncertain effect.
 #[derive(Clone, Copy)]
@@ -145,6 +187,33 @@ pub extern "C" fn session_settle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuations_require_the_captured_generation_when_available() {
+        assert!(session_continuation(true, true, true, true));
+        assert!(!session_continuation(true, true, false, true));
+        assert!(session_continuation(true, false, false, true));
+        for versioned in [false, true] {
+            assert!(!session_continuation(false, versioned, true, true));
+            assert!(!session_continuation(true, versioned, true, false));
+        }
+    }
+
+    #[test]
+    fn expiry_does_not_turn_an_uncertain_effect_into_a_known_failure() {
+        use Receipt::*;
+        let read = session_receipt;
+        assert_eq!(read(false, false, true, false, false, false), Unchanged);
+        assert_eq!(read(false, false, true, false, false, true), Expired);
+        assert_eq!(read(false, false, false, false, false, false), Expired);
+        for expired in [false, true] {
+            assert_eq!(read(true, false, true, false, false, expired), Unconfirmed);
+            assert_eq!(read(true, false, false, true, false, expired), Unconfirmed);
+            assert_eq!(read(true, true, false, true, false, expired), Accepted);
+            assert_eq!(read(true, true, false, false, true, expired), Unconfirmed);
+            assert_eq!(read(true, true, false, false, false, expired), Expired);
+        }
+    }
 
     #[test]
     fn only_the_exact_unleased_generation_can_resume() {

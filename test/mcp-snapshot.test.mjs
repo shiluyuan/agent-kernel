@@ -109,3 +109,25 @@ test("snapshots reject unknown servers, conflicts and tampered hashes", () => {
     /Unknown MCP snapshot field endpoint/,
   );
 });
+
+test("MCP inventory rejects non-JSON schemas, ambiguous fields and path-like identifiers", () => {
+  const spec = { policyRef: "p", workspaceRef: "w", servers: [server] };
+  for (const inputSchema of [
+    { value: new Date() }, { values: Array(1) },
+    JSON.parse('{"__proto__":{"hidden":true}}'),
+    Array.from({ length: 66 }).reduce(value => ({ value }), null),
+  ]) assert.throws(() => createMcpCapabilitySnapshot({ ...spec, tools: [{ ...tool, inputSchema }] }));
+  for (const ref of ["C:\\private", "..\\local", "D:/lab", "~/.config"]) {
+    assert.throws(() => createMcpCapabilitySnapshot({ ...spec, policyRef: ref }));
+  }
+  for (const field of ["servers", "tools"]) {
+    assert.throws(() => createMcpCapabilitySnapshot({ ...spec, [field]: Array(1) }));
+  }
+});
+
+test("MCP tool names can describe token counting without containing a key", () => {
+  const inventory = createMcpCapabilitySnapshot({
+    policyRef: "p", workspaceRef: "w", servers: [server], tools: [{ ...tool, name: "count_tokens" }],
+  });
+  assert.equal(inventory.tools[0].name, "count_tokens");
+});

@@ -8,6 +8,9 @@ import { newPolicy } from "./rust-policy.mjs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
+import { hashCanonical } from "./canonical-json.mjs";
+import { runtimeBinding } from "./runtime-binding.mjs";
+import { connect } from "./runtime-connection.mjs";
 import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
 import { drivers, executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
 
@@ -40,9 +43,19 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const digest = (value) => hash(JSON.stringify(value));
 const entries = (obj) =>
   Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+const strategies = ["ephemeral", "session", "shared"]; // pool::route::Mode
 const defaults = Object.freeze(Object.fromEntries(drivers
   .filter(d => d.sessionStrategy !== "ephemeral")
   .map(d => [d.backend, d.sessionStrategy])));
+
+function selectMode(scheduler, engine, requested, binding) {
+  const mode = scheduler.pool_mode(
+    strategies.indexOf(defaults[engine]), strategies.indexOf(requested),
+    binding?.policy?.extensionRegistry != null, engine === "dsh", binding?.steering === true,
+  );
+  if (!strategies[mode]) throw TypeError("Unsupported engine runtime mode");
+  return strategies[mode];
+}
 
 // Rust checks per-turn requirements, including native-resume. Keep unknown
 // fields in the identity, but never walk a potentially large transcript.
@@ -67,10 +80,10 @@ function stableSpec(spec) {
 }
 
 function projection({ sessionId, ...route }, share) {
-  return digest([share ? null : identity(sessionId), entries(route)]);
+  return hashCanonical([share ? null : identity(sessionId), route]);
 }
 
-async function describe(request, modes, width) {
+async function describe(request, modes, width, scheduler) {
   const {
     binary,
     config,
@@ -92,28 +105,16 @@ async function describe(request, modes, width) {
   const path = resolve(config);
   const bin = resolve(binary);
   const raw = await readFile(path);
-  let cfg;
+  let cfg, binding;
   try {
     cfg = JSON.parse(raw);
+    binding = runtimeBinding(cfg, spec);
   } catch {
     throw Error("Invalid kernel configuration");
   }
-  const program = cfg.backends?.[engine];
-  const steering =
-    engine === "dsh" &&
-    ["AGENT_KERNEL_DSH_STEER_PORT", "AGENT_KERNEL_DSH_STEER_TOKEN"].some(
-      (k) =>
-        program?.env?.[k] !== undefined ||
-        program?.inheritEnv?.includes(k) ||
-        cfg.credentials?.[spec.credentialRef]?.includes(k),
-    );
-  // Extension registries can synthesize per-run MCP relay endpoints. Keep
-  // these short lived so another lease cannot inherit a one-use token.
-  const dynamic = cfg.policies?.[spec.policyRef]?.extensionRegistry != null;
-  const mode =
-    steering || dynamic || !Object.hasOwn(modes, engine)
-      ? "ephemeral"
-      : modes[engine];
+  const mode = Object.hasOwn(modes, engine)
+    ? selectMode(scheduler, engine, modes[engine], binding)
+    : "ephemeral";
   const share = mode === "shared";
   const full = projection(spec, false);
   const configHash = hash(raw);
@@ -338,12 +339,6 @@ export function createMultiplexWorker(
   };
 }
 
-export const connect = Symbol("kernel pool admission");
-export function openRuntime(pool, request) {
-  if (!pool?.[connect]) throw TypeError("Expected a Kernel runtime pool");
-  return pool[connect](request);
-}
-
 export function createRuntimePool(options = {}) {
   const { modes: overrides = {} } = options;
   const limit = (name) => runtimeLimit(name, options[name]);
@@ -351,21 +346,16 @@ export function createRuntimePool(options = {}) {
   const { maxPerOwner = maxActive } = options;
   integer(maxPerOwner, 1, maxActive);
   const maxPerRuntime = limit("maxPerRuntime");
-  const modes = { ...defaults, ...overrides };
-  for (const [key, mode] of Object.entries(modes)) {
-    if (
-      !Object.hasOwn(defaults, key) ||
-      !["ephemeral", "session", "shared"].includes(mode) ||
-      (defaults[key] !== "shared" && mode === "shared")
-    )
-      throw TypeError("Unsupported engine runtime mode");
-  }
   const scheduler = newPolicy();
+  const modes = { ...defaults, ...overrides };
+  for (const [engine, requested] of Object.entries(modes))
+    selectMode(scheduler, engine, requested);
   scheduler.pool_init(
     limit("maxWorkers"), maxActive, maxPerOwner, limit("maxPending"),
     limit("maxUses"), limit("idleMs"), limit("waitMs"),
   );
   const slots = new Map(), pending = new Map();
+  const queue = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
   const drained = Promise.withResolvers();
   let serial = 0, launched = 0, reused = 0, unconfirmedExits = 0;
   let closed = false, scheduled = false, timer;
@@ -414,7 +404,8 @@ export function createRuntimePool(options = {}) {
     if (closed) return;
     clearTimeout(timer);
     for (;;) {
-      const ticket = scheduler.pool_poll(performance.now());
+      const now = Math.trunc(performance.now());
+      const ticket = scheduler.pool_poll(now);
       if (!ticket) break;
       const id = scheduler.pool_target();
       if (id === -1) {
@@ -422,8 +413,12 @@ export function createRuntimePool(options = {}) {
         continue;
       }
       const job = pending.get(ticket);
-      if (id === -2) {
-        job.settle(error("RUNTIME_BUSY"));
+      const waitMs = job.leaveQueue(now, id === -3);
+      if (id === -2 || id === -3) {
+        const reason = id === -3 ? "timeout" : "overflow";
+        if (id === -3) queue.timeouts++;
+        else queue.overflows++;
+        job.settle(Object.assign(error("RUNTIME_BUSY"), { reason, waitMs }));
         continue;
       }
       try {
@@ -454,12 +449,23 @@ export function createRuntimePool(options = {}) {
   return Object.freeze({
     async [connect](request) {
       if (closed) throw error("RUNTIME_CLOSED");
-      const route = await describe(request, modes, maxPerRuntime);
+      const route = await describe(request, modes, maxPerRuntime, scheduler);
       if (closed) throw error("RUNTIME_CLOSED");
       if (route.signal?.aborted) throw error("RUNTIME_CANCELLED");
       if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
       const ticket = ++serial;
       return new Promise((resolve, reject) => {
+        // Use the scheduler's monotonic millisecond clock. Stop measuring at
+        // the decision, before file verification or a synchronous spawn.
+        let queued = false;
+        function leaveQueue(now, timeout = false) {
+          if (!queued && !timeout) return 0;
+          const waitMs = now - submitted;
+          queue.waited++;
+          queue.totalWaitMs += waitMs;
+          queue.maxWaitMs = Math.max(queue.maxWaitMs, waitMs);
+          return waitMs;
+        }
         function settle(e, lane) {
           pending.delete(ticket);
           route.signal?.removeEventListener("abort", abort);
@@ -468,24 +474,27 @@ export function createRuntimePool(options = {}) {
         }
         function abort() {
           scheduler.pool_cancel(ticket);
+          leaveQueue(Math.trunc(performance.now()));
           settle(error("RUNTIME_CANCELLED"));
           changed();
         }
         route.signal?.addEventListener("abort", abort, { once: true });
-        pending.set(ticket, { route, settle });
+        pending.set(ticket, { route, settle, leaveQueue });
         // Only fixed-size digests cross into Wasm. Never cache a view across growth.
         const offset = scheduler.pool_keys();
         new Uint8Array(scheduler.memory.buffer, offset, 96).set(
           Buffer.from(route.owner + route.session + route.key, "hex"),
         );
-        scheduler.pool_submit(ticket, route.capacity, route.mode === "ephemeral", performance.now());
+        const submitted = Math.trunc(performance.now());
+        scheduler.pool_submit(ticket, route.capacity, route.mode === "ephemeral", submitted);
         schedule();
+        queued = pending.has(ticket);
       });
     },
     stats() {
       return {
         active: scheduler.pool_active(), pending: pending.size, workers: slots.size,
-        launched, reused, unconfirmedExits, closed,
+        launched, reused, unconfirmedExits, closed, queue: { ...queue },
         runtimes: Array.from(slots, ([id, { worker, engine, mode }]) => ({
           engine, mode, active: worker.size,
           uses: scheduler.pool_uses(id), retiring: worker.retired,
@@ -497,6 +506,7 @@ export function createRuntimePool(options = {}) {
       clearTimeout(timer);
       for (const [ticket, job] of pending) {
         scheduler.pool_cancel(ticket);
+        job.leaveQueue(Math.trunc(performance.now()));
         job.settle(error("RUNTIME_CLOSED"));
       }
       for (const { worker } of slots.values()) worker.retire();

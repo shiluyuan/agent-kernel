@@ -1,4 +1,4 @@
-import { drivers, closeOutcomes, toolStatuses as statuses } from "./protocol.generated.mjs";
+import { drivers, closeOutcomes, sourceError, toolStatuses as statuses } from "./protocol.generated.mjs";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
@@ -201,20 +201,36 @@ export function createKernelTelemetry(options = {}) {
     return true;
   }
   function observe(event, atMs, hostStart) {
-    const { executionId, epoch, sessionId, runtimeSequence, type, data } = event;
-    if (event.eventVersion !== 1 || ![executionId, epoch, sessionId].every(validId)
-        || !validCount(runtimeSequence) || runtimeSequence === "0" || !data
-        || (atMs != null && (!Number.isFinite(atMs) || atMs < 0)))
+    const { executionId, epoch, sessionId, runId, runtimeSequence, type, data } = event;
+    if (![executionId, epoch, sessionId].every(validId) || !data ||
+        (event.scope === "run" && !validId(runId)) ||
+        (atMs != null && (!Number.isFinite(atMs) || atMs < 0)))
       throw new TypeError("Invalid runtime event or time");
-    if (lease && (executionId !== lease.executionId || epoch !== lease.epoch || sessionId !== lease.sessionId))
-      throw new RangeError("Different execution lease");
+    // A session observation can precede the first run event. Pin its three
+    // known fields immediately, then bind the run on a new, contiguous frame.
+    const candidate = lease ?? { executionId, epoch, sessionId };
+    const invalid = sourceError(event, candidate.runId == null
+      ? { ...candidate, runId } : candidate);
+    if (invalid === "scope")
+      throw new RangeError("Different execution lease or invalid event scope");
+    if (invalid) throw new TypeError("Invalid runtime event " + invalid);
     const next = BigInt(runtimeSequence), through = BigInt(state.through);
     if (next <= through) return false;
     if (next !== through + 1n) throw new RangeError("Missing runtime event");
     if (marks.has("closedMs")) throw new RangeError("Event after run.closed");
     if (!lease) {
-      lease = { executionId, epoch, sessionId };
+      lease = candidate;
       origin = hostStart;
+    }
+    if (event.scope === "session") {
+      // Unattributed observations advance the source cursor only. A run event
+      // with data.scope=session still participates in baseline accounting.
+      state.through = runtimeSequence;
+      state.events++;
+      return true;
+    }
+    if (lease.runId == null) {
+      lease.runId = runId;
       start = atMs;
     }
     if (atMs != null) {
@@ -237,7 +253,7 @@ export function createKernelTelemetry(options = {}) {
         break;
       case "message.delta":
       case "message.completed":
-        if (event.scope !== "run" || data.role !== "assistant"
+        if (data.role !== "assistant"
             || typeof data.text !== "string" || !data.text) break;
         if (type === "message.delta" && mark("firstDeltaMs", atMs))
           state.firstDeltaMs = elapsed(marks.get("inputAcceptedMs"), atMs);

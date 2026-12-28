@@ -1,3 +1,4 @@
+import { policyLayout } from "./policy-layout.mjs";
 // Check the actual release archives against the checkout and their checksum list.
 // Run from the repository root with Node.js 24 and tar.
 import assert from "node:assert/strict";
@@ -59,17 +60,19 @@ for (const [i, manifest] of packages.entries()) {
   ]) {
     assert(files.has("package/" + entry.replace(/^\.\//, "")), "Missing " + entry);
   }
-  const bytes = execFileSync("tar", ["-xOzf", path, "package/kernel-policy.wasm"]);
-  const wasm = new WebAssembly.Module(bytes);
-  assert.deepEqual(WebAssembly.Module.imports(wasm), []);
-  const api = new WebAssembly.Instance(wasm).exports;
-  const required = i === 0
-    ? ["pool_poll", "provider_admit", "provider_finish", "provider_fixed", "wf_build", "wf_advance", "wf_settle"]
-    : ["session_reserve", "recall_score", "recall_rank", "recall_length"];
-  for (const symbol of ["context_append", "event_sequence", "approval_valid", "evidence_evaluate", ...required]) {
-    assert.equal(typeof api[symbol], "function", name + " missing Rust policy export " + symbol);
+  const binding = directories[i].split("/").at(-1);
+  const bundled = new Map();
+  for (const [feature, { required }] of Object.entries(policyLayout[binding])) {
+    const file = feature + "-policy.wasm";
+    const bytes = execFileSync("tar", ["-xOzf", path, "package/" + file]);
+    const wasm = new WebAssembly.Module(bytes);
+    assert.deepEqual(WebAssembly.Module.imports(wasm), []);
+    const api = new WebAssembly.Instance(wasm).exports;
+    for (const symbol of required)
+      assert.equal(typeof api[symbol], "function", name + " missing Rust policy export " + symbol);
+    bundled.set(file, bytes);
   }
-  policies.push(bytes);
+  policies.push(bundled);
   const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
   expected.push(digest + "  " + file);
   console.log(name, version, digest);
@@ -102,9 +105,11 @@ if (joint) {
   assert.deepEqual(read("bindings/node/package.json"), packages[0]);
   assert.deepEqual(read("bindings/host/package.json"), packages[1]);
   for (const [i, dir] of directories.entries()) {
-    const asset = prefix + "/" + dir + "/kernel-policy.wasm";
-    const bytes = execFileSync("tar", ["-xOzf", path, asset]);
-    assert.ok(bytes.equals(policies[i]), "Mismatched " + asset);
+    for (const [file, expectedBytes] of policies[i]) {
+      const asset = prefix + "/" + dir + "/" + file;
+      const bytes = execFileSync("tar", ["-xOzf", path, asset]);
+      assert.ok(bytes.equals(expectedBytes), "Mismatched " + asset);
+    }
   }
   console.log("Linux worker", version, digest);
 }

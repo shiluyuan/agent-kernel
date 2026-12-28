@@ -77,6 +77,7 @@ interface Hooks {
 }
 export interface KernelTelemetry {
   wrap(hooks: Hooks): Hooks;
+  /** One execution and run per trace. Session envelopes advance the cursor only. */
   observe(event: RuntimeEvent, atMs?: number | null): boolean;
   measureModel<T>(fn: () => T): Promise<Awaited<T>>;
   snapshot(): KernelTelemetrySnapshot;

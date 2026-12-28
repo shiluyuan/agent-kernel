@@ -7,7 +7,7 @@ const codes = [null, "INVALID_REQUEST", "AUTH", "QUOTA", "UNKNOWN_MODEL",
 
 export function classifyProviderFailure(status, body) {
   if (!Number.isInteger(status) || status < 0 || status > 599) status = 600;
-  const fixed = policy().provider_fixed(status);
+  const fixed = policy("provider").provider_fixed(status);
   if (fixed) return codes[fixed];
   const e = body?.response?.error ?? body?.error ?? body;
   const hint = [
@@ -19,7 +19,7 @@ export function classifyProviderFailure(status, body) {
     .filter((s) => typeof s === "string")
     .map((s) => s.slice(0, 2048).toLowerCase().replace(/[_-]+/gu, " "))
     .join(" ");
-  return codes[policy().provider_classify(
+  return codes[policy("provider").provider_classify(
     status,
     /insufficient (?:quota|balance|credits?|funds)|(?:quota|credit|balance|budget|billing hard limit) (?:exceeded|exhausted|depleted|insufficient|too low|reached)|exceed(?:ed)? (?:your )?(?:current )?quota|out of credits|payment required|(?:余额|额度|配额)(?:不足|用尽|耗尽|已用完)|欠费/.test(hint),
     /invalid api key|authentication error|permission denied|permission error|unauthorized|access denied/.test(hint),
@@ -38,7 +38,7 @@ function retryAfterMs(header, now) {
 
 // Each route has isolated Rust state. Only the caller may dispatch or retry.
 export function createProviderCircuit({ now = Date.now } = {}) {
-  const api = newPolicy();
+  const api = newPolicy("provider");
   function snapshot() {
     const metric = api.provider_metric;
     const until = metric(0), mean = metric(7);

@@ -3,6 +3,7 @@ import {
   receiptPolicy as validatePolicy,
 } from "./receipt-policy.mjs";
 import { receiptReconciler } from "./receipt-lookup.mjs";
+import { policy as kernelPolicy } from "./rust-policy.mjs";
 import { isDeepStrictEqual as equal } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -229,6 +230,26 @@ export function openAgentTurns({
     if (authorize(copy(s), op, job ? copy(job) : undefined) !== true)
       throw Error("Access denied");
   }
+  function permitResolution(s, job) {
+    permit(s, "present", job);
+    permit(s, "resolve", job);
+    if (job.expiresAt !== undefined)
+      check(Date.parse(job.expiresAt) > now(), "Expired action");
+  }
+  function checkReservation(h, r, expectedVersion) {
+    if (!kernelPolicy().session_continuation(
+      expectedVersion === h.version,
+      r.reservedVersion !== undefined,
+      r.reservedVersion === h.version,
+      equal(r.next.state, h.value),
+    ))
+      throw new TurnConflict("Stale reservation");
+  }
+  function permitContinuation(s, h, r, expectedVersion) {
+    if (r.next) checkReservation(h, r, expectedVersion);
+    for (const job of r.jobs)
+      if (job.answer?.status === "resolved") permitResolution(s, job);
+  }
   function transaction(s, op, fn) {
     const scope = identity(s);
     if (op !== cleanup) permit(s, op);
@@ -294,6 +315,7 @@ export function openAgentTurns({
     transaction,
     current,
     permit,
+    permitContinuation,
     copy,
     id,
     check,
@@ -433,6 +455,7 @@ export function openAgentTurns({
             (previous.next && previous.next.runId !== runId)
           )
             throw new TurnConflict("Pending or reserved turn");
+          if (previous.next) checkReservation(h, previous, h.version);
         }
         if (value !== undefined) update(s, k, h, baseVersion, value);
         const record = { runId, history, jobs };
@@ -510,10 +533,7 @@ export function openAgentTurns({
             throw new TurnConflict("External result requires reconciliation");
         }
         if (reply.status === "resolved") {
-          permit(s, "present", job);
-          permit(s, "resolve", job);
-          if (job.expiresAt !== undefined)
-            check(Date.parse(job.expiresAt) > now(), "Expired action");
+          permitResolution(s, job);
           check(
             validate(copy(job), copy(reply), copy(s)) === true,
             "Invalid answer",
@@ -538,15 +558,7 @@ export function openAgentTurns({
         if (r.next) {
           if (r.next.runId !== nextRunId)
             throw new TurnConflict("Already continued");
-          if (expectedVersion !== h.version || !equal(r.next.state, h.value))
-            throw new TurnConflict("Stale reservation");
-          for (const job of r.jobs)
-            if (job.answer?.status === "resolved") {
-              permit(s, "present", job);
-              permit(s, "resolve", job);
-              if (job.expiresAt !== undefined)
-                check(Date.parse(job.expiresAt) > now(), "Expired action");
-            }
+          permitContinuation(s, h, r, expectedVersion);
           return { fresh: false, input: r.next };
         }
         if (h.version !== expectedVersion)
@@ -556,16 +568,11 @@ export function openAgentTurns({
           r.jobs.every((j) => j.answer),
           "Outstanding actions",
         );
+        permitContinuation(s, h, r, expectedVersion);
         const messages = [...r.history],
           resume = [];
         for (const job of r.jobs) {
           const a = job.answer;
-          if (a.status === "resolved") {
-            permit(s, "present", job);
-            permit(s, "resolve", job);
-            if (job.expiresAt !== undefined)
-              check(Date.parse(job.expiresAt) > now(), "Expired action");
-          }
           if (job.kind === "tool") messages.push(job.result);
           else
             resume.push({

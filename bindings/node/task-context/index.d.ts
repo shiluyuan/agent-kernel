@@ -56,7 +56,10 @@ export type TaskContextHighlight = TaskContextExcerpt & {
 /** Priority hint on an already extracted user excerpt, never proof of a change. */
 export function isContextCorrection(text: string): boolean;
 
-/** Extract suggestions, never save or grant permissions automatically. */
+/**
+ * Last active suggestion per user source after field updates, withdrawals
+ * and task closures. Never saves or grants permissions automatically.
+ */
 export function extractContextHighlights(options: {
   sources: readonly TaskContextSource[];
   maxItems?: number;

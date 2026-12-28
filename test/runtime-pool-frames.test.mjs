@@ -143,6 +143,19 @@ test("admission snapshots nested route fields without accessing turn data", asyn
   await client.close();
 });
 
+test("nested route objects ignore key order but retain array and value identity", async (t) => {
+  const connect = await fixture(t);
+  const tools = [{ name: "read", transport: "callback" }, { name: "write", transport: "callback" }];
+  const reordered = tools.map(({ name, transport }) => ({ transport, name }));
+  const a = await connect({ ...route, tools });
+  const b = await connect({ ...route, sessionId: "b", tools: reordered });
+  assert.equal(a.pid, b.pid);
+  await a.preview({ ...turn, tools: reordered });
+  for (const changed of [reordered.toReversed(), [reordered[0], { ...reordered[1], name: "ask" }]]) {
+    await assert.rejects(a.preview({ ...turn, tools: changed }), { code: "RUNTIME_SCOPE_MISMATCH" });
+  }
+});
+
 test("object and tool writes count envelope bytes and exclude the LF", async () => {
   for (const channel of [undefined, "test-channel"]) {
     let written = 0;

@@ -204,3 +204,40 @@ fn zero_backlog_rejects_only_requests_that_would_wait() {
     assert_eq!(pool.poll(2), None);
     start(&mut pool, request(3, 2, 2, 2), 3, 3);
 }
+
+#[test]
+fn host_distinguishes_full_queue_and_elapsed_deadline() {
+    use super::state::Action;
+    let mut pool = HostPool::new(Limits {
+        active: 1,
+        pending: 1,
+        ..limits()
+    });
+    start(&mut pool, request(1, 1, 1, 1), 1, 0);
+    pool.submit(request(2, 2, 2, 2), 1);
+    assert!(pool.poll_detailed(1).is_none());
+    pool.submit(request(3, 3, 3, 3), 2);
+    assert!(matches!(pool.poll_detailed(2), Some(Action::Overflow(r)) if r.ticket == 3));
+    assert!(pool.poll_detailed(50).is_none());
+    assert!(matches!(pool.poll_detailed(51), Some(Action::Timeout(r)) if r.ticket == 2));
+    assert_eq!(pool.active(), 1);
+}
+
+#[test]
+fn driver_mode_can_only_be_narrowed_and_single_use_routes_never_pool() {
+    use super::route::{Mode::*, resolve};
+    assert_eq!(resolve(Session, Shared, false, false, false), None);
+    assert_eq!(resolve(Ephemeral, Session, false, false, false), None);
+    assert_eq!(resolve(Shared, Session, false, true, false), Some(Session));
+    assert_eq!(resolve(Shared, Shared, false, false, true), Some(Shared));
+    for requested in [Ephemeral, Session, Shared] {
+        assert_eq!(
+            resolve(Shared, requested, false, true, true),
+            Some(Ephemeral)
+        );
+        assert_eq!(
+            resolve(Shared, requested, true, false, false),
+            Some(Ephemeral)
+        );
+    }
+}

@@ -1,4 +1,4 @@
-import { policy } from "./rust-policy.mjs";
+import { memoryPolicy } from "./rust-policy.mjs";
 import { recallTerms } from "./recall-terms.mjs";
 export { recallTerms };
 
@@ -45,7 +45,7 @@ function evaluate(q, review, memory, { now, similarity: embedding }) {
   const semantic = embedding?.(memory) ?? 0;
   if (!Number.isFinite(semantic) || semantic < 0 || semantic > 1)
     throw RangeError("Invalid similarity");
-  const api = policy();
+  const api = memoryPolicy();
   let hintScore = 0;
   for (const hint of learned?.hints ?? []) {
     const [keyword, concept, norm] = overlap(q, features(hint));
@@ -64,7 +64,7 @@ function ranked(rows, limit) {
   if (!limit || !rows.length) return [];
   rows.sort((a, b) => b.memory.createdAt.localeCompare(a.memory.createdAt) ||
     b.memory.id.localeCompare(a.memory.id));
-  const api = policy();
+  const api = memoryPolicy();
   const input = api.recall_scores(rows.length);
   const scores = new Float64Array(api.memory.buffer, input, rows.length);
   for (let i = 0; i < rows.length; i++) scores[i] = rows[i].score;
@@ -108,7 +108,7 @@ const transient =
 const sensitive =
   /密码|密钥|令牌|口令|病历|身份证|银行卡|手机号|验证码|住址|https?:|@|(?:^|[^a-z0-9])(?:[a-z]{1,8}_)?(?:sk[-_]|gh[pousr]_|github_pat_)|\d{7}|\b(?:password|bearer|secret|token|api[ _-]?key|sk-)\b/iu;
 export function isMemoryCandidate(content, correction = false) {
-  const api = policy();
+  const api = memoryPolicy();
   if (!api.recall_length(content.length)) return false;
   return Boolean(api.recall_candidate(
     content.length, transient.test(content) || skipSavedMemories(content),

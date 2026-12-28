@@ -27,7 +27,7 @@ function assertGone(pid) {
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 }
 
-async function fixture(t, limits) {
+async function fixture(t, limits, routes = {}) {
   const dir = await mkdtemp(join(tmpdir(), "kernel-pool-policy-"));
   const config = join(dir, "config.json");
   const other = join(dir, "identical.json");
@@ -38,9 +38,11 @@ async function fixture(t, limits) {
     workspaces: { w: dir },
     backends: { dsh: { command: process.execPath, args: [peer] } },
     policies: {
-      p: { workspaces: ["w"], backends: ["dsh"], capabilities: ["stream"] },
+      p: { workspaces: ["w"], backends: ["dsh"], capabilities: ["stream"],
+        credentials: Object.keys(routes.credentials ?? {}) },
     },
     timeoutSeconds: 30,
+    ...routes,
   };
   t.after(async () => {
     try {
@@ -68,6 +70,7 @@ async function fixture(t, limits) {
       workspaceRef: "w",
       policyRef: "p",
       requiredCapabilities: ["stream"],
+      ...options.route,
     };
     const events = [];
     const client = await createKernelClient({
@@ -271,6 +274,49 @@ test("partition identity includes actor, config path, contents and unordered env
     distinct.length,
   );
   assert.equal(pool.stats().launched, distinct.length);
+});
+
+test("DSH uses only the selected gateway's steering inputs to force a one-use worker", async (t) => {
+  const baseUrl = "https://fixture.invalid";
+  const { start, pool } = await fixture(t, { maxWorkers: 2 }, {
+    credentials: { grant: ["AGENT_KERNEL_DSH_STEER_TOKEN"] },
+    modelProfiles: { alias: { model: "wire", gateway: "direct" } },
+    modelGateways: {
+      direct: { baseUrl, env: { AGENT_KERNEL_DSH_STEER_PORT: "7001" } },
+      inherited: { baseUrl, inheritEnv: ["AGENT_KERNEL_DSH_STEER_TOKEN"] },
+      credential: { baseUrl, credentialRef: "grant" },
+      stable: { baseUrl, apiKeyEnv: "AGENT_KERNEL_DSH_STEER_TOKEN" },
+    },
+  });
+  let id = 0;
+  const run = (route) => start("route-" + ++id, {
+    input: "local", route, env: { AGENT_KERNEL_DSH_STEER_TOKEN: "test-only" },
+  });
+  for (const route of [
+    { model: "alias" },
+    { modelRef: "alias" },
+    { model: "wire", providerRef: "inherited" },
+    { modelRef: "alias", providerRef: "credential" },
+    { credentialRef: "grant" },
+  ]) {
+    const turn = await run(route);
+    assert.deepEqual(pool.stats().runtimes.map((r) => r.mode), ["ephemeral"]);
+    await turn.finish();
+    await until(() => pool.stats().workers === 0);
+  }
+  // A provider override replaces the profile gateway. An API key source is
+  // copied to a backend-specific key and does not itself enable steering.
+  const route = { modelRef: "alias", providerRef: "stable" };
+  const a = await run(route);
+  await a.finish();
+  const b = await run(route);
+  assert.equal(pool.stats().runtimes[0].mode, "shared");
+  assert.equal(a.worker, b.worker);
+  assert.equal(a.engine, b.engine);
+  assert.equal(pool.stats().launched, 6);
+  assert.equal(pool.stats().reused, 1);
+  assert.ok(!JSON.stringify(pool.stats()).includes("test-only"));
+  await b.finish();
 });
 
 test("a synchronous spawn failure frees the slot and queued session exactly once", async (t) => {

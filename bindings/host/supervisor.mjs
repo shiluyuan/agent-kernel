@@ -1,3 +1,4 @@
+import { sourceError } from "./contracts.generated.mjs";
 import { fail, id, json } from "./store-values.mjs";
 import { allowed } from "./workspace-validation.mjs";
 import { recovery } from "./supervisor-recovery.mjs";
@@ -78,6 +79,10 @@ export function createWorkspaceSupervisor(options) {
         async commitEvent(event, signal) {
           const result = await hooks.commitEvent(event, signal);
           try {
+            // Legacy host records can omit both version and scope. Session
+            // messages and diagnostics cannot set a run's first text or cause.
+            if (event.scope === "session" || sourceError(event, lease, true))
+              return result;
             if (
               event.type === "diagnostic" &&
               /^answer\.incomplete\.(length|budget|context|turns)$/.test(event.data.code)
@@ -95,8 +100,8 @@ export function createWorkspaceSupervisor(options) {
               !first &&
               ["message.delta", "message.completed"].includes(event.type) &&
               event.data.role === "assistant" &&
-              event.data.phase !== "commentary" &&
-              event.data.text?.trim();
+              (event.data.phase == null || event.data.phase === "final_answer") &&
+              typeof event.data.text === "string" && event.data.text.trim();
             if (
               body ||
               milestones.has(event.type) ||

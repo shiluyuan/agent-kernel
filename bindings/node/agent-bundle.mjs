@@ -1,7 +1,7 @@
 import { hashCanonical } from "./canonical-json.mjs";
 import { drivers } from "./protocol.generated.mjs";
-import { normalizeResources } from "./resource-manager.mjs";
-import { createRuntimeProfile } from "./runtime-profile.mjs";
+import { normalizeResources, resourceIssues } from "./resource-manager.mjs";
+import { createRuntimeProfile, toolsList } from "./runtime-profile.mjs";
 
 const bundleKind = "agent-kernel.agent-bundle";
 const schemaVersion = "agent.bundle/v1";
@@ -15,7 +15,7 @@ function text(value, name, max = 256) {
 function list(value, name, max = 64) {
   if (!Array.isArray(value) || value.length > max)
     throw new TypeError(`Invalid agent bundle ${name}`);
-  const result = value.map((item) => text(item, name));
+  const result = Array.from(value, (item) => text(item, name));
   if (new Set(result).size !== result.length)
     throw new TypeError(`Duplicate agent bundle ${name}`);
   return result;
@@ -27,22 +27,6 @@ function keysOnly(value, allowed, name) {
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) throw new TypeError(`Unknown agent bundle ${name}.${key}`);
   }
-}
-
-function tools(value) {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 256)
-    throw new TypeError("Invalid agent bundle capabilities.tools");
-  const result = value.map((tool) => {
-    keysOnly(tool, new Set(["name", "transport"]), "capabilities.tools");
-    const name = text(tool.name, "tool name");
-    if (tool.transport !== "callback" && tool.transport !== "mcp")
-      throw new TypeError("Invalid agent bundle tool transport");
-    return { name, transport: tool.transport };
-  });
-  if (new Set(result.map((tool) => tool.name)).size !== result.length)
-    throw new TypeError("Duplicate agent bundle tool");
-  return result;
 }
 
 function normalize(input) {
@@ -106,7 +90,7 @@ function normalize(input) {
   const triggers = input.triggers ?? [];
   if (!Array.isArray(triggers) || triggers.length > 64)
     throw new TypeError("Invalid agent bundle triggers");
-  const normalizedTriggers = triggers.map((trigger) => {
+  const normalizedTriggers = Array.from(triggers, (trigger) => {
     keysOnly(trigger, new Set(["type", "ref", "enabled"]), "triggers");
     if (trigger.enabled !== undefined && typeof trigger.enabled !== "boolean")
       throw new TypeError("Invalid agent bundle trigger.enabled");
@@ -139,7 +123,7 @@ function normalize(input) {
       requiredCapabilities: list(profile.requiredCapabilities ?? ["stream"], "requiredCapabilities"),
     },
     capabilities: {
-      tools: tools(capabilities.tools),
+      tools: toolsList(capabilities.tools, true) ?? [],
       skills: list(capabilities.skills ?? [], "capabilities.skills"),
       extensions: list(capabilities.extensions ?? [], "capabilities.extensions"),
     },
@@ -178,27 +162,27 @@ export function previewAgentBundle(bundle, {
   availableCapabilities,
   availableTools,
   availableSkills,
+  availableExtensions,
+  availableResources,
 } = {}) {
   try {
     const normalized = validateAgentBundle(bundle);
-    const missingCapabilities = normalized.profile.requiredCapabilities.filter(
-      (capability) => availableCapabilities !== undefined && !availableCapabilities.includes(capability),
-    );
     const selectedTools = normalized.capabilities.tools.map((tool) => tool.name);
-    const missingTools = selectedTools.filter(
-      (tool) => availableTools !== undefined && !availableTools.includes(tool),
-    );
-    const missingSkills = normalized.capabilities.skills.filter(
-      (skill) => availableSkills !== undefined && !availableSkills.includes(skill),
-    );
-    const backendUnavailable =
-      availableBackends !== undefined && !availableBackends.includes(normalized.profile.backend);
-    const errors = [
-      ...(backendUnavailable ? [`backend_unavailable:${normalized.profile.backend}`] : []),
-      ...missingCapabilities.map((capability) => `capability_unavailable:${capability}`),
-      ...missingTools.map((tool) => `tool_unavailable:${tool}`),
-      ...missingSkills.map((skill) => `skill_unavailable:${skill}`),
+    const errors = resourceIssues(normalized.resources, availableResources);
+    const inventory = [
+      ["backend", [normalized.profile.backend], availableBackends],
+      ["capability", normalized.profile.requiredCapabilities, availableCapabilities],
+      ["tool", selectedTools, availableTools],
+      ["skill", normalized.capabilities.skills, availableSkills],
+      ["extension", normalized.capabilities.extensions, availableExtensions],
     ];
+    for (const [kind, selected, available] of inventory) {
+      if (available === undefined) continue;
+      if (!Array.isArray(available)) throw new TypeError("Invalid inventory for " + kind);
+      const provided = new Set(available);
+      for (const id of selected)
+        if (!provided.has(id)) errors.push(kind + "_unavailable:" + id);
+    }
     return Object.freeze({
       valid: errors.length === 0,
       bundleHash: hashCanonical(normalized),

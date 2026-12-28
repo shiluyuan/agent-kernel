@@ -103,8 +103,14 @@ impl HostPool {
         self.0.next_deadline().map(|due| due.saturating_sub(now))
     }
 
+    // The Wasm adapter distinguishes timeout from overflow. Preserve the
+    // public Rust Action::Busy shape for callers matching it exhaustively.
+    pub(super) fn poll_detailed(&mut self, now: u64) -> Option<state::Action<Request>> {
+        self.0.poll(now)
+    }
+
     pub fn poll(&mut self, now: u64) -> Option<Action> {
-        Some(match self.0.poll(now)? {
+        Some(match self.poll_detailed(now)? {
             state::Action::Grant { job, slot } => Action::Grant {
                 ticket: job.ticket,
                 slot,

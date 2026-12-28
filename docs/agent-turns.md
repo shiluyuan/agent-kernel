@@ -37,6 +37,8 @@ async function continueTurn(scope, runId, nextId, version, signal) {
 
 同一个继续动作必须保存并复用 nextId。prepare 先落盘再投递。若进程在两步间崩溃、供应商超时或权限改变，需要用 runId 在业务投递记录或供应商处核对，禁止自动重复 POST。已领取但没有结果的工具保留待核对状态，不能通过取消或超时跳过核对。数据库事务只保护本地回执，外部写入仍需下游幂等。关闭服务调用 turns.close()。
 
+续接预留绑定当时的共享状态版本和内容。预留后再次调用 `saveState`，即使保存了相同的值，也会使旧预留失效。重复 `prepare`、`reconcile` 对账和直接 `record` 续接结果都会抛出 `TurnConflict`，传入最新版本也无法复用旧预留。旧版 v1 记录若没有 `reservedVersion`，仍按保存的状态内容核对。
+
 ## 权限与返回值
 
 | 接口 | 约束 |

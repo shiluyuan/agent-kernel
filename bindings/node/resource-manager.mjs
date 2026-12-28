@@ -1,5 +1,5 @@
 import { hashCanonical } from "./canonical-json.mjs";
-import { isAbsolute, win32 } from "node:path";
+import { policy } from "./rust-policy.mjs";
 
 const kinds = new Set(["workspace", "repository", "file", "dataset", "sandbox"]);
 const accesses = new Set(["read_only", "read_write"]);
@@ -11,22 +11,13 @@ function text(value, name, max = 256) {
   return value;
 }
 
-function resourceRef(value) {
-  const ref = text(value, "ref", 512);
-  if (
-    ref !== ref.trim() ||
-    isAbsolute(ref) ||
-    win32.isAbsolute(ref) ||
-    ref.startsWith("/") ||
-    ref.startsWith("\\") ||
-    ref.startsWith("~") ||
-    /^file:\/\//i.test(ref) ||
-    /^https?:\/\//i.test(ref) ||
-    ref.split(/[\\/]/).some((part) => part === ".." || part === ".") ||
-    /[\u0000-\u001f]/.test(ref) ||
-    secretPattern.test(ref)
-  )
-    throw new TypeError("Session resource ref must be a non-secret logical identifier");
+// Snapshot refs are logical IDs even when the SDK runs on another OS.
+export function logicalRef(ref, label, restricted = secretPattern) {
+  if (ref !== ref.trim() || !ref.isWellFormed() ||
+      /^[\\/~]|^[a-z]:[\\/]|^(?:file|https?):\/\//i.test(ref) ||
+      ref.split(/[\\/]/).some(part => part === ".." || part === ".") ||
+      /[\u0000-\u001f]/.test(ref) || restricted.test(ref))
+    throw new TypeError(label + " must be a non-secret logical identifier");
   return ref;
 }
 
@@ -41,12 +32,12 @@ function normalizeResource(resource, { bundle = false } = {}) {
   if (!bundle && !kinds.has(kind)) throw new TypeError("Unsupported session resource kind");
   // Bundle v1 allows product-defined kinds and bounds references at 256.
   // Session snapshots are restricted to the built-in kinds and allow 512.
-  if (bundle) text(resource.ref, "ref", 256);
+  const ref = text(resource.ref, "ref", bundle ? 256 : 512);
   const access = resource.access ?? "read_only";
   if (!accesses.has(access)) throw new TypeError("Unsupported session resource access");
   return Object.freeze({
     kind,
-    ref: resourceRef(resource.ref),
+    ref: logicalRef(ref, "Session resource ref"),
     access,
     ...(resource.revision === undefined
       ? {}
@@ -64,6 +55,19 @@ function normalizeResources(resources, options) {
   if (new Set(ids).size !== ids.length)
     throw new TypeError("Duplicate session resource");
   return Object.freeze(normalized);
+}
+
+// The preview is informational. The authenticated host authorizes each open.
+export function resourceIssues(requested, available) {
+  if (available === undefined) return [];
+  const grants = normalizeResources(available, { bundle: true });
+  const reasons = [null, "unavailable", "revision_mismatch", "read_only"];
+  return requested.flatMap(({ kind, ref, access, revision }) => {
+    const grant = grants.find(r => r.kind === kind && r.ref === ref);
+    const result = policy().resource_access(!!grant, access === "read_write",
+      grant?.access === "read_write", revision === undefined || grant?.revision === revision);
+    return result ? [`resource_${reasons[result]}:${kind}:${ref}`] : [];
+  });
 }
 
 function snapshot(revision, resources) {

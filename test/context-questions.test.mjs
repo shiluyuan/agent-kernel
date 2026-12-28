@@ -138,3 +138,42 @@ test("quoted changes, fenced examples and questions cannot displace a genuine su
   assert.deepEqual(extractContextHighlights({ sources }), saved);
   assert.equal(userContextChanges({ sources }).length, 1);
 });
+
+test("highlights, digest and changes agree on withdrawals and finished todos across batches", () => {
+  for (const [opened, closed] of [
+    ["语言改为中文。", "撤回语言。"],
+    ["待办：核对。", "已完成：核对。"],
+    ["待办：核对。", "取消待办：核对。"],
+    ["Change the language to English.", "Withdraw the language."],
+    ["TODO: deploy.", "Done: deploy."],
+    ["TODO: deploy.", "Cancel todo: deploy."],
+  ]) {
+    const first = user("a", opened), end = user("b", closed);
+    const sources = [first, end];
+    const previous = extractContextHighlights({ sources: [first] });
+    const next = { previous, authorizedIds: ["a", "b"], sources: [end] };
+    assert.equal(previous[0].text, opened);
+    assert.deepEqual(extractContextHighlights({ sources }), []);
+    assert.deepEqual(extractContextHighlights(next), []);
+    assert.deepEqual(summarizeUserContext(next).highlights, []);
+    const changes = userContextChanges({ sources });
+    assert.equal(changes[1].key, changes[0].key);
+    assert.equal(changes[1].action, "remove");
+    assert.deepEqual(extractContextHighlights({ ...next, authorizedIds: ["a"] }), previous);
+    assert.deepEqual(extractContextHighlights({
+      ...next, sources: [{ ...end, kind: "assistant" }],
+    }), previous);
+  }
+});
+
+test("field replacements hide old values while retaining an unrelated active suggestion", () => {
+  const sources = [
+    user("a", "我偏好双栏。语言改为中文。"),
+    user("b", "语言改为英文。"),
+    user("c", "撤回语言？！"),
+  ];
+  const texts = (sources) => extractContextHighlights({ sources }).map((e) => e.text);
+  assert.deepEqual(texts(sources), ["我偏好双栏。", "语言改为英文。"]);
+  assert.deepEqual(texts([...sources, user("d", "撤回语言。")]), ["我偏好双栏。"]);
+  assert.deepEqual(texts([user("a", "语言改为中文。撤回语言。")]), []);
+});

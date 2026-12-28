@@ -1,12 +1,67 @@
 {
   "name": "@shiluyuan/agent-host",
-  "version": "0.6.0-rc.3",
+  "version": "0.6.0-rc.4",
   "description": "Durable, owner-scoped session host for Agent Kernel",
   "type": "module",
-  "exports": { ".": { "types": "./index.d.ts", "import": "./index.mjs" } },
-  "engines": { "node": ">=24.9.0" },
-  "peerDependencies": { "@shiluyuan/agent-kernel-client": "0.8.0-rc.3" },
-  "files": ["kernel-policy.wasm", "*.mjs", "*.d.ts", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./core": {
+      "types": "./core.d.ts",
+      "import": "./core.mjs"
+    },
+    "./store": {
+      "types": "./store.d.ts",
+      "import": "./store.mjs"
+    },
+    "./recall": {
+      "types": "./recall.d.ts",
+      "import": "./recall.mjs"
+    },
+    "./go-session": {
+      "types": "./go-session.d.ts",
+      "import": "./go-session.mjs"
+    },
+    "./agent-turns": {
+      "types": "./agent-turns.d.ts",
+      "import": "./agent-turns.mjs"
+    },
+    "./memory-bank": {
+      "types": "./memory-bank.d.ts",
+      "import": "./memory.mjs"
+    },
+    "./preferences": {
+      "types": "./preferences.d.ts",
+      "import": "./preferences.mjs"
+    },
+    "./single-agent": {
+      "types": "./single-agent.d.ts",
+      "import": "./single-agent.mjs"
+    },
+    "./supervisor": {
+      "types": "./supervisor.d.ts",
+      "import": "./supervisor.mjs"
+    },
+    "./workspace-context": {
+      "types": "./workspace-context.d.ts",
+      "import": "./workspace-context.mjs"
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "peerDependencies": {
+    "@shiluyuan/agent-kernel-client": "0.8.0-rc.4"
+  },
+  "files": [
+    "kernel-policy.wasm",
+    "memory-policy.wasm",
+    "*.mjs",
+    "*.d.ts",
+    "README.md"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -1,3 +1,4 @@
+import { policy } from "../rust-policy.mjs";
 import { isAbsolute } from "node:path";
 
 const identifier = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u;
@@ -121,15 +122,15 @@ export async function verifyExport(client, tool, fields, signal) {
   } while (true);
   if (!entry) throw Error("Registered MCP export missing");
   const schema = entry.inputSchema;
-  if (
-    entry.annotations?.readOnlyHint !== true ||
-    entry.annotations?.destructiveHint === true ||
-    schema?.type !== "object" ||
-    schema.required?.some((name) => !Object.hasOwn(fields, name)) ||
-    Object.entries(fields).some(
-      ([key, type]) => schema.properties?.[key]?.type !== type,
-    )
-  )
+  const required = schema?.required ?? [];
+  if (!policy().mcp_readonly(
+    entry.annotations?.readOnlyHint === true,
+    entry.annotations?.destructiveHint === true,
+    schema?.type === "object",
+    Array.isArray(required) && required.every(name => typeof name === "string" && Object.hasOwn(fields, name)),
+    Object.entries(fields).every(([key, type]) =>
+      Object.hasOwn(schema?.properties ?? {}, key) && schema.properties[key]?.type === type),
+  ))
     throw Error("MCP export does not match the read-only policy");
   return entry;
 }

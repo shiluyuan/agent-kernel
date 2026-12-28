@@ -240,6 +240,7 @@ async function load() {
       batch(overflowRejected, (i) =>
         assert.rejects(submit("overflow" + i, "cold"), {
           code: "RUNTIME_BUSY",
+          reason: "overflow", waitMs: 0,
         }),
       ),
     );
@@ -259,6 +260,11 @@ async function load() {
       .flatMap((g) => g.slice(cancelPerWorker))
       .concat(admitted);
     await saturated(refilled);
+    const { queue } = pool.stats();
+    assert.equal(queue.waited, maxPending);
+    assert.equal(queue.overflows, overflowRejected);
+    assert.equal(queue.timeouts, 0);
+    assert.ok(queue.totalWaitMs >= queue.maxWaitMs && queue.maxWaitMs > 0);
     await complete("cold", refilled);
     assert.equal(pool.stats().launched, workers);
 

@@ -95,3 +95,9 @@ KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-
 - [扩展脚本](../test/live-extensions.mjs) 对 Codex、DSH 和 Claude Code 分别验证技能与宿主工具、技能与外部 stdio MCP。六条路径均核对独立随机标识、一次实际调用和禁用后的拒绝。Claude Code 的宿主工具通过 SDK MCP 接入，模型经 LiteLLM 调用 Luna。
 
 以上模型验收使用合成数据。时钟边界、配额拒绝、回执丢失及故障注入使用可控的本地测试，避免主动消耗真实额度来触发拒绝。
+
+## 2026-12-28 rc.4 验收
+
+使用本轮构建的 Worker、Host 和 Client。七轮上下文切换、双账号隔离与 SQLite 重开、运行中输入、常驻进程续接和工作流恢复通过。三个引擎各自完成 Skill 加宿主工具、Skill 加外部 MCP，逐次核对一次实际工具调用、随机回执和终态遥测。工作流另验证在有限预算下选中相关来源，重放未重新派发已完成操作。Codex 经受限宿主工具修改临时工作树，核实文件、Git diff、原工作树和续接。
+
+宿主工具编辑和原生编辑分开记录。本地运行环境不能创建嵌套网络隔离。GitHub Runner 的原生测试使用 Codex CLI 和可重复的本地 Responses 服务。部署环境启用原生编辑前仍须在目标机器完成探针。

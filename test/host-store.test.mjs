@@ -60,7 +60,79 @@ async function connect(t, kind) {
   return stores;
 }
 
+const actor = { ownerId: request.ownerId, sessionId: request.sessionId, actorId: "writer" };
+function injection(ops, runId, clientRequestId, options = {}) {
+  return ops.enqueue(actor, {
+    kind: "injection",
+    signature: clientRequestId,
+    body: { runId, clientRequestId, text: "message-" + clientRequestId },
+    receipt: {
+      clientRequestId, runId, sessionId: actor.sessionId,
+      state: "submitted", delivery: "deferred",
+    },
+    ttl: 60_000,
+    ...options,
+  });
+}
+
 for (const db of process.env.AGENT_HOST_TEST_PG_URL ? ["SQLite", "PostgreSQL"] : ["SQLite"]) {
+  test(db + " reserves distinct positions for simultaneous next turns", async (t) => {
+    const [a, b] = await connect(t, db);
+    const enqueue = (store, clientRequestId, position) => store.operations.enqueue(actor, {
+      signature: clientRequestId,
+      receipt: { clientRequestId, sessionId: actor.sessionId, state: "queued" },
+      position,
+      ttl: 60_000,
+    });
+    await enqueue(a, "original");
+    const revision = await a.operations.queueRevision(actor);
+    await Promise.all([enqueue(a, "first", "next"), enqueue(b, "second", "next")]);
+    const rows = await a.operations.queued(actor);
+    assert.equal(rows.length, 3);
+    assert.equal(rows[2].clientRequestId, "original");
+    assert.ok(rows[0].createdAt < rows[1].createdAt && rows[1].createdAt < rows[2].createdAt);
+    assert.ok((await a.operations.queueRevision(actor)) >= revision + 2);
+  });
+
+  test(db + " filters the injection inbox by run before applying the page limit", async (t) => {
+    const [{ operations: ops }] = await connect(t, db);
+    for (let i = 0; i < 128; i++) await injection(ops, "old", "old-" + i);
+    await injection(ops, "new", "first");
+    await injection(ops, "new", "second");
+    const page = await ops.promptInjections(actor, "new", 1);
+    assert.deepEqual(page.map((item) => item.text), ["message-first"]);
+    assert.deepEqual(await ops.promptInjections({ ...actor, actorId: "other" }, "new"), []);
+    await assert.rejects(ops.promptInjections(actor, "new", 129), { code: "INVALID_INPUT" });
+  });
+
+  test(db + " applies a live injection once and never revives expired requests", async (t) => {
+    const [a, b] = await connect(t, db);
+    const ops = a.operations;
+    const expired = await injection(ops, "r", "old", { ttl: 0, expires: await ops.now() });
+    const checkExpired = async (item) => {
+      assert.equal((await ops.receipt(actor, item)).state, "expired");
+      assert.deepEqual(await ops.promptInjections(actor, item.runId), []);
+      await assert.rejects(ops.applyPromptInjection(actor, item), { code: "CONFLICT" });
+    };
+    await checkExpired(expired);
+    const { lease } = await a.begin(request);
+    const closed = await injection(ops, lease.runId, "closed", { lease });
+    await a.finish(lease, "succeeded");
+    await checkExpired(closed);
+    await ops.expire();
+    await checkExpired(expired);
+    await checkExpired(closed);
+
+    const item = await injection(ops, "r", "active");
+    await assert.rejects(ops.applyPromptInjection(actor, { ...item, runId: "wrong" }),
+      { code: "STALE_LEASE" });
+    const applied = { ...item, state: "applied", delivery: "applied" };
+    assert.deepEqual(await Promise.all([ops, b.operations].map((db) => db.applyPromptInjection(actor, item))),
+      [applied, applied]);
+    assert.deepEqual(await ops.applyPromptInjection(actor, item), applied);
+    assert.deepEqual(await ops.promptInjections(actor, "r"), []);
+  });
+
   test(db + " isolates owners, deduplicates starts, and fences competing leases", async (t) => {
     const [a, b] = await connect(t, db);
     const results = await Promise.all([
@@ -186,6 +258,31 @@ for (const db of process.env.AGENT_HOST_TEST_PG_URL ? ["SQLite", "PostgreSQL"] :
     },
   );
 }
+
+test("SQLite expires the injection body without guessing the result of a lost delivery", async (t) => {
+  const path = await temporary(t);
+  const store = await openSqliteStore(path);
+  const control = new DatabaseSync(path);
+  try {
+    const { lease } = await store.begin(request);
+    const ops = store.operations;
+    const item = await injection(ops, lease.runId, "lost", { lease });
+    const [op] = await ops.waiting(lease);
+    assert.equal(await ops.claim(lease, op), true);
+    await ops.deferPromptInjection(actor, op, op.body);
+    assert.equal((await ops.promptInjections(actor, lease.runId)).length, 1);
+    control.exec("UPDATE ak_host_v1_operations SET expires=0 WHERE request_id='lost'");
+    assert.equal((await ops.receipt(actor, item)).state, "unconfirmed");
+    assert.deepEqual(await ops.promptInjections(actor, lease.runId), []);
+    await assert.rejects(ops.applyPromptInjection(actor, item), { code: "CONFLICT" });
+    await ops.expire();
+    assert.equal((await ops.receipt(actor, item)).state, "unconfirmed");
+    assert.equal(control.prepare("SELECT body FROM ak_host_v1_operations WHERE request_id='lost'").get().body, null);
+  } finally {
+    control.close();
+    await store.close();
+  }
+});
 
 test("SQLite retries a transaction aborted between receipt insertion and public projection", async (t) => {
   const path = await temporary(t);
