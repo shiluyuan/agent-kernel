@@ -151,6 +151,9 @@ impl Config {
     }
 }
 fn fixed_tool_available(p: &Policy, caps: &[String], backend: &str, n: &str) -> bool {
+    if p.admit_tool(n, caps).is_err() {
+        return false;
+    }
     p.tools.get(n).is_some_and(|t| {
         if let Some(s) = &t.mcp_server {
             caps.iter().any(|x| x == "mcp")

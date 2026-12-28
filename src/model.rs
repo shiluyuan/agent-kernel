@@ -9,6 +9,9 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod provider;
+pub use provider::{ModelDeclaration, ModelProvider, ModelSnapshot};
+
 const EFFORTS: &[&str] = &["minimal", "low", "medium", "high", "xhigh", "max"];
 
 #[derive(Clone, Deserialize, Serialize)]

@@ -16,7 +16,7 @@
 ```bash
 cargo build --locked --release
 target/release/agent-kernel server --stdio --config /srv/agent/kernel.json \
-  --max-workers 4 --max-active 8 --capacity 4 --max-pending 24 \
+  --max-workers 4 --max-idle-workers 2 --max-active 8 --capacity 4 --max-pending 24 \
   --wait-ms 10000 --idle-ms 30000 --max-uses 128 --idle-rss-mib 512
 ```
 
@@ -40,7 +40,7 @@ import { createKernelServer } from "./bindings/node/index.mjs";
 export function openRuntime(binary, config) {
   const server = createKernelServer({
     binary, config, env: { PATH: process.env.PATH },
-    maxWorkers: 4, maxActive: 8, maxPerRuntime: 4,
+    maxWorkers: 4, maxIdleWorkers: 2, maxActive: 8, maxPerRuntime: 4,
     maxPending: 24, idleMs: 30_000, idleRssMiB: 512,
   });
   return {
@@ -68,18 +68,25 @@ export function openRuntime(binary, config) {
 | Rust 参数 | Node 参数 | 默认值 | 作用 |
 | --- | --- | ---: | --- |
 | `--max-workers` | `maxWorkers` | 8 | 同一 Rust 服务管理的引擎进程组数，等待退出也计入 |
+| `--max-idle-workers` | `maxIdleWorkers` | 同 maxWorkers | 空闲时最多保留的引擎组数，取值 0 到 maxWorkers |
 | `--max-active` | `maxActive` | 8 | 所有引擎同时执行的总数 |
 | `--capacity` | `maxPerRuntime` | 4 | 单个共享进程并发数，最大 32 |
 | `--max-pending` | `maxPending` | 64 | 等待中的执行上限，0 表示满载即拒绝 |
 | `--wait-ms` | `waitMs` | 15000 | 等待准入时限，计入配置的总执行时限 |
 | `--max-uses` | `maxUses` | 256 | 一组引擎累计准入次数上限 |
 | `--idle-ms` | `idleMs` | 60000 | 最后一次执行结束到空闲回收的毫秒数 |
-| `--idle-rss-mib` | `idleRssMiB` | 0 | 仅对空闲进程组生效的总 RSS 软限额，0 关闭采样 |
+| `--idle-rss-mib` | `idleRssMiB` | 0 | 空闲引擎进程树合计的 RSS 软限额，0 关闭采样 |
 | `--session-only` | `sessionOnly` | false | 禁止跨会话复用，仍可同会话跨轮复用 |
 
 配置相同且有空位的执行按到达顺序准入。等待某个会话或旧写入句柄的请求不会占住其他可用引擎。等待队列满时原因是 `backpressure`，等待超时是 `runtime admission timeout`。逻辑连接上限为 maxActive + maxPending + 8，额外通道可用于目录查询和短暂收尾。未启动或未关闭的客户端也会占用连接。
 
-内存预算开启后，Linux 在引擎变为空闲时通过 /proc 估算同一进程组的 RSS，按最久未使用顺序退役空闲组。RSS 可能重复计算共享页。无法采样的空闲组会保守退役，延迟到达的旧样本不会关闭已复用的引擎。不涵盖宿主、工作中的引擎或另行创建的进程组，不提供机器级硬上限。按部署约束另行配置 cgroup。对于低频任务，单次执行模式可以更快释放空闲内存。
+### 空闲资源回收
+
+示例允许峰值运行 4 个引擎组，所有请求完成后最多保留 2 组。设置 `maxIdleWorkers: 0` 后，最后一个并发执行结束就会退役该组，Rust 服务保持可用。设置该项不需要访问 /proc 采样。Rust 嵌入方使用 `Limits { max_workers: 4, max_idle_workers: Some(2), ..Limits::default() }`，省略该字段时默认值 `None` 跟随 `max_workers`。
+
+启用 `idleRssMiB` 后，Linux 会在引擎变为空闲时合并约 100 毫秒内的释放事件。后台线程每批只扫描一次 `/proc`，若仍有空闲引擎，约每 2 秒重新采样一次。测量会核对引擎 PID 和启动时刻，统计同组进程及仍可追踪的子孙进程，包括另建进程组的子进程。每个 PID 最多计一次。RSS 仍可能重复计算进程之间的共享页，采样期间退出、无法读取或脱离进程树的子进程也可能造成误差。
+
+两种限额独立生效，超限时均优先退役最久未使用的空闲组。无法确认主进程身份的空闲组会保守退役。已复用引擎的旧样本会被忽略。采样只用于决定是否按原有退出流程退役，不会依据发现的 PID 发送信号。预算按单个 Rust 服务计算，不包含宿主及正在工作的引擎。机器级或跨服务硬上限需另外配置 cgroup。
 
 ## 复现测试
 

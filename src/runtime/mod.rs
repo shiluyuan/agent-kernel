@@ -103,6 +103,7 @@ pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {
         .collect::<Vec<_>>();
     Ok(json!({
         "session": (!shared).then_some(&s.session_id),
+        "contextBinding":c.context_binding,
         "backend":s.backend, "workspace":s.workspace_ref, "dir":c.dir, "policy":s.policy_ref,
         "credential":s.credential_ref, "agent":s.agent_ref, "bot":s.bot_ref, "model":s.model,
         "modelRef":s.model_ref, "providerRef":s.provider_ref,
@@ -207,10 +208,12 @@ impl Pool {
             Native::pooled(lane, rx),
         ))
     }
-    pub(crate) fn leader(&self) -> Option<u32> {
+    pub(crate) fn leader_identity(&self) -> Option<(u32, u64)> {
         let state = self.state.lock().unwrap();
-        let pid = state.driver.as_ref()?.identity["pid"].as_u64()?;
-        pid.try_into().ok()
+        let identity = &state.driver.as_ref()?.identity;
+        let pid = identity["pid"].as_u64()?.try_into().ok()?;
+        let start = identity["startIdentity"].as_str()?.parse().ok()?;
+        Some((pid, start))
     }
 
     pub async fn shutdown(&self) -> bool {

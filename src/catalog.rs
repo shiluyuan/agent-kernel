@@ -11,66 +11,7 @@ pub(crate) fn executable(path: &std::path::Path) -> bool {
 }
 impl Config {
     pub(crate) fn backend_features(backend: &str) -> &'static [&'static str] {
-        match backend {
-            "codex" => &[
-                "approval",
-                "interaction",
-                "native-resume",
-                "system-prompt",
-                "steer",
-                "prompt-injection",
-                "image-input",
-                "file-diffs",
-                "terminal-output",
-                "skills",
-                "callback-tools",
-                "mcp",
-                "stream",
-            ],
-            "bridge-v1" => &[
-                "stream",
-                "native-resume",
-                "interaction",
-                "approval",
-                "callback-tools",
-                "system-prompt",
-                "mcp",
-                "image-input",
-                "file-diffs",
-                "terminal-output",
-            ],
-            "dsh" => &[
-                "mcp",
-                "image-input",
-                "native-resume",
-                "interaction",
-                "system-prompt",
-                "prompt-injection",
-                "callback-tools",
-                "stream",
-            ],
-            "claude" => &[
-                "image-input",
-                "approval",
-                "native-resume",
-                "system-prompt",
-                "prompt-injection",
-                "mcp",
-                "stream",
-            ],
-            "acp-v1" => &[
-                "session-options",
-                "image-input",
-                "file-diffs",
-                "approval",
-                "native-resume",
-                "mcp",
-                "stream",
-            ],
-            #[cfg(feature = "acp-v2")]
-            "acp-v2" => &["stream"],
-            _ => &[],
-        }
+        crate::protocol::driver(backend).map_or(&[], |d| d.native)
     }
     pub(crate) fn allowed_features(policy: &Policy, backend: &str) -> Vec<String> {
         Self::backend_features(backend)

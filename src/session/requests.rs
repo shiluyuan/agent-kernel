@@ -4,15 +4,26 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{OnceLock, atomic::Ordering},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tokio::sync::oneshot;
-use tokio::time::{Duration, timeout};
+use tokio::time::{Duration, Instant, timeout_at};
 
 pub(super) struct Pending {
     kind: String,
     data: Value,
+    deadline: Option<Instant>,
+    // For interactive requests either the journal publishes first, or
+    // withdrawal suppresses both the request and its matching expiry.
+    publication: Option<Arc<AtomicBool>>,
     tx: oneshot::Sender<Value>,
+}
+
+fn callback_expired() -> Value {
+    json!({"status":"unknown","error":"host tool deadline exceeded"})
 }
 
 // Freeze the callback allow-list from this execution's resolved bindings.
@@ -45,6 +56,7 @@ impl Session {
             .as_str()
             .context("missing request ID")?
             .to_owned();
+        let publication = Arc::new(AtomicBool::new(false));
         let (tx, rx) = oneshot::channel();
         {
             let mut p = self.0.pending.lock().await;
@@ -57,11 +69,26 @@ impl Session {
                 Pending {
                     kind: kind.into(),
                     data: data.clone(),
+                    deadline: None,
+                    publication: Some(publication.clone()),
                     tx,
                 },
             );
         }
-        self.emit(&format!("{kind}.requested"), data).await?;
+        if let Err(error) = self
+            .publish(&format!("{kind}.requested"), data, Some(&publication))
+            .await
+        {
+            let mut pending = self.0.pending.lock().await;
+            if pending
+                .get(&id)
+                .and_then(|p| p.publication.as_ref())
+                .is_some_and(|v| Arc::ptr_eq(v, &publication))
+            {
+                pending.remove(&id);
+            }
+            return Err(error);
+        }
         rx.await.context("interactive request closed")
     }
     pub async fn resolve(&self, method: &str, p: &Value) -> Result<()> {
@@ -76,6 +103,12 @@ impl Session {
         let id = p["requestId"].as_str().context("requestId")?;
         let mut all = self.0.pending.lock().await;
         let req = all.get(id).context("request_expired")?;
+        ensure!(
+            req.publication
+                .as_ref()
+                .is_some_and(|p| p.load(Ordering::Acquire)),
+            "request_expired"
+        );
         let (fact, value) = match method {
             "approval.resolve" => {
                 ensure!(
@@ -124,13 +157,27 @@ impl Session {
         .map_err(|message| anyhow::Error::msg(message.clone()))
     }
     pub async fn invoke(&self, call: &str, name: &str, input: Value) -> Result<Value> {
+        self.invoke_until(call, name, input, std::future::pending())
+            .await
+    }
+    pub(crate) async fn invoke_until(
+        &self,
+        call: &str,
+        name: &str,
+        input: Value,
+        cancel: impl Future<Output = ()>,
+    ) -> Result<Value> {
         ensure!(
             self.tool_validator(name)?.is_valid(&input),
             "tool input schema mismatch"
         );
         let cfg = self.launch();
         let id = format!("k:{}", self.0.next.fetch_add(1, Ordering::Relaxed));
-        let (tx, rx) = oneshot::channel();
+        let (tx, mut rx) = oneshot::channel();
+        let deadline = cfg
+            .policy
+            .callback_timeout_ms(name)
+            .map(|ms| Instant::now() + Duration::from_millis(ms));
         {
             let mut p = self.0.pending.lock().await;
             ensure!(
@@ -142,31 +189,69 @@ impl Session {
                 Pending {
                     kind: "callback".into(),
                     data: Value::Null,
+                    deadline,
+                    publication: None,
                     tx,
                 },
             );
         }
         let s = &cfg.spec;
-        let sent = self.send(json!({"jsonrpc":"2.0","method":"host.tool.invoke","id":id,"params":{"executionId":s.execution_id,"epoch":s.epoch,"operationId":serde_json::to_string(&(&s.execution_id,&s.epoch,call))?,"callId":call,"tool":name,"input":input}})).await;
-        if let Err(error) = sent {
-            self.0.pending.lock().await.remove(&id);
-            return Err(error);
-        }
-        let Some(ms) = cfg.policy.tool_timeout_ms else {
-            return rx.await.context("tool callback closed");
-        };
-        let mut rx = rx;
-        match timeout(Duration::from_millis(ms), &mut rx).await {
-            Ok(reply) => reply.context("tool callback closed"),
-            Err(_) => {
-                // Both paths retire the same slot under the pending lock. If the
-                // reply won the race its value has already been sent to rx.
-                if self.0.pending.lock().await.remove(&id).is_none() {
-                    return rx.await.context("tool callback closed");
+        let mut dispatched = false;
+        let dispatch = async {
+            let permit = self.reserve_output().await?;
+            let frame = self.0.out.encode(&json!({
+                "jsonrpc":"2.0","method":"host.tool.invoke","id":id,
+                "params":{
+                    "executionId":s.execution_id,"epoch":s.epoch,
+                    "operationId":serde_json::to_string(&(&s.execution_id,&s.epoch,call))?,
+                    "callId":call,"tool":name,"input":input
                 }
-                Ok(json!({"status":"unknown","error":"host tool deadline exceeded"}))
+            }))?;
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                drop(permit);
+                self.0.pending.lock().await.remove(&id);
+                return Ok(callback_expired());
             }
+            permit.send(frame);
+            dispatched = true;
+            (&mut rx).await.context("tool callback closed")
+        };
+        let wait = async {
+            match deadline {
+                None => Some(dispatch.await),
+                Some(limit) => timeout_at(limit, dispatch).await.ok(),
+            }
+        };
+        let uncertain = tokio::select! {
+            biased;
+            () = cancel => json!({"status":"unknown","error":"tool request cancelled"}),
+            result = wait => {
+                if let Some(result) = result {
+                    if result.is_err() {
+                        self.0.pending.lock().await.remove(&id);
+                    }
+                    return result;
+                }
+                callback_expired()
+            }
+        };
+        // A winning reply removes this same slot before waking the waiter.
+        // Once we remove it, any late response cannot complete a sibling.
+        if self.0.pending.lock().await.remove(&id).is_none() {
+            return rx.await.context("tool callback closed");
         }
+        if dispatched && self.tool_cancel_enabled() {
+            // Cancellation is advisory. A write might already have committed.
+            // Never extend a deadline to wait for a saturated output queue.
+            let _ = self.0.out.try_send(json!({
+                "jsonrpc":"2.0","method":"host.tool.cancelled",
+                "params":{
+                    "executionId":s.execution_id, "epoch":s.epoch,
+                    "requestId":id,"callId":call
+                }
+            }));
+        }
+        Ok(uncertain)
     }
     pub async fn tool_response(&self, id: &str, v: Value) -> Result<()> {
         let mut all = self.0.pending.lock().await;
@@ -174,7 +259,13 @@ impl Session {
             all.get(id).is_some_and(|p| p.kind == "callback"),
             "unknown callback"
         );
-        let tx = all.remove(id).context("unknown callback")?.tx;
+        let Pending { tx, deadline, .. } = all.remove(id).context("unknown callback")?;
+        // The host reader may run before the timeout task gets polled. A
+        // success arriving after the deadline cannot win that scheduling race.
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            let _ = tx.send(callback_expired());
+            return Ok(());
+        }
         if !wire::result("host.tool.invoke", &v) {
             // A malformed reply is ambiguous. Retire this operation even
             // when the policy has no separate callback deadline.
@@ -190,7 +281,15 @@ impl Session {
             "invalid request kind"
         );
         let mut pending = self.0.pending.lock().await;
-        if pending.get(id).is_some_and(|p| p.kind == kind) {
+        if let Some(req) = pending.get(id).filter(|p| p.kind == kind) {
+            if !req
+                .publication
+                .as_ref()
+                .is_some_and(|p| p.swap(true, Ordering::AcqRel))
+            {
+                pending.remove(id);
+                return Ok(());
+            }
             self.emit(
                 &format!("{kind}.expired"),
                 json!({"requestId":id,"reason":"dismissed"}),
@@ -203,7 +302,9 @@ impl Session {
     pub async fn expire(&self) {
         let mut all = self.0.pending.lock().await;
         for (id, p) in all.drain() {
-            if p.kind != "callback" {
+            if p.publication
+                .is_some_and(|flag| flag.swap(true, Ordering::AcqRel))
+            {
                 let _ = self
                     .emit(
                         &format!("{}.expired", p.kind),
@@ -268,6 +369,126 @@ fn multiple_answers_must_be_distinct_offered_options() {
 mod tool_tests {
     use super::*;
     use crate::session::fixtures::test_session;
+
+    fn deadline_session(
+        global: Option<u64>,
+        local: Option<u64>,
+    ) -> (Session, tokio::sync::mpsc::Receiver<wire::Frame>) {
+        let (mut config, base, rx) = test_session(1);
+        let policy = config.policies.get_mut("p").unwrap();
+        policy.tool_timeout_ms = global;
+        policy.capabilities.push("callback-tools".into());
+        policy.tools = serde_json::from_value(json!({
+            "lookup":{"description":"lookup","inputSchema":{"type":"object"}}
+        }))
+        .unwrap();
+        policy.tool_descriptors = serde_json::from_value(json!({
+            "lookup":{"timeoutMs":local}
+        }))
+        .unwrap();
+        let mut spec = base.launch().spec.clone();
+        spec.tools =
+            serde_json::from_value(json!([{"name":"lookup","transport":"callback"}])).unwrap();
+        (
+            Session::new(config.prepare(spec).unwrap(), base.0.out.clone()),
+            rx,
+        )
+    }
+
+    #[tokio::test]
+    async fn deadline_is_the_stricter_limit_and_never_retries() {
+        for (global, local) in [
+            (Some(5000), Some(20)),
+            (Some(20), Some(5000)),
+            (None, Some(20)),
+            (Some(20), None),
+        ] {
+            let (session, mut rx) = deadline_session(global, local);
+            let reply = tokio::time::timeout(
+                Duration::from_secs(2),
+                session.invoke("first", "lookup", json!({})),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(reply, callback_expired());
+            let request = rx.try_recv().unwrap().json();
+            assert_eq!(request["params"]["callId"], "first");
+            assert!(
+                session
+                    .tool_response(
+                        request["id"].as_str().unwrap(),
+                        json!({"status":"succeeded"})
+                    )
+                    .await
+                    .is_err()
+            );
+            assert!(session.0.pending.lock().await.is_empty());
+            assert!(rx.try_recv().is_err());
+        }
+        let (session, _) = deadline_session(None, None);
+        assert_eq!(session.launch().policy.callback_timeout_ms("lookup"), None);
+    }
+
+    #[tokio::test]
+    async fn negotiated_timeout_signals_only_dispatched_requests() {
+        let (base, _) = deadline_session(None, Some(100));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+        let session =
+            Session::with_tool_cancel(base.launch().clone(), wire::Output::new(tx, None), true);
+        let stopped = session
+            .invoke_until("before", "lookup", json!({}), std::future::ready(()))
+            .await
+            .unwrap();
+        assert_eq!(stopped["status"], "unknown");
+        assert!(rx.try_recv().is_err());
+        let expired = session.invoke("after", "lookup", json!({})).await.unwrap();
+        assert_eq!(expired, callback_expired());
+        let request = rx.try_recv().unwrap().json();
+        assert_eq!(request["method"], "host.tool.invoke");
+        let notification = rx.try_recv().unwrap().json();
+        assert_eq!(notification["method"], "host.tool.cancelled");
+        assert_eq!(notification["params"]["requestId"], request["id"]);
+        assert_eq!(notification["params"]["callId"], "after");
+        assert!(session.0.pending.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn late_reply_cannot_win_even_when_the_timer_task_has_not_polled() {
+        let (session, mut rx) = deadline_session(None, Some(20));
+        let invocation = session.invoke("late", "lookup", json!({}));
+        tokio::pin!(invocation);
+        let request = tokio::select! {
+            result = &mut invocation => panic!("missing callback: {result:?}"),
+            request = rx.recv() => request.unwrap().json(),
+        };
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        session
+            .tool_response(
+                request["id"].as_str().unwrap(),
+                json!({"status":"succeeded"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invocation.await.unwrap(), callback_expired());
+        assert!(session.0.pending.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deadline_during_backpressure_does_not_send_a_stale_callback() {
+        let (session, mut rx) = deadline_session(None, Some(20));
+        session.send(json!({"occupied":true})).await.unwrap();
+        assert_eq!(
+            session
+                .invoke("blocked", "lookup", json!({}))
+                .await
+                .unwrap(),
+            callback_expired()
+        );
+        assert_eq!(rx.recv().await.unwrap().json()["occupied"], true);
+        assert!(session.0.pending.lock().await.is_empty());
+        assert!(rx.try_recv().is_err());
+    }
 
     #[tokio::test]
     async fn callbacks_reuse_compilation_but_check_each_call() {
@@ -368,8 +589,8 @@ mod tool_tests {
                 &launch.features,
             )
             .unwrap();
-            assert_eq!(relayed, ["lookup"]);
-            launch.relay = Some(crate::relay::Endpoint::new(relayed).unwrap());
+            assert_eq!(relayed.relay, ["lookup"]);
+            launch.relay = Some(crate::relay::Endpoint::new(relayed.relay).unwrap());
             Session::new(launch, base.0.out.clone())
         };
         let first = make_session(1, "id");

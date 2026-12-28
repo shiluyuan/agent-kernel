@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, path::PathBuf};
 
+mod preview;
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Config {
@@ -68,7 +70,7 @@ pub struct Policy {
     pub model_gateways: Vec<String>,
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
-    /// Optional non-executable metadata for catalogs and event projections.
+    /// Boundary metadata, admission policy and callback deadlines.
     #[serde(default)]
     pub tool_descriptors: BTreeMap<String, ToolDescriptor>,
     #[serde(default)]
@@ -85,6 +87,34 @@ pub struct Policy {
     pub extension_registry: Option<PathBuf>,
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, Value>,
+}
+impl Policy {
+    pub(crate) fn admit_tool(&self, name: &str, features: &[String]) -> Result<()> {
+        if let Some(descriptor) = self.tool_descriptors.get(name) {
+            // Embedders can construct Config directly without calling from_file.
+            descriptor.validate()?;
+            match descriptor.policy.as_deref() {
+                Some("deny") => bail!("tool denied by policy"),
+                Some("ask") => ensure!(
+                    features.iter().any(|x| x == "approval"),
+                    "tool requires approval capability"
+                ),
+                Some("allow") | None => {}
+                Some(_) => bail!("invalid tool descriptor policy"),
+            }
+        }
+        Ok(())
+    }
+
+    /// A tool may tighten a deployment's limit, never extend it.
+    pub(crate) fn callback_timeout_ms(&self, name: &str) -> Option<u64> {
+        self.tool_descriptors
+            .get(name)
+            .and_then(|descriptor| descriptor.timeout_ms)
+            .into_iter()
+            .chain(self.tool_timeout_ms)
+            .min()
+    }
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -237,6 +267,9 @@ pub struct Input {
     pub extension_revision: Option<u64>,
     #[serde(default)]
     pub history: Vec<HistoryMessage>,
+    /// Optional portable snapshot supplied by an authenticated host.
+    #[serde(default)]
+    pub context_plan: Option<crate::context::ContextPlan>,
     #[serde(default)]
     pub attachments: Vec<crate::attachments::Attachment>,
 }
@@ -265,6 +298,9 @@ pub struct Launch {
     pub skills: Vec<(String, PathBuf)>,
     pub relay: Option<crate::relay::Endpoint>,
     pub(crate) registry_revision: Option<u64>,
+    pub context_report: Option<crate::context::ContextReport>,
+    /// Only these stable, non-secret partition keys may enter a warm profile.
+    pub(crate) context_binding: Option<(String, String)>,
 }
 impl Config {
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
@@ -284,7 +320,34 @@ impl Config {
         }
         Ok(c)
     }
-    pub fn prepare(&self, mut spec: Input) -> Result<Launch> {
+    pub fn prepare(&self, spec: Input) -> Result<Launch> {
+        let (mut launch, extensions) = self.admit(spec)?;
+        // Only a real start may read the API key or reserve a relay socket.
+        if let Some(source) = launch.model.as_ref().and_then(|m| m.api_key_env.as_ref()) {
+            let target = match launch.spec.backend.as_str() {
+                "dsh" => Some("DSH_OPENAI_API_KEY"),
+                "claude" => Some("ANTHROPIC_API_KEY"),
+                "codex" => Some("OPENAI_API_KEY"),
+                _ => None,
+            };
+            if let Some(target) = target
+                && let Ok(value) = std::env::var(source)
+            {
+                launch.program.env.insert(target.into(), value);
+            }
+        }
+        if !extensions.relay.is_empty() {
+            let endpoint = crate::relay::Endpoint::new(extensions.relay)?;
+            launch.policy.mcp_servers.insert(
+                crate::extensions::HOST_SERVER.into(),
+                endpoint.descriptor()?,
+            );
+            launch.relay = Some(endpoint);
+        }
+        Ok(launch)
+    }
+
+    fn admit(&self, mut spec: Input) -> Result<(Launch, crate::extensions::Resolution)> {
         let mut policy = self
             .policies
             .get(&spec.policy_ref)
@@ -350,7 +413,13 @@ impl Config {
             spec.model.as_deref(),
             spec.reasoning_effort.as_deref(),
         )?;
-        if let Some(model_ref) = &spec.model_ref {
+        // Legacy "model" also resolves configured profile names. Apply the
+        // same allow-list regardless of how the profile was selected.
+        if let Some(model_ref) = spec.model_ref.as_ref().or_else(|| {
+            spec.model
+                .as_ref()
+                .filter(|key| self.model_profiles.contains_key(*key))
+        }) {
             ensure!(
                 policy.model_profiles.is_empty() || policy.model_profiles.contains(model_ref),
                 "model profile not permitted"
@@ -410,17 +479,6 @@ impl Config {
                     program
                         .env
                         .insert("AGENT_KERNEL_MODEL_API_KEY_ENV".into(), source.clone());
-                    let target = match spec.backend.as_str() {
-                        "dsh" => Some("DSH_OPENAI_API_KEY"),
-                        "claude" => Some("ANTHROPIC_API_KEY"),
-                        "codex" => Some("OPENAI_API_KEY"),
-                        _ => None,
-                    };
-                    if let Some(target) = target
-                        && let Ok(value) = std::env::var(source)
-                    {
-                        program.env.insert(target.into(), value);
-                    }
                 }
                 match (spec.backend.as_str(), gateway.protocol.as_str()) {
                     ("dsh", "openai-responses" | "openai-chat") => {
@@ -445,6 +503,15 @@ impl Config {
                     .extend(gateway.inherit_env.iter().cloned());
                 program.inherit_env.sort();
                 program.inherit_env.dedup();
+            }
+            // A legacy model alias can select a different profile or gateway
+            // while resolving to the same wire model. Retain both identities
+            // for guarded continuation without changing legacy executions.
+            if spec.context_plan.is_some() {
+                if self.model_profiles.contains_key(&route.requested) {
+                    spec.model_ref = Some(route.requested.clone());
+                }
+                spec.provider_ref.clone_from(&route.gateway);
             }
             spec.model = Some(route.model.clone());
             spec.reasoning_effort = route.reasoning_effort.clone();
@@ -510,7 +577,7 @@ impl Config {
                     .cloned(),
             );
         }
-        let mut relay = None;
+        let mut extensions = crate::extensions::Resolution::default();
         let mut registry_revision = None;
         if spec.bot_ref.is_some()
             || spec.extensions.as_ref().is_some_and(|ids| !ids.is_empty())
@@ -537,35 +604,23 @@ impl Config {
             if !selected.is_empty() {
                 registry_revision = Some(scope.revision);
             }
-            let proxied = crate::extensions::resolve(scope, &mut spec, &mut policy, &features)?;
-            if !proxied.is_empty() {
-                let endpoint = crate::relay::Endpoint::new(proxied)?;
+            extensions = crate::extensions::resolve(scope, &mut spec, &mut policy, &features)?;
+            if !extensions.relay.is_empty() {
                 policy.mcp_servers.insert(
                     crate::extensions::HOST_SERVER.into(),
-                    endpoint.descriptor()?,
+                    crate::relay::Endpoint::planned_descriptor(&extensions.relay)?,
                 );
-                relay = Some(endpoint);
             }
         }
         let mut names = std::collections::HashSet::new();
         for tool in &spec.tools {
             ensure!(names.insert(&tool.name), "duplicate tool");
             let t = policy.tools.get(&tool.name).context("tool not permitted")?;
-            if let Some(descriptor) = policy.tool_descriptors.get(&tool.name) {
-                match descriptor.policy.as_deref() {
-                    Some("deny") => bail!("tool denied by policy"),
-                    Some("ask") => ensure!(
-                        features.iter().any(|x| x == "approval"),
-                        "tool requires approval capability"
-                    ),
-                    Some("allow") | None => {}
-                    Some(_) => unreachable!("tool descriptor policy validated at config load"),
-                }
-            }
-            let cap = if tool.transport == "callback" {
-                "callback-tools"
-            } else {
-                "mcp"
+            policy.admit_tool(&tool.name, &features)?;
+            let cap = match tool.transport.as_str() {
+                "callback" => "callback-tools",
+                "mcp" => "mcp",
+                _ => bail!("tool transport unsupported"),
             };
             ensure!(
                 features.iter().any(|x| x == cap),
@@ -600,6 +655,11 @@ impl Config {
             );
             skills.push((name.clone(), canonical));
         }
+        let context_binding = spec
+            .context_plan
+            .as_ref()
+            .map(|plan| (plan.actor_id.clone(), plan.binding_revision.clone()));
+        let context_report = crate::context::prepare(&mut spec, &features, registry_revision)?;
         if !spec.history.is_empty() {
             ensure!(
                 spec.native_session_id.is_none(),
@@ -608,14 +668,13 @@ impl Config {
             let history = serde_json::to_string(&spec.history)?;
             ensure!(history.len() <= 256 * 1024, "host history exceeds 256 KiB");
             // This is user-role context, never elevated to developer instructions.
-            spec.input = format!(
-                "Earlier conversation (JSON):\n{history}\n\nCurrent user message:\n{}",
-                spec.input
-            );
+            spec.input = crate::context::render(&history, &spec.input);
         }
         let launch = Launch {
+            context_binding,
+            context_report,
             skills,
-            relay,
+            relay: None,
             registry_revision,
             spec,
             dir,
@@ -626,6 +685,6 @@ impl Config {
             timeout: self.timeout_seconds,
         };
         launch.mcp()?;
-        Ok(launch)
+        Ok((launch, extensions))
     }
 }

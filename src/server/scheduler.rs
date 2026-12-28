@@ -1,4 +1,4 @@
-use super::{Limits, Permit, Pool, Release, Request};
+use super::{Limits, Permit, Pool, Release, Request, memory};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::Value;
 use std::{
@@ -23,7 +23,6 @@ struct Slot {
     last: Instant,
     retiring: bool,
     draining: bool,
-    rss_kib: Option<u64>,
 }
 
 struct Scheduler {
@@ -35,10 +34,26 @@ struct Scheduler {
     releases: mpsc::UnboundedSender<Release>,
     draining: JoinSet<(u64, bool)>,
     failed: bool,
-    samples: JoinSet<(u64, usize, Option<u64>)>,
+    samples: JoinSet<memory::Samples>,
+    next_sample: Option<Instant>,
 }
 
 impl Scheduler {
+    fn new(limits: Limits, releases: mpsc::UnboundedSender<Release>) -> Self {
+        Self {
+            limits,
+            slots: Vec::new(),
+            next: 0,
+            active: HashSet::new(),
+            pending: VecDeque::new(),
+            releases,
+            draining: JoinSet::new(),
+            failed: false,
+            samples: JoinSet::new(),
+            next_sample: None,
+        }
+    }
+
     fn assign(&mut self, r: &Request, now: Instant) -> Option<Permit> {
         if self.active.len() >= self.limits.max_active || self.active.contains(&r.session) {
             return None;
@@ -87,11 +102,9 @@ impl Scheduler {
                 last: now,
                 retiring: r.key.is_none(),
                 draining: false,
-                rss_kib: None,
             });
             self.slots.last_mut().unwrap()
         };
-        slot.rss_kib = None;
         slot.active += 1;
         slot.uses += 1;
         slot.retiring |= slot.uses >= self.limits.max_uses;
@@ -117,20 +130,11 @@ impl Scheduler {
         self.active.remove(&r.session);
         slot.active -= 1;
         slot.last = Instant::now();
-        if r.clean
-            && self.limits.idle_rss_mib != 0
-            && slot.active == 0
-            && !slot.retiring
-            && let Some(pid) = slot.pool.as_ref().and_then(Pool::leader)
-        {
-            let (id, generation) = (slot.id, slot.uses);
-            // Never let a backlog of /proc scans accumulate on a busy host.
-            if self.samples.len() < self.limits.max_workers {
-                self.samples
-                    .spawn_blocking(move || (id, generation, super::memory::group_kib(pid)));
-            } else {
-                slot.retiring = true;
-            }
+        if r.clean && self.limits.idle_rss_mib != 0 && slot.active == 0 && !slot.retiring {
+            // Coalesce bursts of releases. Only one blocking scan may run,
+            // and a fresh release never moves an earlier deadline back.
+            let due = slot.last + Duration::from_millis(100);
+            self.next_sample = Some(self.next_sample.map_or(due, |prior| prior.min(due)));
         }
         if !r.clean {
             slot.retiring = true;
@@ -142,29 +146,71 @@ impl Scheduler {
         }
     }
 
-    fn sample(&mut self, id: u64, generation: usize, rss: Option<u64>) {
-        let Some(slot) = self
-            .slots
-            .iter_mut()
-            .find(|s| s.id == id && s.uses == generation && s.active == 0 && !s.retiring)
-        else {
-            return; // This engine has already been reused or replaced.
-        };
-        slot.rss_kib = rss;
-        slot.retiring |= rss.is_none();
+    fn idle_lru(&mut self) -> Vec<&mut Slot> {
         let mut idle: Vec<_> = self
             .slots
             .iter_mut()
-            .filter(|s| !s.retiring && s.active == 0 && s.rss_kib.is_some())
+            .filter(|s| s.active == 0 && !s.retiring)
             .collect();
-        idle.sort_by_key(|s| s.last);
-        let mut total: u64 = idle.iter().filter_map(|s| s.rss_kib).sum();
-        for s in idle {
-            if total <= self.limits.idle_rss_mib * 1024 {
+        idle.sort_unstable_by_key(|s| (s.last, s.id));
+        idle
+    }
+
+    fn memory_deadline(&mut self, now: Instant) -> Option<Instant> {
+        let due = self.next_sample?;
+        if !self.samples.is_empty() {
+            return None;
+        }
+        if now < due {
+            return Some(due);
+        }
+        let mut targets = Vec::new();
+        for slot in &mut self.slots {
+            if slot.active != 0 || slot.retiring {
+                continue;
+            }
+            if let Some(leader) = slot.pool.as_ref().and_then(Pool::leader_identity) {
+                targets.push(memory::Target {
+                    slot: slot.id,
+                    generation: slot.uses,
+                    leader,
+                });
+            } else {
+                slot.retiring = true;
+            }
+        }
+        self.next_sample = if targets.is_empty() {
+            None
+        } else {
+            self.samples
+                .spawn_blocking(move || memory::sample(&targets));
+            // Idle agents can continue allocating (e.g. a background MCP
+            // subprocess). Re-sample without waiting for another turn.
+            Some(now + Duration::from_secs(2))
+        };
+        None
+    }
+
+    fn apply_samples(&mut self, samples: memory::Samples) {
+        let budget = self.limits.idle_rss_mib * 1024;
+        let mut idle = self.idle_lru();
+        let mut total = 0_u128;
+        for slot in &mut idle {
+            // Ignore any engine reused or replaced while /proc was read.
+            match samples.get(&(slot.id, slot.uses)) {
+                Some(Some(kib)) => total += u128::from(*kib),
+                Some(None) => slot.retiring = true,
+                None => (),
+            }
+        }
+        for slot in idle {
+            if total <= u128::from(budget) {
                 break;
             }
-            s.retiring = true;
-            total -= s.rss_kib.unwrap();
+            if let Some(Some(kib)) = samples.get(&(slot.id, slot.uses)) {
+                total -= u128::from(*kib);
+                slot.retiring = true;
+            }
         }
     }
 
@@ -175,6 +221,15 @@ impl Scheduler {
             s.retiring |= stopping
                 || (s.active == 0 && now >= s.last + ttl)
                 || s.pool.as_ref().is_some_and(|p| *p.retired.borrow());
+        }
+        if let Some(max) = self.limits.max_idle_workers
+            && self.slots.len() > max
+        {
+            let idle = self.idle_lru();
+            let excess = idle.len().saturating_sub(max);
+            for slot in idle.into_iter().take(excess) {
+                slot.retiring = true;
+            }
         }
         // FIFO among eligible sessions. A busy engine never blocks another key.
         let mut deadline = None;
@@ -203,6 +258,9 @@ impl Scheduler {
                 .unwrap()
                 .reply
                 .send(Err(anyhow!("backpressure")));
+        }
+        if let Some(due) = self.memory_deadline(now) {
+            deadline = Some(due.min(deadline.unwrap_or(due)));
         }
         for slot in &mut self.slots {
             if slot.active != 0 || slot.draining {
@@ -234,17 +292,7 @@ pub(super) async fn run(
     retired: watch::Sender<bool>,
 ) -> Result<()> {
     let (releases, mut returned) = mpsc::unbounded_channel();
-    let mut state = Scheduler {
-        limits,
-        slots: Vec::new(),
-        next: 0,
-        active: HashSet::new(),
-        pending: VecDeque::new(),
-        releases,
-        draining: JoinSet::new(),
-        failed: false,
-        samples: JoinSet::new(),
-    };
+    let mut state = Scheduler::new(limits, releases);
     let mut stopping = false;
     loop {
         if state.failed && !stopping {
@@ -270,8 +318,7 @@ pub(super) async fn run(
                 state.slots.retain(|s| s.id != id);
             }
             Some(sample) = state.samples.join_next(), if !state.samples.is_empty() => {
-                let (id, generation, rss) = sample?;
-                state.sample(id, generation, rss);
+                state.apply_samples(sample?);
             }
             _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {}
             request = requests.recv(), if !stopping => match request {
@@ -301,6 +348,45 @@ mod tests {
         })
         .unwrap();
         receive
+    }
+
+    #[test]
+    fn memory_pressure_retires_only_idle_engines_from_the_sampled_generation() {
+        let mut state = Scheduler::new(
+            Limits {
+                idle_rss_mib: 1,
+                ..Limits::default()
+            },
+            mpsc::unbounded_channel().0,
+        );
+        let now = Instant::now();
+        for id in [1, 2, 3, 4, 5] {
+            state.slots.push(Slot {
+                id,
+                key: None,
+                pool: None,
+                affinity: HashSet::new(),
+                active: usize::from(id == 1),
+                uses: if id == 2 { 2 } else { 1 },
+                last: now + Duration::from_millis(id),
+                retiring: false,
+                draining: false,
+            });
+        }
+        state.apply_samples(memory::Samples::from([
+            ((1, 1), Some(9000)), // busy
+            ((2, 1), None),       // late result after reuse
+            ((3, 1), Some(1)),    // evict oldest to reach exactly the limit
+            ((4, 1), Some(1024)),
+            ((5, 1), None), // disappeared from /proc
+        ]));
+        let retired: Vec<_> = state
+            .slots
+            .iter()
+            .filter(|s| s.retiring)
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(retired, [3, 5]);
     }
 
     #[tokio::test]

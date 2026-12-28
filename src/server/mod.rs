@@ -21,6 +21,8 @@ use tokio::{
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub max_workers: usize,
+    /// Cap retained idle engines independently of burst concurrency. None uses max_workers.
+    pub max_idle_workers: Option<usize>,
     pub max_active: usize,
     pub max_pending: usize,
     pub max_per_runtime: usize,
@@ -37,6 +39,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_workers: 8,
+            max_idle_workers: None,
             max_active: 8,
             max_pending: 64,
             max_per_runtime: 4,
@@ -53,6 +56,7 @@ impl Limits {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=256).contains(&self.max_workers)
+                && self.max_idle_workers.is_none_or(|n| n <= self.max_workers)
                 && (1..=1024).contains(&self.max_active)
                 && self.max_pending <= 4096
                 && (1..=32).contains(&self.max_per_runtime)

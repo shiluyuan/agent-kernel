@@ -19,6 +19,7 @@ fn server_limits(args: &[String]) -> Result<server::Limits> {
         match key {
             "--config" => (),
             "--max-workers" => limits.max_workers = value.parse()?,
+            "--max-idle-workers" => limits.max_idle_workers = Some(value.parse()?),
             "--max-active" => limits.max_active = value.parse()?,
             "--max-pending" => limits.max_pending = value.parse()?,
             "--capacity" => limits.max_per_runtime = value.parse()?,
@@ -53,7 +54,7 @@ async fn run() -> Result<()> {
     }
     if args.is_empty() || args.iter().any(|x| x == "--help") {
         println!(
-            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE [--max-workers N] [--max-active N] [--max-pending N] [--capacity N] [--max-uses N] [--idle-ms N] [--wait-ms N] [--idle-rss-mib N] [--session-only]\nagent-kernel doctor --json --config FILE"
+            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE [--max-workers N] [--max-idle-workers N] [--max-active N] [--max-pending N] [--capacity N] [--max-uses N] [--idle-ms N] [--wait-ms N] [--idle-rss-mib N] [--session-only]\nagent-kernel doctor --json --config FILE"
         );
         return Ok(());
     }

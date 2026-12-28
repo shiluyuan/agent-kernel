@@ -144,7 +144,15 @@ try {
     input:
       "Use the selected receipt-guide skill, call the lookup tool exactly once with word hello, and return both the skill verification marker and the tool receipt verbatim. Do not guess any values.",
   };
-  await c.start({ ...spec, extensionRevision: revision });
+  const selected = { ...spec, extensionRevision: revision };
+  const preview = await c.preview(selected);
+  assert.equal(preview.valid, true, preview.reason);
+  assert.equal(preview.extensionRevision, revision);
+  assert.ok(preview.skills.includes("receipt-guide"));
+  assert.ok(preview.tools.some(t => t.name === "lookup"));
+  assert.equal(events.length, 0);
+  assert.equal(calls.length, 0);
+  await c.start(selected);
   const end = await c.completion;
   assert.equal(end.data.outcome, "succeeded", JSON.stringify(end.data));
   const answer = events
@@ -167,6 +175,7 @@ try {
   }
   await apply({ op: "setEnabled", id, enabled: false });
   const other = await open();
+  assert.equal((await other.preview(spec)).valid, false);
   await assert.rejects(other.start(spec), { kind: "extension_disabled" });
   console.log(
     JSON.stringify({

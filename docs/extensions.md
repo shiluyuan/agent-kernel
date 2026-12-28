@@ -72,6 +72,16 @@ HTTP 和 SSE 的注册定义可携带普通请求头，例如 `X-Service`。Kern
 
 如果双份内容超过单帧 2 MiB，中继优先保留完整文本。文本仍超限时返回 JSON-RPC 错误 `-32603`，工具可能已执行，宿主应按业务幂等键核查结果。调用失败只传递固定的状态提示，宿主须在自己的受控日志中保留必要的诊断信息。成功输出仍会传给 Agent，由宿主在返回前完成授权与脱敏。
 
+### 取消本轮中继中的工具调用
+
+Claude 和 ACP v1 可通过本轮专用的 `mcp-host` 调用宿主工具。每条连接串行分发调用，等待宿主回复时仍可处理 `ping` 和取消通知。直接由引擎管理的外部 MCP 连接使用各自的生命周期和取消机制。
+
+- 客户端用 `notifications/cancelled` 指定同一连接内的 `params.requestId`。排队中的请求会被移除。已发出的请求会停止等待，迟到的结果不会再转给客户端。其他连接即使使用相同 ID 也不受影响。断开连接会释放这条连接的待处理请求。
+- 请求 ID 可用整数或不超过 512 字节的字符串，数字 `1` 与字符串 `"1"` 分别匹配。每条连接最多记录 8192 个工具请求 ID，取消后仍不可重复使用。每条连接同时执行 1 个回调，最多另有 8 个排队调用，排队参数合计最多 2 MiB。超出队列容量会收到 `-32000`，该请求不会交给宿主。
+- 宿主协商 `tool-cancel` 后，中继对已经发出的回调尽力发送 `host.tool.cancelled`。Node SDK 将取消传递给对应 `invokeTool(request, signal)` 的 `AbortSignal`。宿主应把信号继续传给支持取消的下游。回调可能已经写入外部系统，结果未确认时按 `unknown` 处理，使用 `operationId` 或业务幂等键核对，禁止直接重试。详见[回调超时与迟到结果](tool-descriptors.md#回调超时与迟到结果)。
+
+可用 `KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/relay-cancellation.test.mjs` 验证。该测试使用本地 ACP 测试对端、真实 MCP 客户端、Rust 中继和 Node 回调，覆盖主动取消与连接中断，不调用模型。
+
 ### 选择 MCP 和 Skill
 
 若选择 review，同时选中提供 find_note 的 notes。requiredTools 描述业务工具名称，目录返回的 tools 字段可用来查找对应扩展。目录只返回通过管理接口注册的条目。部署配置原有的固定 tools、mcpServers、skills 仍走原接口，名称受保护。

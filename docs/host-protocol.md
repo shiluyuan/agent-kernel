@@ -4,14 +4,17 @@
 
 先安装事件及宿主回调处理器，再握手和启动。双向请求可交错，按 ID 配对。`run.start` 的响应只确认受理；绑定和输出可先于该响应到达。每条 v1 连接只接受一个唯一执行身份。默认一条连接独占一个 worker。[复用模式](runtime-pool.md)在独立通道内传输完整的 v1 帧，每个通道分别握手和关闭，序号与 ACK 互相独立。
 
+相同会话跨引擎续聊时，使用 [contextPlan](context-plan.md) 代替手工拼接的历史。宿主先完成授权并提供已提交的轮次、绑定版本和预算。旧客户端继续按原协议传入历史或原生会话编号。
+
 ## 方法与应答
 
 参数以 [RPC Schema](contracts/host-rpc.schema.json) 为准。同一 `id` 返回一个 `result` 或结构化 `error`。下表给出成功结果；schema 校验帧的形状，客户端还需按发起方法校验结果类型及关联身份。
 
 | 方法 | 方向 | 输入和成功结果 |
 | --- | --- | --- |
-| `kernel.initialize` | Host → Kernel | `versions, requiredFeatures` → `version, kernelVersion, features, backends`。后端列表指编译或安装清单，运行可用性由探测和协商确定。 |
-| `run.start` | Host → Kernel | 执行信封 → `{accepted:true}`。记录不可变输入摘要，同身份同内容幂等，不同内容冲突。 |
+| `kernel.initialize` | Host → Kernel | `versions, requiredFeatures, optionalFeatures?` → `version, kernelVersion, features, backends`。后端列表指编译或安装清单，运行可用性由探测和协商确定。 |
+| `run.preview` | Host → Kernel | 用与启动相同的参数执行[只读预检](run-preview.md)，返回有效扩展、工具时限、上下文计划或拒绝原因。无需实际启动。 |
+| `run.start` | Host → Kernel | 执行信封 → `{accepted:true, contextReport?}`。记录不可变输入摘要，同身份同内容幂等，不同内容冲突。 |
 | `events.ack` | Host → Kernel | `executionId, epoch, through` → `{through}`。仅确认宿主已事务持久化的连续前缀，旧确认可安全重发，超出已发送范围返回错误。 |
 | `events.replay` | Host → Kernel | `executionId, epoch, after` → `{through}`。针对存活 worker，在有界窗口里重发原 ID、原序号、原内容，`through` 是请求时的高水位。超窗返回 `replay_unavailable`。每次只允许一份重放快照，已有重放未发完时，下一次重放请求返回 `backpressure`。 |
 | `interaction.answer` | Host → Kernel | 执行身份、`requestId, clientRequestId, answers` → `{accepted:true}`。按原生问答约束验证必答、选项和多选。 |
@@ -21,6 +24,7 @@
 | `run.cancel` | Host → Kernel | 执行身份、范围和可选目标 → `{state:"requested"}` 或 `{state:"already_closed"}`。真实停止结果在后续事件中。 |
 | `kernel.shutdown` | Host → Kernel | `{}` → `{accepted:true}`，停止接单并关闭当前连接。复用模式下，仅当所有通道排空且 worker 退役时回收共享进程。 |
 | `host.tool.invoke` | Kernel → Host | 执行身份、`operationId, callId, tool, input` → `{status, output? ,error?}`。宿主验证工具清单、活动租约，按 operationId 保存效果回执。与 MCP 二选一。 |
+| `host.tool.cancelled` | Kernel → Host | 协商 `optionalFeatures: ["tool-cancel"]` 后可收到此通知。按 `executionId, epoch, requestId, callId` 停止对应回调，不向已撤销请求补发结果。外部效果仍需对账。 |
 | `runtime.event` | Kernel → Host | [事件信封](runtime-events.md)，通过 `events.ack` 累计确认。 |
 
 `run.start` 固定 `sessionId, runId, executionId, epoch, backend, workspaceRef, policyRef, input, requiredCapabilities`；可携 `model, systemPrompt, credentialRef, nativeSessionId, tools`。工作区和凭据引用由宿主解析到受控执行环境。前端没有构造此信封的权限。鉴权主体与租约由宿主绑定到执行身份，不能从模型工具入参读出。

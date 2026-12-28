@@ -47,6 +47,7 @@ where
         session: None,
         started: None,
         initialized: false,
+        tool_cancel: false,
         job: None,
         replay: None,
     };
@@ -96,6 +97,7 @@ struct Host {
     session: Option<Session>,
     started: Option<Value>,
     initialized: bool,
+    tool_cancel: bool,
     job: Option<JoinHandle<()>>,
     replay: Option<JoinHandle<()>>,
 }
@@ -140,6 +142,7 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
         "extensions.get",
         "extensions.skill",
         "extensions.apply",
+        "run.preview",
         "run.start",
         "events.ack",
         "events.replay",
@@ -155,6 +158,10 @@ async fn handle(h: &mut Host, f: &Value) -> Result<bool> {
     } else if !request_id.starts_with("h:")
         || !wire::params(method, &f["params"])
         || (method == "extensions.apply" && !f["params"]["expectedRevision"].is_u64())
+        || (matches!(method, "run.preview" | "run.start")
+            && f["params"]
+                .get("extensionRevision")
+                .is_some_and(|v| !v.is_u64()))
         || f.as_object().is_none_or(|o| o.len() != 4)
     {
         wire::error(id, -32602, "invalid_params", "invalid command parameters")
@@ -197,20 +204,33 @@ impl Host {
                     .is_some_and(|versions| versions.contains(&json!(1))),
                 "version_mismatch"
             );
+            // Older hosts must never receive an unsolicited callback cancellation.
+            let tool_cancel = p["optionalFeatures"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|f| f == "tool-cancel"));
+            let mut features = vec![
+                "durable-ack",
+                "extension-registry",
+                "prompt-templates",
+                "run-preview",
+            ];
+            if tool_cancel {
+                features.push("tool-cancel");
+            }
             ensure!(
                 p["requiredFeatures"]
                     .as_array()
                     .context("invalid feature list")?
                     .iter()
-                    .all(|x| {
-                        matches!(
-                            x.as_str(),
-                            Some("durable-ack" | "extension-registry" | "prompt-templates")
-                        )
-                    }),
+                    .all(|f| f.as_str().is_some_and(|name| features.contains(&name))),
                 "unsupported required feature"
             );
+            ensure!(
+                !self.initialized || self.tool_cancel == tool_cancel,
+                "identity_conflict"
+            );
             self.initialized = true;
+            self.tool_cancel = tool_cancel;
             let mut configured = self
                 .config
                 .backends
@@ -228,7 +248,7 @@ impl Host {
                 }
             }
             return Ok(
-                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":["durable-ack","extension-registry","prompt-templates"],"backends":configured}),
+                json!({"version":1,"kernelVersion":env!("CARGO_PKG_VERSION"),"features":features,"backends":configured}),
             );
         }
         ensure!(self.initialized, "handshake required");
@@ -280,17 +300,28 @@ impl Host {
             self.drain_replay().await;
             return Ok(json!({"accepted":true}));
         }
+        if m == "run.preview" {
+            let spec: Input = serde_json::from_value(p.clone()).context("invalid preview input")?;
+            return Ok(self.config.preview(spec));
+        }
         if m == "run.start" {
             if let Some(prev) = &self.started {
                 ensure!(prev == p, "identity_conflict");
-                return Ok(json!({"accepted":true}));
+            } else {
+                let spec: Input = serde_json::from_value(p.clone())?;
+                let s = Session::with_tool_cancel(
+                    self.config.prepare(spec)?,
+                    self.writer.clone(),
+                    self.tool_cancel,
+                );
+                self.job = Some(tokio::spawn(process::run_in(s.clone(), self.pool.clone())));
+                self.started = Some(p.clone());
+                self.session = Some(s);
             }
-            let spec: Input = serde_json::from_value(p.clone())?;
-            let s = Session::new(self.config.prepare(spec)?, self.writer.clone());
-            self.job = Some(tokio::spawn(process::run_in(s.clone(), self.pool.clone())));
-            self.started = Some(p.clone());
-            self.session = Some(s);
-            return Ok(json!({"accepted":true}));
+            let session = self.session.as_ref().context("missing started session")?;
+            return Ok(session
+                .launch()
+                .with_context_report(json!({"accepted":true})));
         }
         let s = self.session.as_ref().context("no active execution")?;
         ensure!(s.matches(p), "stale_execution");

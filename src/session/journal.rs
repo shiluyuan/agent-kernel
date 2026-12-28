@@ -2,7 +2,10 @@ use super::Session;
 use crate::wire;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{collections::VecDeque, sync::atomic::Ordering};
+use std::{
+    collections::VecDeque,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tokio::time::{Duration, Instant, sleep_until, timeout};
 
 const ACK_TIMEOUT_REASON: &str = "host acknowledgement window timed out";
@@ -37,6 +40,7 @@ pub(super) struct Journal {
     last: u64,
     ack: u64,
     bytes: usize,
+    phase: crate::protocol::Phase,
     frames: VecDeque<(u64, wire::Frame)>,
 }
 impl Journal {
@@ -74,6 +78,14 @@ impl Session {
             .expect("timeout reason is present")
     }
     pub async fn emit(&self, typ: &str, data: Value) -> Result<u64> {
+        self.publish(typ, data, None).await
+    }
+    pub(super) async fn publish(
+        &self,
+        typ: &str,
+        data: Value,
+        claim: Option<&AtomicBool>,
+    ) -> Result<u64> {
         let budget = limits(typ);
         let deadline = Instant::now() + ACK_WINDOW_WAIT;
         let mut ack = self.0.ack.subscribe();
@@ -127,6 +139,13 @@ impl Session {
                 }
                 continue;
             }
+            let next = j.phase.advance(typ, &event["params"]["data"])?;
+            // Expiry may withdraw a pending prompt while admission awaits
+            // space. Claim publication once, without an await before send.
+            if let Some(claim) = claim {
+                ensure!(!claim.swap(true, Ordering::AcqRel), "request_expired");
+            }
+            j.phase = next;
             permit.send(frame.clone());
             j.frames.push_back((seq, frame));
             j.bytes += size;
@@ -136,6 +155,9 @@ impl Session {
             }
             return Ok(seq);
         }
+    }
+    pub(crate) async fn input_accepted(&self) -> bool {
+        self.0.journal.lock().await.phase == crate::protocol::Phase::Running
     }
     pub async fn ack(&self, n: u64) -> Result<u64> {
         let mut j = self.0.journal.lock().await;

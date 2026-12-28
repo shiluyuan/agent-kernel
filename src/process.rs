@@ -251,7 +251,7 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
         let _ = s.emit("prompt.injection", receipt).await;
     }
     // Adapters only return a native outcome once the backend confirms it.
-    if reason.is_none() && outcome != "cancelled" {
+    if reason.is_none() && outcome != "cancelled" && s.input_accepted().await {
         let _ = s.emit("run.native_ended", json!({"outcome":outcome})).await;
     }
     s.expire().await;

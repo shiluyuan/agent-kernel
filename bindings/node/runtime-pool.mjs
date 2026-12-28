@@ -25,11 +25,10 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const digest = (value) => hash(JSON.stringify(value));
 const entries = (obj) =>
   Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-const defaults = Object.freeze({
-  codex: "shared",
-  dsh: "shared",
-  claude: "session",
-});
+import { drivers } from "./protocol.generated.mjs";
+const defaults = Object.freeze(Object.fromEntries(drivers
+  .filter(d => d.sessionStrategy !== "ephemeral")
+  .map(d => [d.backend, d.sessionStrategy])));
 
 // Rust checks per-turn requirements, including native-resume. Keep unknown
 // fields in the identity, but never walk a potentially large transcript.
@@ -46,7 +45,10 @@ const turnFields = new Set([
 function stableSpec(spec) {
   const stable = Object.create(null);
   for (const key of Object.keys(spec ?? {}))
-    if (!turnFields.has(key)) stable[key] = spec[key];
+    if (key === "contextPlan" && spec[key]) {
+      const { actorId, bindingRevision } = spec[key];
+      stable[key] = { actorId, bindingRevision };
+    } else if (!turnFields.has(key)) stable[key] = spec[key];
   return stable;
 }
 

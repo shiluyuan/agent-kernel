@@ -23,6 +23,7 @@ pub struct Session(Arc<Inner>);
 struct Inner {
     launch: Launch,
     callback_tools: requests::CallbackTools,
+    tool_cancel: bool,
     out: wire::Output,
     journal: Mutex<Journal>,
     ack: watch::Sender<u64>,
@@ -36,9 +37,14 @@ struct Inner {
     next: AtomicU64,
 }
 impl Session {
+    #[cfg(test)]
     pub(crate) fn new(launch: Launch, out: wire::Output) -> Self {
+        Self::with_tool_cancel(launch, out, false)
+    }
+    pub(crate) fn with_tool_cancel(launch: Launch, out: wire::Output, tool_cancel: bool) -> Self {
         Self(Arc::new(Inner {
             callback_tools: requests::callback_tools(&launch),
+            tool_cancel,
             launch,
             out,
             journal: Mutex::default(),
@@ -55,6 +61,9 @@ impl Session {
     }
     pub fn launch(&self) -> &Launch {
         &self.0.launch
+    }
+    pub(crate) fn tool_cancel_enabled(&self) -> bool {
+        self.0.tool_cancel
     }
     pub fn steering(&self) -> &Mutex<crate::steering::Steering> {
         &self.0.steering

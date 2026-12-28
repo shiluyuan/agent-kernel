@@ -14,6 +14,8 @@ Consider a document editor. A writer selects a paragraph and asks for a review. 
 
 **On main** · The [Rust runtime server](docs/kernel-server.md) manages multiple engines, bounded admission, session affinity and idle eviction under one trusted configuration. Build the worker and client from the same checkout. Existing per-turn clients keep their default behavior.
 
+**Rust execution APIs** · [Preflight](docs/run-preview.md) · [Session routing and context budgets](docs/context-plan.md) · [Durable event recovery](docs/rust-recovery.md) · [Driver registry and SDK generation](docs/driver-spi.md) · [Live acceptance](docs/luna-acceptance.md)
+
 ## Develop from the current checkout
 
 Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the client and host on the same commit.

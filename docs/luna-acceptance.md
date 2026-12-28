@@ -45,3 +45,25 @@ DSH 三组 live 场景共向上游发起 6 次请求，P0 联动场景额外发�
 | Claude Code | 2 | 通过 LiteLLM 转换 Messages 请求，次轮复述随机标识，未测此引擎的工具 |
 
 每组都核对了服务 PID、引擎 PID、原生会话 ID、事件连续性和清理确认。一轮早期 DSH 测试首轮输出未匹配标识，测试按预期失败。随后改用完整的短随机码、明确要求逐行输出，并增加实际回调次数检查。最终全组通过。模型生成仍有波动，此记录不代表生产成功率。启动耗时的对照实验使用本地固定响应，与此处的真实推理分开统计。
+
+## 2026-12-28 · Rust 准入、切换与事件恢复
+
+在隔离临时工作区使用 Rust Release Worker、Codex app-server、DSH SDK 与 Claude Agent SDK 验证。Claude 通过本地 LiteLLM 将 Messages 协议转接到 Luna，模型供应商与 Harness 分开选择。使用合成任务和随机回执，未将凭据写入仓库。
+
+| 场景 | 验收依据 |
+| --- | --- |
+| [七轮同一会话](../test/live-context.mjs) | Codex 先使用 gpt-5.6-luna low，第二轮原生续接，第三轮切至 medium，第四轮切至 gpt-6-luna。随后用 DSH、Claude 和 Codex。第 2 到 7 轮均从历史找回首轮随机标记。预检与正式启动的决策一致 |
+| [日志重启](../test/support/journal-restart.mjs) | 对上述七轮真实事件各做一次写入进程强制退出、重开和重复投递。游标连续，均恢复到 closed |
+| [调用与技能](../test/live-extensions.mjs) | Codex、DSH 各验证一次回调工具和一次 stdio MCP，四组均核对技能与工具的独立随机值、实际调用次数和禁用后拒绝。Codex MCP 验证一次审批 |
+| [输入与流式输出](../test/live-scenarios.mjs) | Codex 在工具执行期间追加输入，重复提交同一请求仅产生一份回执。DSH 验证传入历史、工具值与公开流式输出 |
+| [常驻服务](../test/live-server.mjs) | Codex 与 DSH 各连续运行两轮。首轮两次工具调用，第二轮复用原生会话，准确返回标记和两张回执 |
+| [隔离工作树](../test/live-worktree.mjs) | Codex 加 gpt-5.6-luna 使用 host-tool 修改临时文件。逐字节核对内容、Git diff、主工作树未改动、续聊与进程回收 |
+
+复现七轮测试需配置 `KERNEL_LIVE_CONFIG`、`KERNEL_MODEL`、`KERNEL_SECOND_MODEL`、`KERNEL_MESSAGES_MODEL`。最后一个变量为已授权的 Messages 路由别名。配置使用 `project` 工作区和 `default` 策略，三个引擎均允许 stream 与 native-resume。网关应允许两个模型，并在宿主端保管密钥。设置 `KERNEL_DURABLE_BIN` 可启用日志进程中断验收。这些测试会产生实际模型费用。
+
+```sh
+cargo build --locked --release --bin agent-kernel --example durable-events
+KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-context.mjs
+```
+
+原生 apply_patch 的单独测试使用真实 Codex CLI 与固定 Responses 本地端点，要求宿主允许 Linux 沙箱及网络命名空间。宿主工具写入不能用来证明原生补丁路径通过。

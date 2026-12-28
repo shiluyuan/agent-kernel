@@ -94,6 +94,14 @@ impl Output {
     pub(crate) async fn reserve(&self) -> Result<mpsc::Permit<'_, Frame>> {
         self.tx.reserve().await.context("host output closed")
     }
+    /// Best-effort notifications only. Never drop an event or RPC response.
+    pub(crate) fn try_send(&self, value: Value) -> Result<()> {
+        self.tx
+            .try_reserve()
+            .context("host output unavailable")?
+            .send(self.encode(&value)?);
+        Ok(())
+    }
     pub(crate) async fn send(&self, value: Value) -> Result<()> {
         self.reserve().await?.send(self.encode(&value)?);
         Ok(())

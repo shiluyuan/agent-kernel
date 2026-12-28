@@ -49,8 +49,15 @@ async fn pooled_size_limit_includes_the_envelope_and_excludes_the_line_feed() {
 #[tokio::test]
 async fn waiting_event_uses_a_fresh_sequence_if_a_reply_passes_it() {
     let (_, s, mut rx) = test_session(1);
-    for _ in 0..MAX_EVENTS {
-        s.emit("run.input_accepted", json!({})).await.unwrap();
+    s.emit("run.input_accepted", json!({})).await.unwrap();
+    rx.recv().await.unwrap();
+    for _ in 1..MAX_EVENTS {
+        s.emit(
+            "message.delta",
+            json!({"messageId":"m","text":"x","role":"assistant"}),
+        )
+        .await
+        .unwrap();
         rx.recv().await.unwrap();
     }
     let waiting = s.emit(
@@ -239,4 +246,73 @@ async fn session_state_shares_the_replay_sequence_without_claiming_the_run() {
     assert_eq!(run["scope"], "run");
     assert_eq!(run["runId"], "r");
     assert_eq!(run["runtimeSequence"], "2");
+}
+
+#[tokio::test]
+async fn early_end_can_close_but_cannot_report_success_or_double_acceptance() {
+    let (_, s, mut rx) = test_session(2);
+    assert!(!s.input_accepted().await);
+    assert!(
+        s.emit(
+            "run.closed",
+            json!({"outcome":"succeeded","cleanup":"confirmed"})
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(s.emit("run.input_accepted", json!({})).await.unwrap(), 1);
+    assert!(s.emit("run.input_accepted", json!({})).await.is_err());
+    assert_eq!(
+        s.emit(
+            "run.closed",
+            json!({"outcome":"cancelled","cleanup":"confirmed"})
+        )
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        rx.recv().await.unwrap().json()["params"]["type"],
+        "run.input_accepted"
+    );
+    assert_eq!(
+        rx.recv().await.unwrap().json()["params"]["type"],
+        "run.closed"
+    );
+}
+
+#[tokio::test]
+async fn withdrawal_before_publication_creates_no_unpaired_receipt() {
+    for disconnect in [false, true] {
+        let (_, s, mut rx) = test_session(1);
+        s.emit("run.input_accepted", json!({})).await.unwrap();
+        let request = s.ask(
+            "approval",
+            json!({"requestId":"q","title":"Continue?",
+            "options":[{"id":"yes","label":"Allow","effect":"allow","scope":"once"}]}),
+        );
+        tokio::pin!(request);
+        assert!(
+            timeout(Duration::from_millis(5), &mut request)
+                .await
+                .is_err()
+        );
+        if disconnect {
+            s.expire().await
+        } else {
+            s.expire_one("approval", "q").await.unwrap()
+        }
+        rx.recv().await.unwrap();
+        assert!(request.await.is_err());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            s.emit(
+                "run.closed",
+                json!({"outcome":"cancelled","cleanup":"confirmed"})
+            )
+            .await
+            .unwrap(),
+            2
+        );
+    }
 }

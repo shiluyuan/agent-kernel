@@ -1,45 +1,10 @@
-export type Backend =
-  | "codex"
-  | "claude"
-  | "dsh"
-  | "acp-v1"
-  | "acp-v2"
-  | "bridge-v1";
-export interface Execution {
-  executionId: string;
-  epoch: string;
-  sessionId: string;
-  runId: string;
-  backend: Backend;
-  agentRef?: string;
-  workspaceRef: string;
-  policyRef: string;
-  input: string;
-  requiredCapabilities: string[];
-  credentialRef?: string;
-  systemPrompt?: string;
-  promptValues?: Record<string, Record<string, string>>;
-  modelRef?: string;
-  providerRef?: string;
-  model?: string;
-  reasoningEffort?: string;
-  modeId?: string;
-  skills?: string[];
-  botRef?: string;
-  extensions?: string[];
-  extensionRevision?: number;
-  attachments?: (
-    | { kind: "text"; label: string; text: string }
-    | {
-        kind: "image";
-        mediaType: "image/png" | "image/jpeg" | "image/webp";
-        data: string;
-      }
-  )[];
-  history?: { role: "user" | "assistant"; content: string; agentId?: string }[];
-  nativeSessionId?: string;
-  tools?: { name: string; transport: "mcp" | "callback" }[];
-}
+import type {
+  Backend, Execution, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
+} from "./protocol.generated.js";
+export type {
+  Backend, Execution, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
+  ContextPlan, ContextReport, RuntimeEventType,
+} from "./protocol.generated.js";
 export interface RuntimeEvent {
   eventVersion: 1;
   executionId: string;
@@ -209,7 +174,8 @@ export interface KernelClient {
       }>;
     };
   }>;
-  start(spec: Execution): Promise<unknown>;
+  preview(spec: Execution): Promise<RunPreview>;
+  start(spec: Execution): Promise<RunAccepted>;
   replay(after?: string): Promise<{ through: string }>;
   injectPrompt(
     input: string,
@@ -292,6 +258,7 @@ export interface KernelServerOptions extends Omit<RuntimePoolOptions, "modes" | 
   sessionOnly?: boolean;
   /** Aggregate soft limit for idle engine groups on Linux. Zero disables sampling. */
   idleRssMiB?: number;
+  maxIdleWorkers?: number;
 }
 export interface KernelServer {
   createClient(options: Pick<KernelClientOptions,
@@ -669,8 +636,6 @@ export function hashMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): stri
 export function validateMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): McpCapabilitySnapshot;
 
 export type DriverBackend = Backend;
-export type DriverSessionStrategy = "shared" | "session" | "ephemeral";
-export type DriverResumeMode = "native" | "replay" | "none";
 export type DriverCapability =
   | "stream"
   | "resume"

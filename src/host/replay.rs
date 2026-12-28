@@ -52,6 +52,7 @@ async fn busy_replay_accepts_ack_and_preserves_its_snapshot() {
         session: Some(s.clone()),
         started: None,
         initialized: true,
+        tool_cancel: false,
         job: None,
         replay: None,
     };

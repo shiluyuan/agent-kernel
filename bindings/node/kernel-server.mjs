@@ -6,6 +6,7 @@ import { connect, createMultiplexWorker } from "./runtime-pool.mjs";
 
 const limits = {
   maxWorkers: ["--max-workers", 1, 256],
+  maxIdleWorkers: ["--max-idle-workers", 0, 256],
   maxActive: ["--max-active", 1, 1024],
   maxPending: ["--max-pending", 0, 4096],
   maxPerRuntime: ["--capacity", 1, 32],
@@ -40,6 +41,8 @@ export function kernelServer(
       throw RangeError("Invalid server limit " + name);
     argv.push(flag, String(value));
   }
+  if (options.maxIdleWorkers > (options.maxWorkers ?? 8))
+    throw RangeError("maxIdleWorkers cannot exceed maxWorkers");
   // A single startup read for the outer transport watchdog. No reads,
   // environment hashing or execution/history copies on subsequent turns.
   const seconds = JSON.parse(readFileSync(path, "utf8")).timeoutSeconds ?? 300;

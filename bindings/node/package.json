@@ -30,6 +30,8 @@
     "capability-registry.mjs",
     "resource-manager.mjs",
     "driver-spi.mjs",
+    "protocol.generated.mjs",
+    "protocol.generated.d.ts",
     "mcp-snapshot.mjs",
     "runtime-route.mjs",
     "host-tool.mjs",

@@ -1,9 +1,10 @@
 //! A private, per-run stdio MCP endpoint for adapters that accept tools only through MCP.
+mod peer;
+
 use crate::{session::Session, wire};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
     net::{SocketAddr, TcpListener, TcpStream},
     os::fd::OwnedFd,
     sync::{
@@ -39,10 +40,16 @@ impl Endpoint {
     pub(crate) fn discard_unstarted(&self) {
         self.socket.lock().unwrap().take();
     }
-    pub fn descriptor(&self) -> Result<Value> {
+    pub(crate) fn planned_descriptor(tools: &[String]) -> Result<Value> {
         Ok(
-            json!({"type":"stdio","command":std::env::current_exe()?,"args":["mcp-host"],"env":{"AK_RELAY_SOCKET":self.addr.to_string(),"AK_RELAY_TOKEN":self.token},"exportedTools":self.tools}),
+            json!({"type":"stdio","command":std::env::current_exe()?,"args":["mcp-host"],"exportedTools":tools}),
         )
+    }
+    pub fn descriptor(&self) -> Result<Value> {
+        let mut descriptor = Self::planned_descriptor(&self.tools)?;
+        descriptor["env"] =
+            json!({"AK_RELAY_SOCKET":self.addr.to_string(),"AK_RELAY_TOKEN":self.token});
+        Ok(descriptor)
     }
     pub(crate) fn listen(&self, s: Session) -> Result<Listener> {
         let listener = self
@@ -197,65 +204,7 @@ async fn serve_peer(sock: TcpStream, s: Session, token: String) -> Result<()> {
         auth.is_some_and(|v| v["token"] == token),
         "invalid relay credentials"
     );
-    let conn = Uuid::new_v4();
-    let mut seen = HashSet::new();
-    let mut protocol = None;
-    let relay = s.launch().relay.as_ref().context("missing MCP relay")?;
-    while let Some(req) = wire::read_frame(&mut input).await? {
-        let Some(id) = req.get("id") else { continue };
-        ensure!(
-            req["jsonrpc"] == "2.0" && (id.is_number() || id.is_string()),
-            "invalid MCP request"
-        );
-        let method = req["method"].as_str().unwrap_or("");
-        let result = match (method, protocol) {
-            ("initialize", None) => match req["params"]["protocolVersion"].as_str() {
-                Some(offered) if !offered.trim().is_empty() => {
-                    let version = negotiate_version(offered);
-                    protocol = Some(version);
-                    Ok(
-                        json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")}}),
-                    )
-                }
-                _ => Err((-32602, "Missing MCP protocol version")),
-            },
-            ("ping", _) => Ok(json!({})),
-            ("tools/list", Some(_)) => {
-                let tools=relay.tools.iter().map(|name|{
-                    let t=&s.launch().policy.tools[name];json!({"name":name,"description":t.description,"inputSchema":t.input_schema})
-                }).collect::<Vec<_>>();
-                Ok(json!({"tools":tools}))
-            }
-            ("tools/call", Some(version)) => {
-                let p = &req["params"];
-                let name = p["name"].as_str().unwrap_or("");
-                if !relay.tools.iter().any(|n| n == name) || !seen.insert(id.to_string()) {
-                    Err((-32602, "Unknown tool or duplicate request ID"))
-                } else {
-                    ensure!(seen.len() <= 8192, "tool call limit");
-                    let call = format!("mcp-{conn}-{}", seen.len());
-                    let result = s
-                        .invoke(
-                            &call,
-                            name,
-                            p.get("arguments").cloned().unwrap_or(json!({})),
-                        )
-                        .await;
-                    Ok(tool_result(result, version))
-                }
-            }
-            _ => Err((-32601, "Unsupported MCP method")),
-        };
-        let reply = match result {
-            Ok(v) => json!({"jsonrpc":"2.0","id":id,"result":v}),
-            Err((code, msg)) => {
-                json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":msg}})
-            }
-        };
-        let bytes = encode_reply(reply)?;
-        output.write_all(&bytes).await?;
-    }
-    Ok(())
+    peer::serve(&s, &mut input, &mut output).await
 }
 
 #[cfg(test)]

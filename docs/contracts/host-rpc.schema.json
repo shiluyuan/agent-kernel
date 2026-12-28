@@ -271,6 +271,16 @@
       "required": ["revision"],
       "additionalProperties": false
     },
+    "params.host.tool.cancelled": {
+      "type": "object", "additionalProperties": false,
+      "required": ["executionId", "epoch", "requestId", "callId"],
+      "properties": {
+        "executionId": {"$ref": "#/$defs/contextId"},
+        "epoch": {"$ref": "#/$defs/contextId"},
+        "requestId": {"type": "string", "pattern": "^k:.+", "maxLength": 512},
+        "callId": {"$ref": "#/$defs/contextId"}
+      }
+    },
     "params.kernel.initialize": {
       "type": "object",
       "properties": {
@@ -279,6 +289,10 @@
           "items": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
           "minItems": 1,
           "uniqueItems": true
+        },
+        "optionalFeatures": {
+          "type": "array", "maxItems": 64, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 512}
         },
         "requiredFeatures": {
           "type": "array",
@@ -289,7 +303,120 @@
       "required": ["versions", "requiredFeatures"],
       "additionalProperties": false
     },
-    "params.run.start": {
+    "params.run.preview": {"$ref": "#/$defs/runSpec"},
+    "params.run.start": {"$ref": "#/$defs/runSpec"},
+    "contextId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+    "contextText": {"type": "string", "minLength": 1, "maxLength": 65536, "pattern": "\\S"},
+    "contextCount": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "contextPlan": {
+      "type": "object",
+      "required": ["actorId", "bindingRevision", "historyRevision", "budget", "turns"],
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {"$ref": "#/$defs/contextId"},
+        "bindingRevision": {"$ref": "#/$defs/contextId"},
+        "historyRevision": {"$ref": "#/$defs/contextId"},
+        "forkAtTurnId": {"$ref": "#/$defs/contextId"},
+        "budget": {
+          "type": "object",
+          "required": ["maxTokens", "reserveTokens"],
+          "additionalProperties": false,
+          "properties": {
+            "maxTokens": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            "reserveTokens": {"$ref": "#/$defs/contextCount"},
+            "overheadTokens": {"$ref": "#/$defs/contextCount"},
+            "maxMessages": {"type": "integer", "minimum": 0, "maximum": 128},
+            "maxHistoryBytes": {"type": "integer", "minimum": 2, "maximum": 262144}
+          }
+        },
+        "turns": {
+          "type": "array", "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "required": ["id", "user", "assistant"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/contextId"},
+              "user": {"$ref": "#/$defs/contextText"},
+              "assistant": {"$ref": "#/$defs/contextText"},
+              "agentId": {"$ref": "#/$defs/contextId"},
+              "tools": {
+                "type": "array", "maxItems": 63,
+                "items": {
+                  "type": "object",
+                  "required": ["callId", "name", "status"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "callId": {"$ref": "#/$defs/contextId"},
+                    "name": {"$ref": "#/$defs/contextId"},
+                    "status": {"enum": ["succeeded", "failed", "denied"]},
+                    "input": {},
+                    "output": {}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": {
+          "type": "object",
+          "required": ["throughTurnId", "historyRevision", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "throughTurnId": {"$ref": "#/$defs/contextId"},
+            "historyRevision": {"$ref": "#/$defs/contextId"},
+            "text": {"$ref": "#/$defs/contextText"}
+          }
+        },
+        "previous": {
+          "type": "object",
+          "required": [
+            "nativeSessionId", "actorId", "bindingRevision", "historyRevision", "throughTurnId",
+            "sessionId", "workspaceRef", "policyRef", "backend"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "nativeSessionId": {"$ref": "#/$defs/contextId"},
+            "actorId": {"$ref": "#/$defs/contextId"},
+            "bindingRevision": {"$ref": "#/$defs/contextId"},
+            "historyRevision": {"$ref": "#/$defs/contextId"},
+            "throughTurnId": {"$ref": "#/$defs/contextId"},
+            "contextTokens": {"$ref": "#/$defs/contextCount"},
+            "sessionId": {"$ref": "#/$defs/contextId"},
+            "workspaceRef": {"$ref": "#/$defs/contextId"},
+            "policyRef": {"$ref": "#/$defs/contextId"},
+            "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
+            "model": {"$ref": "#/$defs/contextId"},
+            "modelRef": {"$ref": "#/$defs/contextId"},
+            "providerRef": {"$ref": "#/$defs/contextId"},
+            "reasoningEffort": {"$ref": "#/$defs/contextId"},
+            "botRef": {"$ref": "#/$defs/contextId"},
+            "agentRef": {"$ref": "#/$defs/contextId"},
+            "credentialRef": {"$ref": "#/$defs/contextId"},
+            "modeId": {"$ref": "#/$defs/contextId"},
+            "extensionRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+          }
+        }
+      }
+    },
+    "contextReport": {
+      "type": "object",
+      "required": ["action", "reason", "keptTurns", "omittedTurns", "summarizedTurns", "historyBytes", "messages", "inputTokens", "reserveTokens", "tokenCounter"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {"enum": ["fresh", "resume", "fork", "replay"]},
+        "reason": {"$ref": "#/$defs/contextId"},
+        "keptTurns": {"$ref": "#/$defs/contextCount"},
+        "omittedTurns": {"$ref": "#/$defs/contextCount"},
+        "summarizedTurns": {"$ref": "#/$defs/contextCount"},
+        "historyBytes": {"$ref": "#/$defs/contextCount"},
+        "messages": {"$ref": "#/$defs/contextCount"},
+        "inputTokens": {"$ref": "#/$defs/contextCount"},
+        "reserveTokens": {"$ref": "#/$defs/contextCount"},
+        "tokenCounter": {"enum": ["utf8-bytes", "custom"]}
+      }
+    },
+    "runSpec": {
       "type": "object",
       "properties": {
         "executionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
@@ -338,6 +465,7 @@
           "maxItems": 32,
           "uniqueItems": true
         },
+        "contextPlan": {"$ref": "#/$defs/contextPlan"},
         "history": {
           "type": "array",
           "maxItems": 128,
@@ -395,6 +523,10 @@
       ],
       "additionalProperties": false,
       "allOf": [
+        {
+          "if": {"required": ["contextPlan"]},
+          "then": {"not": {"anyOf": [{"required": ["history"]}, {"required": ["nativeSessionId"]}]}}
+        },
         {
           "if": {"properties": {"input": {"maxLength": 0}}},
           "then": {"required": ["attachments"], "properties": {"attachments": {"minItems": 1}}}
@@ -503,9 +635,45 @@
       "required": ["version", "kernelVersion", "features", "backends"],
       "additionalProperties": false
     },
+    "result.run.preview": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"valid": {"const": false}, "reason": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+          "required": ["valid", "reason"], "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "valid": {"const": true},
+            "backend": {"type": "string"},
+            "capabilities": {"type": "array", "items": {"type": "string"}},
+            "modelRef": {"type": ["string", "null"]},
+            "providerRef": {"type": ["string", "null"]},
+            "reasoningEffort": {"type": ["string", "null"]},
+            "extensions": {"type": "array", "items": {
+              "type": "object", "required": ["id", "route"], "additionalProperties": false,
+              "properties": {"id": {"type": "string"}, "route": {"enum": ["callback", "mcp", "host-mcp", "native-skill", "instructions", "user-prompt"]}}
+            }},
+            "extensionRevision": {"type": ["integer", "null"], "minimum": 0},
+            "tools": {"type": "array", "items": {
+              "type": "object", "required": ["name", "transport", "timeoutMs"], "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string"}, "transport": {"enum": ["callback", "mcp"]},
+                "timeoutMs": {"type": ["integer", "null"], "minimum": 1, "maximum": 86400000}
+              }
+            }},
+            "skills": {"type": "array", "items": {"type": "string"}},
+            "contextReport": {"$ref": "#/$defs/contextReport"}
+          },
+          "required": ["valid", "backend", "capabilities", "modelRef", "providerRef", "reasoningEffort", "extensions", "extensionRevision", "tools", "skills"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "result.run.start": {
       "type": "object",
-      "properties": {"accepted": {"const": true}},
+      "properties": {"accepted": {"const": true}, "contextReport": {"$ref": "#/$defs/contextReport"}},
       "required": ["accepted"],
       "additionalProperties": false
     },
@@ -631,10 +799,21 @@
       "type": "object",
       "properties": {
         "jsonrpc": {"const": "2.0"},
+        "method": {"const": "host.tool.cancelled"},
+        "params": {"$ref": "#/$defs/params.host.tool.cancelled"}
+      },
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const": "2.0"},
         "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "method": {
           "enum": [
             "kernel.initialize",
+            "run.preview",
             "run.start",
             "events.ack",
             "events.replay",
@@ -668,6 +847,12 @@
               "params": {"$ref": "#/$defs/params.kernel.initialize"},
               "id": {"type": "string", "pattern": "^h:.+"}
             }
+          }
+        },
+        {
+          "if": {"properties": {"method": {"const": "run.preview"}}},
+          "then": {
+            "properties": {"params": {"$ref": "#/$defs/params.run.preview"}, "id": {"type": "string", "pattern": "^h:.+"}}
           }
         },
         {
@@ -774,6 +959,7 @@
         "result": {
           "anyOf": [
             {"$ref": "#/$defs/result.kernel.initialize"},
+            {"$ref": "#/$defs/result.run.preview"},
             {"$ref": "#/$defs/result.run.start"},
             {"$ref": "#/$defs/result.events.ack"},
             {"$ref": "#/$defs/result.events.replay"},

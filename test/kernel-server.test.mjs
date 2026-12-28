@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { createKernelServer } from "../bindings/node/index.mjs";
+import { createCanonicalEventLog, createKernelServer } from "../bindings/node/index.mjs";
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
 const peer = resolve(import.meta.dirname, "fixtures/pool-peer.mjs");
@@ -107,6 +107,9 @@ test("server validates options and refuses route overrides", async (t) => {
   const { service, config } = await setup(t);
   for (const invalid of [
     { maxWorkers: 0 },
+    { maxIdleWorkers: -1 },
+    { maxIdleWorkers: 9 },
+    { maxWorkers: 2, maxIdleWorkers: 3 },
     { maxPending: -1 },
     { maxUses: 4097 },
     { maxPerRuntime: 33 },
@@ -119,6 +122,22 @@ test("server validates options and refuses route overrides", async (t) => {
     execFileSync(
       binary,
       ["server", "--stdio", "--config", config, "--capacity", "0"],
+      { stdio: "ignore" },
+    ),
+  );
+  assert.throws(() =>
+    execFileSync(
+      binary,
+      [
+        "server",
+        "--stdio",
+        "--config",
+        config,
+        "--max-idle-workers",
+        "3",
+        "--max-workers",
+        "2",
+      ],
       { stdio: "ignore" },
     ),
   );
@@ -164,6 +183,13 @@ test("queue admits the next eligible session, supports cancellation and fails cl
   await queued.cancel();
   await queued.finish("cancelled");
   assert.equal(queued.engine(), undefined);
+  for (const { events } of [denied, queued]) {
+    assert.deepEqual(events.map(e => e.type), ["run.closed"]);
+    const log = createCanonicalEventLog(events[0]);
+    assert.equal(log.record(events[0]).accepted, true);
+    assert.equal(log.record(events[0]).duplicate, true);
+    assert.equal(log.snapshot().state, "closed");
+  }
   const second = await start("next");
   await first.cancel();
   await first.finish("cancelled");
@@ -245,6 +271,53 @@ test("one-use DSH steering runs on independent processes", async (t) => {
   await b.finish();
   assert.notEqual(a.engine(), b.engine());
   assert.ok(gone(a.engine()) && gone(b.engine()));
+});
+
+test("idle worker cap evicts LRU without reducing burst capacity", async (t) => {
+  const { start } = await setup(t, {
+    maxWorkers: 4,
+    maxIdleWorkers: 2,
+    sessionOnly: true,
+  });
+  const active = await start("active", "hold");
+  await until(active.accepted);
+  const first = await start("first");
+  await first.finish();
+  const second = await start("second");
+  await second.finish();
+  // Touch the first engine again. The second is now least recently used.
+  const touch = await start("first");
+  await touch.finish();
+  assert.equal(touch.engine(), first.engine());
+  const burst = await start("burst", "hold");
+  await until(burst.accepted);
+  const pids = [first, second, active, burst].map((client) => client.engine());
+  assert.equal(new Set(pids).size, 4);
+  assert.ok(pids.every((pid) => !gone(pid)));
+  await burst.cancel();
+  await burst.finish("cancelled");
+  await until(() => gone(second.engine()));
+  for (const client of [first, active, burst]) assert.ok(!gone(client.engine()));
+  await active.cancel();
+  await active.finish("cancelled");
+  await until(() => gone(first.engine()));
+  assert.ok(!gone(active.engine()) && !gone(burst.engine()));
+});
+
+test("zero idle workers retire only after the last shared lane finishes", async (t) => {
+  const { start } = await setup(t, { maxWorkers: 1, maxIdleWorkers: 0 });
+  const a = await start("a", "hold");
+  await until(a.accepted);
+  const b = await start("b");
+  await b.finish();
+  assert.equal(a.engine(), b.engine());
+  assert.ok(!gone(a.engine()));
+  await a.cancel();
+  await a.finish("cancelled");
+  await until(() => gone(a.engine()));
+  const c = await start("b");
+  await c.finish();
+  assert.notEqual(c.engine(), a.engine());
 });
 
 for (const limits of [{ idleMs: 75 }, { idleRssMiB: 1 }]) {

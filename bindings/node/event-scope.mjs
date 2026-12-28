@@ -14,6 +14,8 @@ export function validateSource(event, binding) {
   if (event.eventVersion !== 1)
     throw Error("Unsupported runtime event version");
   if (
+    event.executionId !== binding.executionId ||
+    event.epoch !== binding.epoch ||
     event.sessionId !== binding.sessionId ||
     !(event.scope === "run"
       ? event.runId === binding.runId && event.type !== "session.state_observed"

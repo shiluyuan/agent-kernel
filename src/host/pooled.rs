@@ -35,6 +35,7 @@ async fn connection(
         session: None,
         started: None,
         initialized: false,
+        tool_cancel: false,
         job: None,
         replay: None,
     };

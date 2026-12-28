@@ -367,16 +367,26 @@ fn instructions(path: &Path) -> Result<String> {
     );
     Ok(text)
 }
-pub fn resolve(
+#[derive(Default)]
+pub(crate) struct Resolution {
+    pub revision: Option<u64>,
+    pub routes: Vec<(String, &'static str)>,
+    pub relay: Vec<String>,
+}
+
+pub(crate) fn resolve(
     scope: Scope,
     spec: &mut Input,
     policy: &mut Policy,
     features: &[String],
-) -> Result<Vec<String>> {
+) -> Result<Resolution> {
     if let Some(expected) = spec.extension_revision {
         ensure!(scope.revision == expected, "revision_conflict");
     }
-    let mut relay = Vec::new();
+    let mut resolution = Resolution {
+        revision: Some(scope.revision),
+        ..Default::default()
+    };
     let mut needed = Vec::new();
     let mut texts = Vec::new();
     let mut prompts = Vec::new();
@@ -387,6 +397,7 @@ pub fn resolve(
         let def = &entry.definition;
         def.validate(policy)?;
         let route = def.route(&spec.backend, features, policy)?;
+        resolution.routes.push((id.clone(), route));
         ensure!(
             !spec.prompt_values.contains_key(id) || matches!(def, Definition::Prompt { .. }),
             "unexpected_prompt_values"
@@ -405,7 +416,7 @@ pub fn resolve(
             } => {
                 let proxied = route == "host-mcp";
                 if proxied {
-                    relay.push(id.clone());
+                    resolution.relay.push(id.clone());
                 }
                 policy.tools.insert(
                     id.clone(),
@@ -478,5 +489,5 @@ pub fn resolve(
             spec.input
         );
     }
-    Ok(relay)
+    Ok(resolution)
 }

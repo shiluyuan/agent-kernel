@@ -50,6 +50,42 @@ LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteL
 
 `apiKeyEnv` 是受信运行环境中的变量名，不是密钥值。Kernel 会把它短暂映射到当前 Harness 所需的变量。`provider` 是网关目录中的展示与审计标签，不会被当作 Harness 的 SDK adapter 名称。Codex 和 DSH 使用 OpenAI Responses 网关，Claude 使用 Anthropic Messages 网关。这样同一个 LiteLLM 部署可以按协议配置多个 gateway，Harness 不需要知道上游供应商的认证细节。
 
+## 从 Rust 宿主导入模型目录
+
+嵌入 Rust 时，宿主可以在启动服务前把 LiteLLM 或其他内部模型目录的快照导入现有 `Config`。部署文件仍负责指定网关、协议、凭据和策略。只用静态 `modelProfiles` 的应用无需改动。
+
+下面的例子假定部署文件已经配置上文的 `litellm` 网关，并且 `review` 策略允许该网关、`llm-key` 凭据和即将注册的两个模型。模型目录只提供公开名称、网关接收的模型 ID，以及可选的推理强度和默认值。
+
+```rust
+use agent_kernel::{config::Config, model::ModelSnapshot};
+use std::path::Path;
+
+fn load_deployment(path: &Path) -> anyhow::Result<Config> {
+    let mut config = Config::from_file(path)?;
+    let inventory: ModelSnapshot = serde_json::from_str(r#"{
+      "models": [
+        {"modelRef":"quick-review", "model":"team/review-v2",
+         "reasoningEfforts":["low","medium"], "defaultReasoningEffort":"low"},
+        {"modelRef":"deep-review", "model":"team/review-pro",
+         "reasoningEfforts":["medium","high"], "defaultReasoningEffort":"high"}
+      ]
+    }"#)?;
+    config.register_model_provider("review", "litellm", &inventory)?;
+    Ok(config)
+}
+```
+
+把返回的配置交给 [Rust 常驻服务](kernel-server.md)，即可在 `kernel.catalog` 中按策略查询新模型。请求中指定 `modelRef: "quick-review"`，省略 `reasoningEffort` 时，[预检](run-preview.md) 返回 `low`，正式运行向网关发送 `team/review-v2`。若选择 `high`，预检和启动都会拒绝。空的强度列表沿用静态模型配置语义，允许 Kernel 支持的全部强度。
+
+### 注册与授权
+
+- **网关由宿主选择。** 注册先检查策略和网关是否存在、该策略是否允许网关。若网关使用 `credentialRef`，该引用需已配置并获授权。目录不能设置 `gateway`、地址、命令、环境变量或凭据。未知字段会被拒绝。
+- **整批生效。** 每次注册只读取一次快照。列表不能为空，模型引用不得与已有配置或同批其他模型重名。无效名称、超出许可范围的模型、重复或不支持的强度、与列表不符的默认值都会使整批失败，保留原配置。
+- **目录由同一份配置共享。** 注册参数 `policy_ref` 用于校验本次导入。其他策略仍按自己的 `modelProfiles` 和 `modelGateways` 白名单读取这份全局目录。空白名单允许全部已配置条目，可能看到新模型。执行时仍会复核凭据和后端协议。需要隔离的信任域应使用独立配置和服务。
+- **模型标识须适合公开。** 注册使用的网关和模型引用以 ASCII 字母或数字开头，可含 `.`、`-`、`_`、`:` 和 `@`。网关收到的模型 ID 还可以用 `/` 分隔命名空间。标识最长 512 字节，不应包含秘密。
+
+需要从内部配置服务取得快照时，由受信 Rust 代码实现 `agent_kernel::model::ModelProvider` 的 `fn snapshot(&self) -> anyhow::Result<ModelSnapshot>`，将实现对象传给同一个注册方法。静态 `ModelSnapshot` 已实现该接口。宿主负责刷新和审核数据，Kernel 不会在每次预检或执行时回调提供方。要更新同名模型，从部署文件重新构造配置，导入新快照后再替换服务。接口不提供第三方代码沙箱。
+
 ## 同一对话切换模型和 Harness
 
 对话需要区分逻辑会话和原生会话。

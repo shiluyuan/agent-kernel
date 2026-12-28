@@ -1,5 +1,5 @@
-import type { Execution, RuntimeEvent } from "./index.js";
-export declare const runtimeEventTypes: readonly string[];
+import type { Execution, RuntimeEvent, RuntimeEventType } from "./index.js";
+export declare const runtimeEventTypes: readonly RuntimeEventType[];
 export declare function runtimeEventFilter(
   selected: readonly string[],
 ): (event: Pick<RuntimeEvent, "type">) => boolean;

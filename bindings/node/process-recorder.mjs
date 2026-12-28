@@ -3,41 +3,8 @@ import { createPublicSummaryReader } from "./public-summary.mjs";
 
 // Same vocabulary as the v1 worker. A product filter is a tap on the
 // committed stream, never an instruction to drop frames before validation.
-export const runtimeEventTypes = Object.freeze([
-  "message.delta",
-  "message.completed",
-  "reasoning.delta",
-  "reasoning.completed",
-  "tool.input.delta",
-  "tool.input.ready",
-  "tool.started",
-  "tool.progress",
-  "tool.completed",
-  "interaction.requested",
-  "interaction.answered",
-  "approval.requested",
-  "approval.resolved",
-  "interaction.expired",
-  "approval.expired",
-  "activity.snapshot",
-  "activity.delta",
-  "usage.observed",
-  "execution.prepared",
-  "runtime.process_bound",
-  "runtime.session_bound",
-  "run.input_accepted",
-  "run.native_ended",
-  "run.closed",
-  "delegation.observed",
-  "capabilities.updated",
-  "session.state_observed",
-  "diagnostic",
-  "input.receipt",
-  "prompt.injection",
-  "diff.updated",
-  "terminal.output",
-  "run.options",
-]);
+import { events } from "./protocol.generated.mjs";
+export const runtimeEventTypes = Object.freeze(events);
 
 export function runtimeEventFilter(selected) {
   if (

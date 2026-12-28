@@ -85,6 +85,7 @@ export async function createKernelClient({
   }
   const lifetime = new AbortController();
   const tools = new AbortController();
+  const callbacks = new Map();
   const child = runtimePool ? await openRuntime(runtimePool, {
     binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
   }) : spawn(binary, ["serve", "--stdio", "--config", config], {
@@ -223,14 +224,26 @@ export async function createKernelClient({
         .catch(fatal);
       return;
     }
+    if (frame.method === "host.tool.cancelled") {
+      const p = frame.params;
+      if (!p || !owns(p)) throw Error("Unexpected tool cancellation lease");
+      const active = callbacks.get(p.requestId);
+      if (!active) return; // Already settled locally.
+      if (active.callId !== p.callId) throw Error("Unexpected tool cancellation target");
+      active.controller.abort();
+      return;
+    }
     if (frame.method === "host.tool.invoke") {
+      if (callbacks.has(frame.id)) throw Error("Duplicate active callback");
+      const controller = new AbortController();
+      callbacks.set(frame.id, { controller, callId: frame.params?.callId });
       void dispatchHostTool(frame, {
-        signal: tools.signal,
+        signal: AbortSignal.any([tools.signal, controller.signal]),
         owns,
         invokeTool,
         toolTimeoutMs,
         writeLine: frames.writeLine,
-      }).catch(fatal);
+      }).finally(() => callbacks.delete(frame.id)).catch(fatal);
       return;
     }
     const r = pending.get(frame.id);
@@ -249,10 +262,14 @@ export async function createKernelClient({
       throw Error("Kernel exited before shutdown completed");
   })().catch(fatal);
   try {
-    await request("kernel.initialize", {
-      versions: [1],
-      requiredFeatures: ["durable-ack"],
-    });
+    const hello = { versions: [1], requiredFeatures: ["durable-ack"] };
+    try {
+      await request("kernel.initialize", { ...hello, optionalFeatures: ["tool-cancel"] });
+    } catch (error) {
+      // Older v1 workers reject the new member before binding the connection.
+      if (error.kind !== "invalid_params") throw error;
+      await request("kernel.initialize", hello);
+    }
   } catch (e) {
     fatal(e);
     // Preserve the request deadline even if a failed worker ignores EOF.
@@ -270,6 +287,11 @@ export async function createKernelClient({
     listExtensions: (query) => request("extensions.list", query),
     applyExtension: (scope, expectedRevision, change) =>
       request("extensions.apply", { ...scope, expectedRevision, change }),
+    async preview(spec) {
+      if (closing) throw Error("Kernel client is closing");
+      child.check?.(spec);
+      return request("run.preview", spec);
+    },
     async start(spec) {
       if (closing) throw Error("Kernel client is closing");
       child.check?.(spec);
