@@ -8,8 +8,14 @@ import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../bindings/node/index.mjs";
 const backend = process.argv[2],
   kind = process.argv[3] ?? "tool";
-assert.ok(["codex", "dsh"].includes(backend) && ["mcp", "tool"].includes(kind));
-const needsApproval = backend === "codex" && kind === "mcp";
+assert.ok(
+  ["codex", "dsh", "claude"].includes(backend) &&
+    ["mcp", "tool"].includes(kind),
+);
+const needsApproval =
+  backend === "claude" || (backend === "codex" && kind === "mcp");
+const expectedTool =
+  kind === "tool" ? "mcp__kernel_host__lookup" : "mcp__receipts__lookup";
 const config = JSON.parse(
   await readFile(process.env.KERNEL_LIVE_CONFIG, "utf8"),
 );
@@ -62,7 +68,7 @@ try {
         const { title, requestId, callId, options } = event.data;
         const allowed =
           needsApproval &&
-          title === "mcp__receipts__lookup" &&
+          title === expectedTool &&
           !!callId &&
           events.filter((e) => e.type === "approval.requested").length === 1 &&
           options.some(
@@ -148,8 +154,15 @@ try {
   const preview = await c.preview(selected);
   assert.equal(preview.valid, true, preview.reason);
   assert.equal(preview.extensionRevision, revision);
+  const route = preview.extensions.find(
+    (extension) => extension.id === id,
+  )?.route;
+  assert.equal(
+    route,
+    kind === "mcp" ? "mcp" : backend === "claude" ? "host-mcp" : "callback",
+  );
   assert.ok(preview.skills.includes("receipt-guide"));
-  assert.ok(preview.tools.some(t => t.name === "lookup"));
+  assert.ok(preview.tools.some((t) => t.name === "lookup"));
   assert.equal(events.length, 0);
   assert.equal(calls.length, 0);
   await c.start(selected);
@@ -184,6 +197,7 @@ try {
       model: spec.model,
       toolCalls: 1,
       approvals: approvals.length,
+      route,
       verifiedSkill: true,
       verifiedTool: true,
       disabledRunRejected: true,
