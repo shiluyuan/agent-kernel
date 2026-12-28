@@ -260,7 +260,9 @@ await manager.close();
 
 模型供应商和 Harness 是两个独立的选择维度。`RuntimeProfile.backend` 选择协议 Harness，例如 `codex`、`claude` 或 `dsh`。`RuntimeProfile.model` 和 `RuntimeProfile.reasoningEffort` 描述模型路由，由部署侧的模型网关映射到 OpenAI、Anthropic、DeepSeek 或 LiteLLM。Kernel 不把某个模型名绑定到某个 Harness。
 
-一轮已经结束后，如果产品要更换模型、Harness 或思考强度，使用 Manager 的 `continue`。它会先关闭旧 native runtime，再用持久化的对话历史打开新 runtime，并自动调用新 client 的 `start`。新的 execution 必须生成新的 `executionId`、`runId` 和 `epoch`。`nativeSessionId` 会被明确拒绝，避免把 Codex、Claude 和 DSH 的原生会话标识跨 Harness 复用。
+一轮已经结束后，如果产品要更换模型、Harness 或思考强度，使用 Manager 的 `continue`。它会先校验历史和取消信号，解析一次目标路由并检查 `binary`、`config`、`env` 的格式。解析失败或在此期间取消时，旧客户端仍可使用。关闭 Manager 会中止等待路由解析，迟到的结果不会创建客户端。回调应遵守收到的 `runtimeSignal`，及时释放自己占用的资源。
+
+检查通过后，Manager 保留会话名额，关闭旧客户端，再用持久化的对话历史打开新客户端并调用 `start`。配置文件读取、进程启动和实际执行仍可能在旧客户端关闭后失败。新的 execution 必须生成新的 `executionId`、`runId` 和 `epoch`。`nativeSessionId` 会被明确拒绝，避免把 Codex、Claude 和 DSH 的原生会话标识跨 Harness 复用。
 
 ```js
 const nextProfile = createRuntimeProfile({

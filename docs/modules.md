@@ -25,6 +25,21 @@
 | 事件协议与样本 | `docs/contracts/`、`docs/examples/` | [事件字段](runtime-events.md)、[传输样本](examples/host-trace.jsonl) |
 | 生产部署自查 | `examples/probe-codex.mjs`、`examples/verify-deployment.mjs` | [Codex 探针](deployment-probe.md)、[网关验收](verify-deployment.md) |
 
+## Rust 策略与宿主边界
+
+原生服务直接使用 Rust 模块。两个 Node 包通过进程内 Wasm 调用各自需要的策略，不用为每次调度启动子进程。Wasm 模块不导入文件、网络或时钟接口。进程句柄、异步回调、计时器和持久化事务由宿主管理。
+
+| 决策 | Rust 入口 | 宿主职责与回归 |
+| --- | --- | --- |
+| 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs` | 原生服务与 Node 适配器各自负责进程生命周期。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
+| 续接与上下文 | `src/policy/session.rs`、`context.rs` | 宿主解析账户与模型路由，校验授权，保存摘要。见 `test/host-resume.test.mjs` |
+| 事件、审批与完成证据 | `src/policy/contracts.rs` | 宿主校验对象形状和执行身份，提交事件后再确认。见 `test/contract-parity.test.mjs` |
+| 工作流依赖、预算和恢复 | `src/policy/workflow.rs` | 宿主生成操作 ID、保存快照、调用外部操作和对账。见 `test/workflow-compatibility.test.mjs` |
+| 模型错误分类与熔断 | `src/policy/provider.rs` | 宿主从错误响应提取信号，按路由隔离实例，决定何时发请求。见 `test/provider.test.mjs` |
+| 授权记忆的打分与排序 | `src/policy/memory.rs` | 宿主过滤权限、过期和禁用项，分词、计算向量特征并处理同分顺序。见 `test/memory-recall.test.mjs` |
+
+修改策略后执行 `node scripts/build-policy.mjs`。协议发生变化时运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中的两个 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
+
 ## 给引擎维护者
 
 | 责任 | 实现 | 回归入口 |
@@ -34,9 +49,10 @@
 | 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mjs`、`test/client-scope.test.mjs`、`test/worker-frames.test.mjs` |
 | 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs`、`src/prompt_injection.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs`、`test/worker.test.mjs` |
 | Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mjs`、`test/native-worktree.mjs` |
-| SDK 进程与自定义 bridge | `src/bridge.rs`、`bridges/sdk-node/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
-| DSH 配置、工具和执行中补充 | `bridges/sdk-node/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |
-| Claude 会话、消息和审批 | `bridges/sdk-node/claude.mjs` | `test/claude-native.mjs` |
+| SDK 进程与自定义 bridge | `src/bridge.rs`、`src/bridge/tools.rs`、`bridges/sdk-node/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
+| DSH 配置、工具和执行中补充 | `src/bridge/dsh.rs`、`bridges/sdk-node/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |
+| Claude 会话、消息、审批和事件映射 | `bridges/sdk-node/claude.mjs`、`src/bridge/claude.rs` | `test/claude-native.mjs`、`test/results-bridge.test.mjs` |
+| Codex 和 ACP 计划快照及结束状态 | `src/plan.rs` | `test/codex.test.mjs`、`test/acp-replay.test.mjs` |
 | 兼容 ACP 的外部进程 | `src/acp.rs`、`src/acp_*.rs`、`src/acp2.rs` | `test/acp.test.mjs`、`test/acp-handshake.test.mjs` |
 | 工具授权、MCP 配置与转发 | `src/mcp.rs`、`src/relay.rs` | `test/mcp-registry.test.mjs`、`test/mcp-transports.test.mjs` |
 | 提示词、附件与扩展注册 | `src/prompt.rs`、`src/attachments.rs`、`src/extension*.rs` | `test/extensions.test.mjs` |

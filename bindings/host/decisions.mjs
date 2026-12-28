@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import { questionKinds } from "./contracts.generated.mjs";
+import { policy } from "./rust-policy.mjs";
 import { fail } from "./store-values.mjs";
 
 // Only published, committed choices confer authority to respond. Native
@@ -32,30 +34,22 @@ export function checkAnswers(questions, answers) {
   const ids = new Set(questions.map((q) => q.id));
   if (Object.keys(answers).some((key) => !ids.has(key))) fail("DENIED");
   for (const q of questions) {
-    if (!Object.hasOwn(answers, q.id)) {
-      if (q.required) fail("INVALID");
-      continue;
-    }
-    const value = answers[q.id];
-    if (q.kind === "text") {
-      if (typeof value !== "string" || (q.required && !value.trim()))
-        fail("INVALID");
-      continue;
-    }
-    if (
-      (q.kind === "single" && typeof value !== "string") ||
-      (q.kind === "multiple" && !Array.isArray(value)) ||
-      !["single", "multiple"].includes(q.kind)
-    )
-      fail("INVALID");
-    const choices = q.kind === "multiple" ? value : [value];
-    if (
-      (q.required && !choices.length) ||
-      new Set(choices).size !== choices.length
-    )
-      fail("INVALID");
-    if (choices.some((v) => !q.options?.some((o) => o.id === v)))
-      fail("DENIED");
+    if (q.required !== undefined && typeof q.required !== "boolean") fail("INVALID");
+    const present = Object.hasOwn(answers, q.id);
+    const value = present ? answers[q.id] : undefined;
+    const single = typeof value === "string" && value.isWellFormed();
+    const multiple = Array.isArray(value);
+    const choices = multiple ? Array.from(value) : [value];
+    // Rust str::trim follows Unicode White_Space (unlike JS String.trim).
+    const result = policy().answer_check(
+      questionKinds.indexOf(q.kind), q.required === true,
+      !present ? 0 : single ? 1 : multiple ? 2 : 3,
+      single ? /\P{White_Space}/u.test(value) : choices.length > 0,
+      new Set(choices).size === choices.length,
+      choices.every((v) => typeof v === "string" && q.options?.some((o) => o.id === v)),
+    );
+    if (result === 1) fail("DENIED");
+    if (result !== 2) fail("INVALID");
   }
 }
 

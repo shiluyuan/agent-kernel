@@ -5,6 +5,13 @@ import {
   createProviderCircuit,
 } from "../bindings/node/index.mjs";
 
+test("unambiguous HTTP failures never inspect diagnostic bodies", () => {
+  const body = { get response() { throw new Error("unexpected access"); } };
+  for (const [status, failure] of [[401, "AUTH"], [402, "QUOTA"], [403, "AUTH"], [404, "UNKNOWN_MODEL"]]) {
+    assert.equal(classify(status, body), failure);
+  }
+});
+
 test("quota, auth and context errors do not trigger a transient fallback", () => {
   for (const [status, code, expected] of [
     [429, "insufficient_quota", "QUOTA"],
@@ -94,4 +101,54 @@ test("late billing denial overrides a recoverable cause and never leaks raw diag
   const d = createProviderCircuit();
   d.admit().finish("unsafe diagnostic");
   assert.equal(d.snapshot().lastFailure, "INVALID_REQUEST");
+});
+
+test("late hard errors fence a concurrent probe and timestamps remain precise beyond u32", () => {
+  let now = 2 ** 40;
+  const c = createProviderCircuit({ now: () => now });
+  const late = c.admit();
+  c.admit().finish("RATE_LIMIT");
+  now += 2000;
+  const probe = c.admit();
+  late.finish("QUOTA", "600");
+  probe.finish("completed");
+  probe.finish("AUTH");
+  assert.equal(c.snapshot().lastFailure, "QUOTA");
+  assert.equal(c.snapshot().retryAt, new Date(now + 300000).toISOString());
+  assert.equal(c.snapshot().completed, 1);
+  assert.equal(c.snapshot().inFlight, 0);
+});
+
+test("all public failure codes round trip across the Rust policy boundary", () => {
+  for (const code of ["AUTH", "QUOTA", "UNKNOWN_MODEL", "CONTEXT_WINDOW_EXCEEDED", "RATE_LIMIT",
+      "UNCLASSIFIED_LIMIT", "TIMEOUT", "SERVER", "TRANSPORT", "INVALID_REQUEST"]) {
+    const c = createProviderCircuit();
+    c.admit().finish(code);
+    assert.equal(c.snapshot().lastFailure, code);
+  }
+});
+
+test("fractional clocks do not open the probe early and cancellation never consults the clock", () => {
+  let time = 100.9;
+  const circuit = createProviderCircuit({ now: () => {
+    assert.notEqual(time, null, "unexpected clock read");
+    return time;
+  } });
+  const success = circuit.admit();
+  time = 101.1;
+  success.finish("completed");
+  assert.equal(circuit.snapshot().meanMs, 0);
+  time = 102.9;
+  circuit.admit().finish("RATE_LIMIT");
+  time = 2102.1;
+  assert.equal(circuit.admit().allowed, false);
+  time = 2102.9;
+  const probe = circuit.admit();
+  time = null;
+  probe.finish("cancelled");
+  probe.finish("completed");
+  success.finish("SERVER");
+  time = 2103;
+  assert.equal(circuit.snapshot().inFlight, 0);
+  assert.equal(circuit.admit().allowed, true);
 });

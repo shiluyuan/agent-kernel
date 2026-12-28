@@ -56,6 +56,10 @@ JSON-RPC 标准错误使用 -32700、-32600、-32601、-32602、-32603。项目�
 
 客户端命令按 `clientRequestId + executionId + epoch` 和规范化负载摘要去重，同键不同答案或权限选项返回冲突。一次性授权只适用于所绑定的请求。响应丢失时先查持久回执。交互的真实处理结果通过 `interaction.answered` / `approval.resolved` 确认。工具回调超时且外部效果未知时返回 `unknown`，恢复时读回核对。
 
+Host SDK 会在工具回执入库前校验实际发送的 JSON。除 `status`、`output` 和字符串 `error` 外的业务数据应放进 `output`。畸形回包记为 `unknown`，重复请求只查询同一操作的回执。取消没有提供可核验的外部结果时，Host SDK 也保留 `unknown`。
+
+Node 客户端与 Host 存储共用事件版本、作用域和序号检查。`runtimeSequence` 接受正的十进制 u64 字符串，不允许前导零。直接调用 Host 存储的旧集成若省略 `eventVersion`，仍可省略运行事件的 `scope`。Worker 线上协议始终要求显式版本和作用域。
+
 序号 0 是“尚未接收任何事件”的游标。重传与实时帧可交错，宿主按原序归并，最大连续位点以前的旧帧验证后去重。进程退出前对闭合事件的确认采用排空时间上限，不能让退出永远等待丢失的 ACK。期间所有真实副作用由宿主回执保护。
 
 宿主可在握手中要求 extension-registry。extensions.list 查询可展示的目录，extensions.get 返回可信管理服务编辑所需的定义，extensions.apply 使用 expectedRevision 原子修改。run.start 支持 extensions 和 extensionRevision。注册、启停、立即取消及错误恢复见[用户扩展](extensions.md)。

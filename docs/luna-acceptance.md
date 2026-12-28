@@ -87,3 +87,11 @@ KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-
 - [宿主七轮](../test/live-host-policy.mjs) 由两个账号并发使用同一逻辑会话名，关闭宿主、重开 SQLite 后分别核对原生绑定和随机编号。随后只给 DSH 一条摘要和一条记忆，要求返回两个编号。另一条会话传入 129 条历史，确认拒绝后原 Codex 租约仍能发起请求，再通过合规的 transcript 切换到 DSH 并取回编号。
 
 在完成上方源码构建后，宿主测试使用同一个 `KERNEL_LIVE_CONFIG` 和 `KERNEL_MODEL`。配置需允许 Codex、DSH、`stream` 和 `native-resume`，使用 `project` 工作区及 `default` 策略。请只使用临时环境。运行 `node test/live-host-policy.mjs`。并发压力和进程故障另用本地可控响应验收，不能据此推算真实模型吞吐。
+
+## 2026-12-28 工作流、原生租约和扩展复验
+
+- [宿主脚本](../test/live-host-policy.mjs) 增加了已取消的请求与格式非法的二进制路径，连同 129 条超限历史，三次拒绝后均保留原 Codex 客户端。该客户端随后实际返回原编号，再按授权历史切到 DSH。
+- [跨引擎工作流](../test/live-governance.mjs) 使用同一份临时配置，启用 Codex、DSH、流式输出以及名为 `lookup` 的回调工具。运行 `node test/live-governance.mjs` 会产生费用。两条合成记忆分两页输入，仅相关一条进入 Codex。模型实际调用一次工具。宿主提交 SQLite 事件和工具回执，保存待审批快照。恢复时按操作 ID 和快照版本批准第二步，DSH 读取第一步结果并返回两项随机标识。两步均核对终态和事件重放。再次从完成快照恢复后，累计工具调用仍为一次。工作流快照由脚本在内存中复制并重新装载，进程崩溃另由本地故障测试覆盖。
+- [扩展脚本](../test/live-extensions.mjs) 对 Codex、DSH 和 Claude Code 分别验证技能与宿主工具、技能与外部 stdio MCP。六条路径均核对独立随机标识、一次实际调用和禁用后的拒绝。Claude Code 的宿主工具通过 SDK MCP 接入，模型经 LiteLLM 调用 Luna。
+
+以上模型验收使用合成数据。时钟边界、配额拒绝、回执丢失及故障注入使用可控的本地测试，避免主动消耗真实额度来触发拒绝。

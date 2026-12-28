@@ -1,3 +1,4 @@
+import { toolReplyStatuses } from "./contracts.generated.mjs";
 import { digest, fail, json } from "./store-values.mjs";
 import { lookupWithDeadline, receiptPolicy } from "./receipt-policy.mjs";
 
@@ -49,7 +50,7 @@ export function recovery(
       if (receipt == null) return false;
       if (
         receipt.receiptKey !== ref.receiptKey ||
-        !["succeeded", "failed", "denied"].includes(receipt.status)
+        receipt.status === "unknown" || !toolReplyStatuses.includes(receipt.status)
       ) {
         notify("receipt_mismatch");
         return false;

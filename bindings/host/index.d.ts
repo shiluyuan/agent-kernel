@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   Execution,
+  HostToolReply,
   KernelClient,
   KernelClientOptions,
   RuntimeEvent,
@@ -72,12 +73,8 @@ export interface HistoryPage {
   active: { runId: string } | null;
 }
 
-export type KnownToolStatus = "succeeded" | "failed" | "denied";
-export interface ToolResult {
-  status: KnownToolStatus | "unknown";
-  output?: unknown;
-  error?: string;
-}
+export type KnownToolStatus = Exclude<HostToolReply["status"], "unknown">;
+export interface ToolResult extends HostToolReply {}
 export interface ToolReceipt {
   status: "pending" | ToolResult["status"];
   result?: unknown;

@@ -172,10 +172,14 @@ try {
     .filter((e) => e.type === "message.completed")
     .map((e) => e.data.text ?? "")
     .join("\n");
-  assert.ok(
-    answer.includes(skillReceipt) && answer.includes(toolReceipt),
-    "Missing a runtime-only receipt",
-  );
+  // Keep diagnostic signals separate, without logging any response text.
+  const proof = {
+    skill: answer.includes(skillReceipt),
+    tool: answer.includes(toolReceipt),
+    callbacks: calls.length,
+    completed: events.filter(e => e.type === "tool.completed").map(e => e.data.status),
+  };
+  assert.ok(proof.skill && proof.tool, "Missing runtime-only proof " + JSON.stringify(proof));
   const approvals = events.filter((e) => e.type === "approval.resolved");
   assert.equal(approvals.length, needsApproval ? 1 : 0);
   if (kind === "tool") assert.equal(calls.length, 1);

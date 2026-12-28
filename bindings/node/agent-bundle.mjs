@@ -1,5 +1,6 @@
 import { hashCanonical } from "./canonical-json.mjs";
 import { drivers } from "./protocol.generated.mjs";
+import { normalizeResources } from "./resource-manager.mjs";
 import { createRuntimeProfile } from "./runtime-profile.mjs";
 
 const bundleKind = "agent-kernel.agent-bundle";
@@ -42,26 +43,6 @@ function tools(value) {
   if (new Set(result.map((tool) => tool.name)).size !== result.length)
     throw new TypeError("Duplicate agent bundle tool");
   return result;
-}
-
-function resources(value) {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 64)
-    throw new TypeError("Invalid agent bundle resources");
-  return value.map((resource) => {
-    keysOnly(resource, new Set(["kind", "ref", "access", "revision"]), "resources");
-    const access = resource.access ?? "read_only";
-    if (access !== "read_only" && access !== "read_write")
-      throw new TypeError("Invalid agent bundle resource access");
-    return {
-      kind: text(resource.kind, "resource kind"),
-      ref: text(resource.ref, "resource ref"),
-      access,
-      ...(resource.revision === undefined
-        ? {}
-        : { revision: text(resource.revision, "resource revision") }),
-    };
-  });
 }
 
 function normalize(input) {
@@ -162,7 +143,7 @@ function normalize(input) {
       skills: list(capabilities.skills ?? [], "capabilities.skills"),
       extensions: list(capabilities.extensions ?? [], "capabilities.extensions"),
     },
-    resources: resources(input.resources),
+    resources: normalizeResources(input.resources === undefined ? [] : input.resources, { bundle: true }),
     permissions: {
       ...(permissions.approvalMode === undefined ? {} : { approvalMode: permissions.approvalMode }),
       ...(permissions.allow === undefined ? {} : { allow: list(permissions.allow, "permissions.allow") }),

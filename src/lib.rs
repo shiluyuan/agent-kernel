@@ -16,6 +16,7 @@ pub mod host;
 mod mcp;
 pub mod model;
 mod native;
+mod plan;
 pub mod policy;
 pub mod process;
 mod prompt;

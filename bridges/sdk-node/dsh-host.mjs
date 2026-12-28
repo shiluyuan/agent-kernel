@@ -9,8 +9,6 @@ function createRoute(out, stream, mcp) {
     visible = new Set(),
     injections = new Map();
   const outcomes = new Map();
-  const startedTools = new Set();
-  const completedTools = new Set();
   const monitoring = new Set();
   let cancelled = false;
   function finish(seq) {
@@ -69,10 +67,7 @@ function createRoute(out, stream, mcp) {
     },
     async call({ callId, tool, input }, remote) {
       if (cancelled) throw Error("Inactive callback");
-      if (!startedTools.has(callId)) {
-        startedTools.add(callId);
-        out?.event?.("tool.started", { callId, name: tool, input });
-      }
+      out?.event?.("tool.started", { callId, name: tool, input });
       try {
         const result = remote
           ? await mcp.invoke(tool, input)
@@ -80,29 +75,18 @@ function createRoute(out, stream, mcp) {
         outcomes.set(callId, result.status);
         return result;
       } catch (error) {
-        if (!completedTools.has(callId)) {
-          completedTools.add(callId);
-          out?.event?.("tool.completed", {
-            callId,
-            name: tool,
-            status: "failed",
-            output: error instanceof Error ? error.message.slice(0, 512) : "Tool failed",
-          });
-        }
+        // The SDK may also send a tool/result. Rust keeps the first terminal
+        // observation and never publishes exception details from a failed RPC.
+        out?.event?.("tool.completed", {
+          callId, name: tool, status: "failed", output: "Tool failed",
+        });
         throw error;
       }
     },
-    toolStatus(id, errored) {
+    takeToolStatus(id) {
       const status = outcomes.get(id);
       outcomes.delete(id);
-      if (status === "denied" || status === "unknown" || status === "failed")
-        return status;
-      return errored ? "failed" : "succeeded";
-    },
-    completeTool(id) {
-      if (completedTools.has(id)) return false;
-      completedTools.add(id);
-      return true;
+      return status;
     },
     inject(item) {
       if (

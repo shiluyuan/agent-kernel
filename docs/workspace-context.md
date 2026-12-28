@@ -6,7 +6,7 @@
 
 示例使用本地单人工作区，允许同一成员在两个私人会话中使用个人记忆。生产环境从登录态解析 `ownerId` 和 `actorId`，并在每次调用授权函数时核验对应权限。模型可能复述记忆内容。多人可见的会话应另行判断能否授权 `recallMemories`。
 
-`configure` 沿用[服务端配置](host-sdk.md)，返回工作进程参数与本轮执行设置。上下文组件和 Host 需要共用同一个 store 实例。启用 `context` 时不配置 `prepareResume`，保持 `resume` 关闭，由上下文组件独立提供 `execution.history`。预填历史或指定 `nativeSessionId` 会造成冲突。
+`configure` 沿用[服务端配置](host-sdk.md)，返回工作进程参数与本轮执行设置。上下文组件和 Host 需要共用同一个 store 实例。启用 `context` 时不配置 `prepareResume`，保持 `resume` 关闭，由上下文组件独立提供 `execution.history`。预填历史、指定 `nativeSessionId` 或 `contextPlan` 时，组件会在读取记忆前返回 `CONFLICT`。
 
 ```js
 import { randomUUID } from "node:crypto"

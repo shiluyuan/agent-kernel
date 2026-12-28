@@ -67,30 +67,70 @@ function type(s, depth = 0) {
   return "unknown";
 }
 
-function save(file, data) {
-  const path = "bindings/node/" + file;
+function save(file, data, binding = "node") {
+  const path = "bindings/" + binding + "/" + file;
   if (process.argv.includes("--check")) {
     assert.equal(readFileSync(path, "utf8"), preamble + data, "stale " + path);
   } else writeFileSync(path, preamble + data);
 }
-save(
-  "protocol.generated.mjs",
-  `function freeze(value) {
+// The host and client ship independently. Emit the same envelope checks in
+// both packages, without an import of an unpublished sibling directory.
+const sourceValidation = `
+export function sourceError(event, binding, legacy = false) {
+  const unversioned = legacy && !Object.hasOwn(event, "eventVersion");
+  if (!unversioned && event.eventVersion !== version) return "version";
+  const scope = unversioned && !Object.hasOwn(event, "scope") ? "run" : event.scope;
+  if (event.executionId !== binding.executionId || event.epoch !== binding.epoch ||
+      event.sessionId !== binding.sessionId ||
+      !(scope === "run"
+        ? event.runId === binding.runId && !sessionOnly.includes(event.type)
+        : scope === "session" && event.runId === null && sessionKinds.includes(event.type)))
+    return "scope";
+  const seq = event.runtimeSequence;
+  if (typeof seq !== "string" || !/^[1-9][0-9]{0,19}$/.test(seq) ||
+      BigInt(seq) > 18446744073709551615n) return "sequence";
+}
+`;
+function constants(values) {
+  return `function freeze(value) {
   if (value && typeof value === "object") {
     for (const entry of Object.values(value)) freeze(entry);
     Object.freeze(value);
   }
   return value;
 }
-` + Object.entries({
-    ...manifest, drivers, sessionKinds, sessionOnly, restrictedCleanup, restrictedOutcome,
-    cleanups: closed.properties.cleanup.enum,
-  }).map(([name, value]) => {
+` + Object.entries(values).map(([name, value]) => {
     const data = JSON.stringify(value, null, 2);
     return "export const " + name + " = " +
       (typeof value === "object" ? "freeze(" + data + ")" : data) + ";\n";
-  }).join(""),
-);
+  }).join("");
+}
+save("protocol.generated.mjs", constants({
+  ...manifest, drivers, sessionKinds, sessionOnly, restrictedCleanup, restrictedOutcome,
+  cleanups: closed.properties.cleanup.enum,
+}) + sourceValidation);
+
+assert.deepEqual(manifest.questionKinds, schema.$defs.question.properties.kind.enum);
+const reply = defs["result.host.tool.invoke"];
+// Fail generation if the schema grows beyond this closed validator.
+assert.deepEqual(reply, {
+  type: "object",
+  properties: { status: { enum: reply.properties.status.enum }, output: {}, error: { type: "string" } },
+  required: ["status"], additionalProperties: false,
+});
+save("contracts.generated.mjs", constants({
+  version: manifest.version, sessionKinds, sessionOnly, questionKinds: manifest.questionKinds,
+  toolReplyFields: Object.keys(reply.properties),
+  toolReplyStatuses: reply.properties.status.enum,
+}) + sourceValidation + `
+// Validate the JSON copy that will be committed and sent to the worker.
+export function validToolReply(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.hasOwn(value, "status") && toolReplyStatuses.includes(value.status) &&
+    (!Object.hasOwn(value, "error") || typeof value.error === "string") &&
+    Object.keys(value).every((field) => toolReplyFields.includes(field));
+}
+`, "host");
 
 save(
   "protocol.generated.d.ts",
@@ -101,6 +141,7 @@ save(
       ";",
     "export type DriverCapability = " +
       union([...new Set(drivers.flatMap((d) => d.capabilities))]) + ";",
+    "export type HostToolReply = " + type(reply) + ";",
     "export type EvidenceKind = " + union(manifest.evidence.kinds) + ";",
     "export type EvidenceStatus = " + union(Object.keys(manifest.evidence.buckets)) + ";",
     "export type DriverSessionStrategy = " +

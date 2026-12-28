@@ -1,38 +1,27 @@
-import { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, extend, decisionFor } from "./workflow-plan.mjs";
+import { outcomes, invalid, receipt, fields, plan, statusOf, statuses, approvals, restore, extend, decisionFor } from "./workflow-plan.mjs";
 
 /** Host scheduler. Only the single writer in pump() changes and commits the DAG. */
 export function createWorkflow(options) {
   fields(options, ["id", "version", "steps", "run", "save", "resume", "extendFrom", "reconcile", "concurrency",
     "cancelTimeoutMs", "planVersion", "approvalDecision", "maxSteps", "maxCost", "deadlineMs"], "options");
   const { id, version, run, save, resume, reconcile, concurrency = 4, cancelTimeoutMs = 30_000,
-    approvalDecision, maxSteps = 512, maxCost = Number.MAX_SAFE_INTEGER, deadlineMs } = options;
+    approvalDecision, deadlineMs } = options;
   if (typeof run !== "function" || typeof save !== "function" ||
       (reconcile !== undefined && typeof reconcile !== "function")) invalid();
   if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64 ||
       !Number.isSafeInteger(cancelTimeoutMs) || cancelTimeoutMs < 1 || cancelTimeoutMs > 2_147_483_647)
     throw new RangeError("Invalid workflow concurrency or cancelTimeoutMs");
   const graph = plan(options);
-  const { byId, order, gates, planHash } = graph;
+  const { byId, order, api, index, planHash } = graph;
   const previous = options.extendFrom === undefined ? undefined : extend(options, graph);
   if (resume !== undefined) restore(resume, options, graph);
   const decision = decisionFor(approvalDecision, resume, graph);
   let cancelled = resume?.cancelled ?? false, stopping = false;
   let stopReason = resume?.stopReason;
-  // Charge admissions, including unresolved receipts. A cancelled plan can
-  // only reconcile existing work, never use freed capacity for another run.
-  let admitted = 0, reserved = 0;
-  for (const step of order) {
-    if (["running", "succeeded", "failed", "unconfirmed"].includes(step.status) ||
-        (step.status === "cancelled" && !cancelled && step.approval !== "denied")) {
-      admitted++;
-      reserved += step.cost ?? 0;
-    }
-  }
-  if (admitted > maxSteps || reserved > maxCost) invalid();
   function snapshot(revision) {
     if (!Number.isSafeInteger(revision)) throw new RangeError("Workflow revision exhausted");
     return Object.freeze({
-      schemaVersion: 1, id, version, revision, cancelled, status: statusOf(order, cancelled),
+      schemaVersion: 1, id, version, revision, cancelled, status: statusOf(graph, cancelled),
       ...(planHash && { planVersion: 2, planHash }),
       ...(stopReason && { stopReason }),
       steps: Object.freeze(order.map(step => Object.freeze({ ...step }))),
@@ -97,11 +86,9 @@ export function createWorkflow(options) {
   async function pump() {
     armDeadline();
     let dirty = false;
-    for (const step of order) {
-      if (step.status === "running") {
-        step.status = "unconfirmed";
-        dirty = true;
-      }
+    api.wf_recover();
+    function settle(step, status) {
+      if (!api.wf_settle(index.get(step.id), statuses.indexOf(status))) invalid();
     }
     try {
       while (true) {
@@ -110,52 +97,37 @@ export function createWorkflow(options) {
         while (results.length) {
           const { step, outcome } = results.shift();
           active.delete(step.id);
+          settle(step, outcome.status);
           if (step.status !== outcome.status) {
             Object.assign(step, outcome);
             dirty = true;
           }
         }
         const batch = [];
-        let exhausted;
+        const limit = api.wf_advance(cancelled, concurrency - active.size,
+          decision?.index ?? -1, decision?.allow ?? false);
+        const exhausted = [undefined, "step-limit", "cost-limit"][limit];
+        // Materialize proposals only. Dispatch still waits for save() below.
         for (const step of order) {
-          if (step.status !== "pending" && step.status !== "blocked") continue;
-          const eligibility = route(step, byId);
-          const next = cancelled ? "cancelled" : eligibility === "ready" ? "pending" : eligibility;
-          if (step.status !== next) {
-            step.status = next;
-            delete step.approval;
+          const i = index.get(step.id);
+          const status = statuses[api.wf_state(i)], approval = approvals[api.wf_approval(i)];
+          if (status !== step.status) {
+            if (status === "running") batch.push(step);
+            step.status = status;
             dirty = true;
           }
-          if (cancelled || eligibility !== "ready") continue;
-          if (gates.has(step.id) && !step.approval) {
-            step.approval = "pending";
+          if (approval !== step.approval) {
+            if (approval === undefined) delete step.approval;
+            else step.approval = approval;
+            if (approval === "approved" || approval === "denied") step.decisionRevision = committed.revision;
             dirty = true;
           }
-          if (active.size + batch.length >= concurrency || exhausted) continue;
-          if (step === decision?.step && decision.decision === "deny") {
-            step.approval = "denied";
-            step.decisionRevision = committed.revision;
-            step.status = "cancelled";
-            dirty = true;
-            continue;
-          }
-          if (admitted >= maxSteps) exhausted = "step-limit";
-          else if (reserved + (step.cost ?? 0) > maxCost) exhausted = "cost-limit";
-          if (exhausted) continue;
-          if (step.approval === "pending") {
-            if (step !== decision?.step) continue;
-            step.approval = "approved";
-            step.decisionRevision = committed.revision;
-          }
-          step.status = "running";
-          admitted++;
-          reserved += step.cost ?? 0;
-          dirty = true;
-          batch.push(step);
         }
         // Never skip an expensive eligible step to dispatch a later cheaper
         // one. Let already admitted work settle before closing the plan.
-        if (exhausted && !active.size && !batch.length) {
+        // Reconciliation queries already charged operations, even when the
+        // next new admission would exceed the remaining budget.
+        if (exhausted && !check.size && !active.size && !batch.length) {
           stop(exhausted);
           continue;
         }
@@ -171,6 +143,7 @@ export function createWorkflow(options) {
         checkDeadline();
         for (const step of batch) {
           if (stopping) {
+            settle(step, "cancelled");
             step.status = "cancelled";
             dirty = true;
           } else {

@@ -17,9 +17,8 @@ pub(crate) struct Projection {
     messages: Vec<(String, String)>,
     segment: u64,
     tools: tools::Tools,
-    plan_complete: bool,
+    plan: crate::plan::Plan,
     usage_revision: u64,
-    revision: u64,
 }
 impl Projection {
     pub fn new() -> Self {
@@ -28,9 +27,8 @@ impl Projection {
             messages: Vec::new(),
             segment: 0,
             tools: tools::Tools::default(),
-            plan_complete: false,
+            plan: crate::plan::Plan::new("agent-plan"),
             usage_revision: 0,
-            revision: 0,
         }
     }
     // ACP IDs are opaque. Complete messages in first-observed order, even
@@ -123,45 +121,16 @@ impl Projection {
                     .await?;
             }
             Some("plan") => {
-                self.revision += 1;
-                let steps = u["entries"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                    .map(|(i, entry)| {
-                        let status = match entry["status"].as_str() {
-                            Some("completed") => "succeeded",
-                            Some("in_progress") => "running",
-                            _ => "pending",
-                        };
-                        json!({"id":format!("step-{i}"), "label":entry["content"], "status":status})
-                    })
-                    .collect::<Vec<_>>();
-                self.plan_complete =
-                    !steps.is_empty() && steps.iter().all(|step| step["status"] == "succeeded");
-                s.emit(
-                    "activity.snapshot",
-                    json!({
-                        "activityId":"agent-plan", "revision":self.revision, "kind":"plan",
-                        "title":"Plan", "status":"running", "steps":steps
-                    }),
-                )
-                .await?;
+                self.plan
+                    .update(s, &u["entries"], "content", "in_progress")
+                    .await?;
             }
             _ => {}
         }
         Ok(())
     }
     pub async fn finish(self, s: &Session, outcome: &str) -> Result<()> {
-        // V1 has no "ended" status. A successful turn with unfinished
-        // steps is closed by the host using run.closed and the last plan.
-        if self.revision != 0 && (outcome != "succeeded" || self.plan_complete) {
-            s.emit("activity.delta", json!({
-                "activityId":"agent-plan", "baseRevision": self.revision, "revision": self.revision + 1,
-                "changes":{"status":outcome}
-            })).await?;
-        }
+        self.plan.finish(s, outcome).await?;
         for (id, text) in self.messages {
             s.emit(
                 "message.completed",

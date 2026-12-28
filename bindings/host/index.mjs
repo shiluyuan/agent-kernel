@@ -156,7 +156,8 @@ export async function createAgentHost({
               t.incomplete && outcome(fact) === "succeeded" ? "interrupted" : outcome(fact);
             await store.commit(lease, fact, [terminal(runId, status, t.incomplete)], {
               status,
-              nativeSessionId: settings.resume ? (bound ?? previous) : null,
+              // Only this turn's binding is evidence for a successful resume.
+              nativeSessionId: settings.resume ? (bound ?? null) : null,
             });
             t.settled = true;
             return;

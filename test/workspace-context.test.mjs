@@ -236,6 +236,14 @@ for (const db of databases) {
     },
   );
 }
+test("workspace reconstruction rejects another context source before reading memory", async () => {
+  const ctx = create({ memories: { contextRows: () => assert.fail("unexpected read") } });
+  for (const source of [{ nativeSessionId: "foreign" }, { contextPlan: {} }, { history: [] }])
+    await assert.rejects(ctx.prepare(me, ask(), {
+      execution: { ...settings.execution, ...source },
+    }), { code: "CONFLICT" });
+});
+
 test("a slow summarizer cannot publish a revoked preference or a session lost during preparation", async (t) => {
   const { a, ctx } = await pair(t, false);
   for (let i = 0; i < 7; i++) await append(a, me, i);

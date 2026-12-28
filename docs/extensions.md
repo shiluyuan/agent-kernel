@@ -49,7 +49,7 @@ const current = await client.listExtensions(query);
 await client.applyExtension(scope, current.revision, {op:"setEnabled", id:"create_task", enabled:false});
 ```
 
-宿主在 createKernelClient 的 invokeTool 回调中按 req.tool 分派，校验租户、用户和参数，按 req.operationId 在业务事务内去重并返回 succeeded、failed、denied 或 unknown。该回调与扩展定义分开，后端切换后仍使用同一个业务函数。管理注册表使用 Linux 本地文件锁、同目录原子替换和 fsync。registry_busy 可以短暂退避重试，revision_conflict 则应刷新。响应丢失后先查询当前状态。多台主机各用本地文件会得到独立目录。
+宿主在 createKernelClient 的 invokeTool 回调中按 req.tool 分派，校验租户、用户和参数，按 req.operationId 在业务事务内去重并返回 succeeded、failed、denied、cancelled 或 unknown。仅在业务系统确认取消时使用 cancelled。该回调与扩展定义分开，后端切换后仍使用同一个业务函数。管理注册表使用 Linux 本地文件锁、同目录原子替换和 fsync。registry_busy 可以短暂退避重试，revision_conflict 则应刷新。响应丢失后先查询当前状态。多台主机各用本地文件会得到独立目录。
 
 MCP 和 Skill 使用相同的 put、setEnabled 与 remove 操作。以下为两种定义示例。MCP 清单须与授权的服务器导出一致，尤其是 ACP 将整个服务器交给对端时。MCP 目前管理工具调用。
 

@@ -75,37 +75,11 @@ export function createPool(send) {
         await write({ op: "end", outcome });
       })().catch(fail);
     };
-    lane.inject = async (packet) => {
-      if (!lane.driver || !["ready", "running"].includes(lane.state))
-        return write({
-          op: "injection",
-          clientRequestId: packet.clientRequestId,
-          state: "rejected",
-        });
-      if (typeof lane.driver.injectPrompt !== "function")
-        return write({
-          op: "injection",
-          clientRequestId: packet.clientRequestId,
-          state: "rejected",
-        });
-      try {
-        const result = await lane.driver.injectPrompt(
-          packet.input,
-          packet.clientRequestId,
-        );
-        await write({
-          op: "injection",
-          clientRequestId: packet.clientRequestId,
-          state: result?.state ?? "deferred",
-        });
-      } catch {
-        await write({
-          op: "injection",
-          clientRequestId: packet.clientRequestId,
-          state: "rejected",
-        });
-      }
-    };
+    lane.inject = (packet) =>
+      lane.port.inject(
+        ["ready", "running"].includes(lane.state) ? lane.driver : undefined,
+        packet,
+      );
   }
 
   // Release runs independently of the input reader. A blocked turn must never

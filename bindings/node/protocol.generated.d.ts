@@ -35,6 +35,11 @@ export type RuntimeEventType =
   | "terminal.output"
   | "run.options";
 export type DriverCapability = "approval" | "steer" | "skills" | "callback-tools" | "mcp" | "stream" | "cancel" | "resume";
+export type HostToolReply = {
+  status: "succeeded" | "failed" | "denied" | "cancelled" | "unknown";
+  output?: unknown;
+  error?: string;
+};
 export type EvidenceKind = "test" | "lint" | "review" | "security" | "diff" | "model" | "custom";
 export type EvidenceStatus = "pending" | "passed" | "failed" | "unknown";
 export type DriverSessionStrategy = "shared" | "session" | "ephemeral";

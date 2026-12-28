@@ -4,17 +4,16 @@
 //! validates their shape and provides deterministic gate evaluation without
 //! knowing which harness produced the evidence.
 
+pub use crate::policy::contracts::EvidenceStatus;
+use crate::policy::contracts::{
+    self, Bucket, MAX_DETAILS_BYTES, MAX_GATE_REQUIREMENTS, MAX_ID, MAX_SUMMARY,
+};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const EVIDENCE_SCHEMA_VERSION: u32 = 1;
-const MAX_ID: usize = 256;
-const MAX_SUMMARY: usize = 4096;
-const MAX_DETAILS_BYTES: usize = 64 * 1024;
-const MAX_GATE_REQUIREMENTS: usize = 64;
-
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceKind {
@@ -27,54 +26,28 @@ pub enum EvidenceKind {
     Custom,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum EvidenceStatus {
-    Pending,
-    Passed,
-    Failed,
-    Unknown,
-}
-
-/// A single mapping for embedded Rust hosts and synchronous SDK checks.
-/// An unknown observation cannot grant a pass.
-#[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Bucket {
-    Passed,
-    Pending,
-    Failed,
-}
-
-impl EvidenceStatus {
-    fn bucket(&self) -> Bucket {
-        match self {
-            Self::Pending | Self::Unknown => Bucket::Pending,
-            Self::Passed => Bucket::Passed,
-            Self::Failed => Bucket::Failed,
-        }
-    }
-}
-
 pub(crate) fn manifest() -> Value {
     use EvidenceKind::*;
     use EvidenceStatus::*;
     let mut buckets = serde_json::json!({});
+    let mut codes = serde_json::json!({});
     for status in [Pending, Passed, Failed, Unknown] {
         let key = serde_json::json!(status);
+        codes[key.as_str().unwrap()] = serde_json::json!(status as u8);
         buckets[key.as_str().unwrap()] = serde_json::json!(status.bucket());
     }
     serde_json::json!({
         "schemaVersion": EVIDENCE_SCHEMA_VERSION,
         "kinds": [Test, Lint, Review, Security, Diff, Model, Custom],
-        "buckets": buckets,
+        "buckets": buckets, "codes": codes,
+        "bucketNames": [Bucket::Missing, Bucket::Passed, Bucket::Pending, Bucket::Failed],
         "maxId": MAX_ID, "maxSummary": MAX_SUMMARY,
         "maxDetailsBytes": MAX_DETAILS_BYTES, "maxRequirements": MAX_GATE_REQUIREMENTS
     })
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Evidence {
     pub schema_version: u32,
     pub id: String,
@@ -82,11 +55,20 @@ pub struct Evidence {
     pub status: EvidenceStatus,
     pub summary: String,
     pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "digest",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub digest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Value>,
     pub recorded_at_ms: u64,
+}
+
+// Absent is permitted, an explicitly supplied digest must be a string.
+fn digest<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(decoder).map(Some)
 }
 
 impl Evidence {
@@ -95,24 +77,28 @@ impl Evidence {
             self.schema_version == EVIDENCE_SCHEMA_VERSION,
             "unsupported evidence schema version"
         );
-        validate_text("evidence id", &self.id, MAX_ID)?;
-        validate_text("evidence summary", &self.summary, MAX_SUMMARY)?;
-        validate_text("evidence source", &self.source, MAX_ID)?;
+        validate_text("evidence id", &self.id, false)?;
+        validate_text("evidence summary", &self.summary, true)?;
+        validate_text("evidence source", &self.source, false)?;
         if let Some(digest) = &self.digest {
-            validate_text("evidence digest", digest, MAX_ID)?;
+            validate_text("evidence digest", digest, false)?;
         }
-        if let Some(details) = &self.details {
-            ensure!(
-                serde_json::to_vec(details)?.len() <= MAX_DETAILS_BYTES,
-                "evidence details exceed 64 KiB"
-            );
-        }
+        let details_len = self
+            .details
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()?
+            .map_or(0, |bytes| bytes.len());
+        ensure!(
+            contracts::evidence_record(self.recorded_at_ms, details_len),
+            "invalid evidence timestamp or details size"
+        );
         Ok(())
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EvidenceGate {
     pub schema_version: u32,
     pub id: String,
@@ -125,17 +111,23 @@ impl EvidenceGate {
             self.schema_version == EVIDENCE_SCHEMA_VERSION,
             "unsupported evidence gate schema version"
         );
-        validate_text("gate id", &self.id, MAX_ID)?;
+        validate_text("gate id", &self.id, false)?;
         ensure!(
-            !self.required_evidence.is_empty()
-                && self.required_evidence.len() <= MAX_GATE_REQUIREMENTS,
+            contracts::evidence_requirements(
+                self.required_evidence.len(),
+                self.required_evidence.len()
+            ),
             "evidence gate must contain between 1 and 64 requirements"
         );
         let mut seen = std::collections::BTreeSet::new();
         for evidence_id in &self.required_evidence {
-            validate_text("gate evidence id", evidence_id, MAX_ID)?;
-            ensure!(seen.insert(evidence_id), "duplicate evidence in gate");
+            validate_text("gate evidence id", evidence_id, false)?;
+            seen.insert(evidence_id);
         }
+        ensure!(
+            contracts::evidence_requirements(self.required_evidence.len(), seen.len()),
+            "duplicate evidence in gate"
+        );
         Ok(())
     }
 }
@@ -164,25 +156,33 @@ impl EvidenceGate {
             pending: Vec::new(),
             failed: Vec::new(),
         };
-        for evidence_id in &self.required_evidence {
-            match evidence.get(evidence_id) {
-                None => result.missing.push(evidence_id.clone()),
-                Some(evidence) => match evidence.status.bucket() {
-                    Bucket::Passed => {}
-                    Bucket::Pending => result.pending.push(evidence_id.clone()),
-                    Bucket::Failed => result.failed.push(evidence_id.clone()),
-                },
+        let mut rows: Vec<_> = self
+            .required_evidence
+            .iter()
+            .map(|id| evidence.get(id).map_or(0, |r| r.status as u8))
+            .collect();
+        result.passed = contracts::evaluate_gate(&mut rows);
+        for (id, bucket) in self.required_evidence.iter().zip(rows) {
+            if bucket == Bucket::Missing as u8 {
+                result.missing.push(id.clone());
+            } else if bucket == Bucket::Pending as u8 {
+                result.pending.push(id.clone());
+            } else if bucket == Bucket::Failed as u8 {
+                result.failed.push(id.clone());
             }
         }
-        result.passed =
-            result.missing.is_empty() && result.pending.is_empty() && result.failed.is_empty();
         Ok(result)
     }
 }
 
-fn validate_text(label: &str, value: &str, max: usize) -> Result<()> {
+fn validate_text(label: &str, value: &str, summary: bool) -> Result<()> {
     ensure!(
-        !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control),
+        contracts::evidence_text(
+            value.len(),
+            summary,
+            value.trim().is_empty(),
+            value.chars().any(char::is_control)
+        ),
         "invalid {label}"
     );
     Ok(())
@@ -259,6 +259,25 @@ mod tests {
             ("review".into(), evidence("review", EvidenceStatus::Passed)),
         ]);
         assert!(gate.evaluate(&records).unwrap().passed);
+    }
+
+    #[test]
+    fn portable_record_and_gate_reject_fields_the_sdk_cannot_represent() {
+        let mut record = evidence("tests", EvidenceStatus::Passed);
+        let mut wire = serde_json::json!(record);
+        for field in ["digest", "extra"] {
+            wire[field] = Value::Null;
+            assert!(serde_json::from_value::<Evidence>(wire.clone()).is_err());
+            wire.as_object_mut().unwrap().remove(field);
+        }
+        record.recorded_at_ms = contracts::MAX_SAFE_MS;
+        assert!(record.validate().is_ok());
+        record.recorded_at_ms += 1;
+        assert!(record.validate().is_err());
+        let unknown = serde_json::json!({
+            "schemaVersion":1, "id":"g", "requiredEvidence":["tests"], "extra":true
+        });
+        assert!(serde_json::from_value::<EvidenceGate>(unknown).is_err());
     }
 
     #[test]

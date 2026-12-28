@@ -5,10 +5,37 @@ import { resolve } from "node:path";
 import { policy } from "./rust-policy.mjs";
 import { digest, fail, id, key, scope } from "./store-values.mjs";
 
-// The worker reads program.env from its configuration file. Only the keys
-// explicitly inherited by the selected program and credential are additional
-// inputs. A client implementation without a config file supplies its own
-// service/account generation via resumeRevision.
+// Match model::resolve, including legacy model aliases and gateway overrides.
+// Keep this projection private. Neither the configuration nor environment
+// values are sent to Wasm, persisted in the ledger or returned in an error.
+function modelBinding(config, spec, names) {
+  const requested = spec.modelRef ?? spec.model;
+  if (requested == null) return null;
+  const profiles = config.modelProfiles ?? {};
+  const profile = Object.hasOwn(profiles, requested) ? profiles[requested] : null;
+  const provider = spec.providerRef ?? profile?.gateway;
+  const gateways = config.modelGateways ?? {};
+  let gateway = null;
+  if (provider != null) {
+    if (!Object.hasOwn(gateways, provider)) fail();
+    gateway = gateways[provider];
+    for (const name of gateway.inheritEnv ?? []) names.add(name);
+    if (gateway.credentialRef != null)
+      for (const name of config.credentials?.[gateway.credentialRef] ?? []) names.add(name);
+    // Config::prepare also reads this source independently of inheritEnv.
+    if (gateway.apiKeyEnv && ["codex", "dsh", "claude"].includes(spec.backend))
+      names.add(gateway.apiKeyEnv);
+  }
+  return {
+    model: profile?.model ?? requested,
+    reasoningEffort: spec.reasoningEffort ?? profile?.defaultReasoningEffort ?? null,
+    provider: provider ?? null,
+    gateway,
+  };
+}
+
+// Clients without a configuration file supply their own service/account
+// generation via resumeRevision.
 async function route(client, spec) {
   if (!client.config) return digest(JSON.parse(JSON.stringify(client.env ?? {})));
   try {
@@ -23,12 +50,14 @@ async function route(client, spec) {
     const names = new Set(program.inheritEnv ?? []);
     if (spec.credentialRef)
       for (const name of config.credentials[spec.credentialRef]) names.add(name);
+    const model = modelBinding(config, spec, names);
     // DSH steering grants are per execution. They do not identify the engine
     // account, and retaining their values would block every subsequent turn.
     if (spec.backend === "dsh") {
       for (const name of ["AGENT_KERNEL_DSH_STEER_PORT", "AGENT_KERNEL_DSH_STEER_TOKEN"]) {
         names.delete(name);
         if (program.env) delete program.env[name];
+        if (model?.gateway?.env) delete model.gateway.env[name];
       }
     }
     const inherited = [...names].sort().map((name) => [name, client.env[name] ?? null]);
@@ -37,7 +66,11 @@ async function route(client, spec) {
     if (!policy) fail();
     // Other engines, workspaces, policies and global timeouts can change
     // independently without invalidating this session's verified route.
-    return digest([workspace, selected, policy, inherited]);
+    const inputs = [workspace, selected, policy, inherited];
+    // An old model binding has no proof of which wire model or gateway ran.
+    // Preserve existing bindings only for routes without a model selector.
+    if (model) inputs.push(model);
+    return digest(inputs);
   } catch {
     // JSON parser errors can contain raw config fragments.
     fail("DENIED");

@@ -245,19 +245,21 @@ export function createRouteMultiplexer({
     if (!inSession) sessions.set(sessionId, new Set([lane]));
     else inSession.add(lane);
     try {
-      lane.route = await createRoute({
-        laneId: lane.id,
-        lease,
-        profile: lane.profile,
-        signal: lane.controller.signal,
-        context: lane.context,
+      await interruptible(lane.controller.signal, async () => {
+        lane.route = await createRoute({
+          laneId: lane.id,
+          lease,
+          profile: lane.profile,
+          signal: lane.controller.signal,
+          context: lane.context,
+        });
+        if (!lane.route || typeof lane.route !== "object")
+          throw new TypeError("createRoute must return a route object");
+        // A provider may finish after rotation or shutdown has detached open().
+        // Dispose it here without waiting for that provider to unblock a new lane.
+        if (lane.closeRequested)
+          await lane.route.close?.(lane.closeRequested, lane.context);
       });
-      if (!lane.route || typeof lane.route !== "object")
-        throw new TypeError("createRoute must return a route object");
-      if (lane.closeRequested) {
-        await Promise.resolve(lane.route.close?.(lane.closeRequested, lane.context)).catch(() => {});
-        throw lane.closeRequested;
-      }
       ensureCurrent(lane, "route setup");
     } catch (e) {
       lane.state = "closed";
@@ -293,9 +295,9 @@ export function createRouteMultiplexer({
         const cause = reason instanceof Error ? reason : routeError("RUNTIME_CANCELLED", String(reason));
         lane.state = "cancelled";
         lane.controller.abort(cause);
-        const routeCancel = lane.route?.cancel;
-        if (typeof routeCancel === "function")
-          void Promise.resolve(routeCancel(cause, lane.context)).catch(() => {});
+        // Cancellation is best effort, including synchronous provider errors.
+        // Preserve the receiver and always release the lane via closeRoute.
+        void Promise.resolve().then(() => lane.route?.cancel?.(cause, lane.context)).catch(() => {});
         return closeRoute(lane, cause);
       },
       close(reason = "closed") {

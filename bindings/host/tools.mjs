@@ -1,3 +1,4 @@
+import { validToolReply, toolReplyStatuses } from "./contracts.generated.mjs";
 import { unavailable } from "./results-data.mjs";
 
 // A lost response is not proof that a side effect failed. Keep the original
@@ -21,7 +22,9 @@ export function createToolHandler(store, lease, invoke) {
     if (!receipt.claimed) {
       if (receipt.status === "pending" || receipt.status === "unknown")
         return unknown();
-      return receipt.result ?? unknown();
+      return validToolReply(receipt.result) && receipt.result.status === receipt.status
+        ? receipt.result
+        : unknown();
     }
     let onAbort;
     let result, large;
@@ -36,19 +39,16 @@ export function createToolHandler(store, lease, invoke) {
           invoke(call, signal, lease),
           cancelled,
         ]);
-        if (
-          signal.aborted ||
-          !["succeeded", "failed", "denied", "unknown"].includes(
-            returned?.status,
-          )
-        )
+        // An explicit cancellation receipt is authoritative. A signal alone
+        // cannot prove that an external effect was cancelled before commit.
+        if (signal.aborted || !toolReplyStatuses.includes(returned?.status))
           result = unknown();
         else {
           // Persist the same JSON value the Kernel receives, never a mutable
           // object or an oversized result that cannot cross the RPC boundary.
           const json = JSON.stringify(returned);
           const copy = JSON.parse(json);
-          if (copy?.status !== returned.status) result = unknown();
+          if (!validToolReply(copy) || copy.status !== returned.status) result = unknown();
           else if (Buffer.byteLength(json) <= 512 * 1024) result = copy;
           else {
             result = unavailable(copy.status);

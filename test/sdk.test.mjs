@@ -21,11 +21,13 @@ for (const mode of [
   "dsh-responses",
   "dsh-host",
   "dsh-host-denied",
+  "dsh-host-cancelled",
   "claude-rejected",
   "dsh-image",
   "claude-image",
 ]) {
   const hosted = mode.startsWith("dsh-host");
+  const disposition = mode.startsWith("dsh-host-") ? mode.slice("dsh-host-".length) : "succeeded";
   const ask = mode === "dsh-questions";
   const responses = mode === "dsh-responses" || mode === "dsh-image";
   const engine = mode.startsWith("dsh")
@@ -131,8 +133,8 @@ for (const mode of [
         config: path,
         invokeTool(p) {
           calls.push(p);
-          return mode === "dsh-host-denied"
-            ? { status: "denied", error: "Denied" }
+          return disposition !== "succeeded"
+            ? { status: disposition, error: "Private host detail" }
             : { status: "succeeded", output: "host-result-41" };
         },
         commitEvent: async (e) => {
@@ -242,14 +244,11 @@ for (const mode of [
             (r) => r.hostInstruction && r.tools.includes("lookup"),
           ),
         );
-        assert.ok(
-          events.some(
-            (e) =>
-              e.type === "tool.completed" &&
-              e.data.status ===
-                (mode.endsWith("denied") ? "denied" : "succeeded"),
-          ),
-        );
+        const results = events.filter((e) => e.type === "tool.completed");
+        assert.equal(results.length, 1);
+        assert.equal(results[0].data.name, "lookup");
+        assert.equal(results[0].data.status, disposition);
+        assert.doesNotMatch(JSON.stringify(events), /Private host detail/);
         if (mode === "dsh-host")
           assert.ok(api.requests.some((r) => r.receivedOutput));
       }

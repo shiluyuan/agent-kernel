@@ -425,3 +425,80 @@ test("continuation rejects actor changes before switching or inheriting host cal
   for (const key of ["agentRef", "botRef", "tools"]) assert.ok(!Object.hasOwn(starts[0], key));
   await manager.close();
 });
+
+test("switch validates the resolved route before releasing the old client and resolves once", async () => {
+  let resolves = 0, closes = 0;
+  const routes = [];
+  let result;
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/original", env: {}, maxSessions: 1,
+    routeForProfile() {
+      resolves++;
+      if (result instanceof Error) throw result;
+      return result;
+    },
+    createClient({ config }) {
+      routes.push(config);
+      return { async start() {}, async close() { closes++; } };
+    },
+  });
+  const current = await manager.open({ profile: profile("s"), commitEvent() {} });
+  const options = { profile: profile("s", "rev-2"), history: [], start: { input: "go" } };
+  await assert.rejects(manager.continue(current, {
+    ...options, runtimeSignal: AbortSignal.abort(),
+  }), { code: "RUNTIME_CANCELLED" });
+  assert.equal(resolves, 1);
+  for (const route of [
+    null, [], { binary: " " }, { config: 1 }, { config: "/x\0" }, { env: [] },
+    { env: { "bad=name": "value" } }, { env: { X: 42 } },
+  ]) await assert.rejects(manager.switch(current, { ...options, route }), TypeError);
+  for (result of [null, [], { binary: "" }, { config: null }, { env: "invalid" }])
+    await assert.rejects(manager.switch(current, options), TypeError);
+  result = Error("offline");
+  await assert.rejects(manager.switch(current, options), /offline/);
+  assert.equal(closes, 0);
+  assert.equal(manager.stats().active, 1);
+  assert.deepEqual(routes, ["/original"]);
+  const before = resolves;
+  result = { config: "/next" };
+  await manager.switch(current, options);
+  assert.equal(resolves, before + 1);
+  assert.equal(closes, 1);
+  assert.deepEqual(routes, ["/original", "/next"]);
+  await manager.close();
+});
+
+test("cancellation and close detach a stalled route resolver without leaking reservations",
+  { timeout: 2000 }, async () => {
+    let closes = 0;
+    let gate;
+    const manager = createRuntimeManager({
+      runtimePool: fakePool(), binary: "/kernel", config: "/config", env: {},
+      routeForProfile: () => gate?.promise,
+      createClient: () => ({ async close() { closes++; } }),
+    });
+    const current = await manager.open({ profile: profile("s"), commitEvent() {} });
+    const options = { profile: profile("s", "rev-2"), history: [], start: { input: "go" } };
+    const abort = new AbortController();
+    gate = Promise.withResolvers();
+    const pending = manager.switch(current, { ...options, runtimeSignal: abort.signal });
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(manager.continue(current, options), { code: "RUNTIME_SESSION_BUSY" });
+    abort.abort();
+    await assert.rejects(pending, { code: "RUNTIME_CANCELLED" });
+    assert.equal(closes, 0);
+    assert.equal(manager.stats().active, 1);
+    gate.reject(Error("late failure"));
+    gate = Promise.withResolvers();
+    const switching = manager.continue(current, options);
+    const opening = manager.open({ profile: profile("another"), commitEvent() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    await Promise.all([
+      assert.rejects(switching, { code: "RUNTIME_MANAGER_CLOSED" }),
+      assert.rejects(opening, { code: "RUNTIME_MANAGER_CLOSED" }),
+      manager.close(),
+    ]);
+    gate.resolve({ config: "/stale" });
+    assert.equal(manager.stats().sessions, 0);
+    assert.equal(closes, 1);
+  });

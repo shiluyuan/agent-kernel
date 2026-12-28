@@ -3,7 +3,7 @@ import type {
 } from "./protocol.generated.js";
 export type {
   Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
-  ContextPlan, ContextReport, RuntimeEventType,
+  ContextPlan, ContextReport, RuntimeEventType, HostToolReply,
 } from "./protocol.generated.js";
 export interface RuntimeEvent {
   eventVersion: 1;

@@ -99,7 +99,8 @@ async function rig(store) {
           };
           finish = async (outcome, cleanup = "confirmed") =>
             end.resolve(await send("run.closed", { outcome, cleanup }));
-          await send("runtime.session_bound", { nativeSessionId });
+          if (spec.input !== "missing-binding")
+            await send("runtime.session_bound", { nativeSessionId });
           await send("run.input_accepted", {});
           calls.push({ spec, nativeSessionId, options });
           if (spec.input === "wait") return;
@@ -283,6 +284,74 @@ for (const db of databases) {
     }
   });
 }
+
+test("a successful resume without a new binding event fences the previous ID", async (t) => {
+  const { a } = await pair(t, false);
+  const { host, turn, settings, calls } = await rig(a);
+  try {
+    const first = await turn();
+    assert.equal((await turn("missing-binding")).spec.nativeSessionId, first.nativeSessionId);
+    await assert.rejects(host.start(scope, next()), conflict);
+    assert.equal(calls.length, 2);
+    settings.resetNativeSession = true;
+    assert.equal((await turn()).spec.nativeSessionId, undefined);
+  } finally {
+    await host.close();
+  }
+});
+
+test("native routes bind the selected model, effective gateway and inherited environment", async (t) => {
+  const { a } = await pair(t, false);
+  const { host, turn, settings, calls } = await rig(a);
+  const dir = await mkdtemp(join(tmpdir(), "host-model-"));
+  const file = join(dir, "config.json");
+  const gateway = {
+    baseUrl: "https://test.invalid", inheritEnv: ["REGION"],
+    credentialRef: "route", apiKeyEnv: "SOURCE",
+  };
+  const config = {
+    backends: { dsh: { command: "fixture" } },
+    workspaces: { root: dir }, policies: { default: {} },
+    credentials: { internal: [], route: ["ACCOUNT"] },
+    modelProfiles: { stable: { model: "wire-a", gateway: "main", defaultReasoningEffort: "low" } },
+    modelGateways: { main: gateway, other: { baseUrl: "https://other.invalid" } },
+  };
+  const env = { REGION: "east", SOURCE: "fixture", ACCOUNT: "first" };
+  Object.assign(settings.clientOptions, { config: file, env });
+  const write = () => writeFile(file, JSON.stringify(config));
+  try {
+    for (const route of [{ model: "stable" }, { modelRef: "stable", providerRef: "main" }]) {
+      settings.execution = { ...settings.execution, ...route };
+      settings.resetNativeSession = true;
+      await write();
+      const first = await turn();
+      settings.resetNativeSession = false;
+      for (const [obj, key, change] of [
+        [config.modelProfiles.stable, "model", "wire-b"],
+        [config.modelProfiles.stable, "defaultReasoningEffort", "high"],
+        [gateway, "baseUrl", "https://changed.invalid"],
+        [gateway, "env", { REGION_HINT: "new" }],
+        [env, "REGION", "west"],
+        [env, "ACCOUNT", "second"],
+        [env, "SOURCE", "rotated"],
+      ]) {
+        const prior = obj[key];
+        obj[key] = change;
+        await write();
+        await assert.rejects(host.start(scope, next()), conflict);
+        obj[key] = prior;
+      }
+      config.modelGateways.other.baseUrl += "/unrelated";
+      if (route.providerRef) config.modelProfiles.stable.gateway = "other";
+      await write();
+      assert.equal((await turn()).spec.nativeSessionId, first.nativeSessionId);
+    }
+    assert.equal(calls.length, 4);
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("host admits authorized replay without accepting an alternate native ID", async (t) => {
   const { a } = await pair(t, false);

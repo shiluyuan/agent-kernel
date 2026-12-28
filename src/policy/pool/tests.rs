@@ -108,6 +108,17 @@ fn reaching_max_uses_reserves_the_worker_until_physical_exit() {
 }
 
 #[test]
+fn ephemeral_request_never_uses_a_warm_slot_even_with_the_same_route() {
+    let mut pool = HostPool::new(limits());
+    start(&mut pool, request(1, 1, 1, 1), 1, 0);
+    let mut one_use = request(2, 1, 2, 1);
+    one_use.ephemeral = true;
+    start(&mut pool, one_use, 2, 1);
+    assert!(pool.retiring(2));
+    assert!(!pool.retiring(1));
+}
+
+#[test]
 fn an_early_ephemeral_exit_does_not_release_its_session_twice() {
     let mut pool = HostPool::new(limits());
     let mut first = request(1, 1, 1, 1);

@@ -14,6 +14,7 @@ function text(value, name, max = 256) {
 function resourceRef(value) {
   const ref = text(value, "ref", 512);
   if (
+    ref !== ref.trim() ||
     isAbsolute(ref) ||
     win32.isAbsolute(ref) ||
     ref.startsWith("/") ||
@@ -29,7 +30,7 @@ function resourceRef(value) {
   return ref;
 }
 
-function normalizeResource(resource) {
+function normalizeResource(resource, { bundle = false } = {}) {
   if (!resource || typeof resource !== "object" || Array.isArray(resource))
     throw new TypeError("Invalid session resource");
   const allowed = new Set(["kind", "ref", "access", "revision"]);
@@ -37,7 +38,10 @@ function normalizeResource(resource) {
     if (!allowed.has(key)) throw new TypeError(`Unknown session resource field ${key}`);
   }
   const kind = text(resource.kind, "kind");
-  if (!kinds.has(kind)) throw new TypeError("Unsupported session resource kind");
+  if (!bundle && !kinds.has(kind)) throw new TypeError("Unsupported session resource kind");
+  // Bundle v1 allows product-defined kinds and bounds references at 256.
+  // Session snapshots are restricted to the built-in kinds and allow 512.
+  if (bundle) text(resource.ref, "ref", 256);
   const access = resource.access ?? "read_only";
   if (!accesses.has(access)) throw new TypeError("Unsupported session resource access");
   return Object.freeze({
@@ -50,11 +54,13 @@ function normalizeResource(resource) {
   });
 }
 
-function normalizeResources(resources) {
+function normalizeResources(resources, options) {
   if (!Array.isArray(resources) || resources.length > 64)
     throw new TypeError("Invalid session resources");
-  const normalized = resources.map(normalizeResource);
-  const ids = normalized.map((resource) => `${resource.kind}:${resource.ref}`);
+  const normalized = [];
+  for (let i = 0, n = resources.length; i < n; i++)
+    normalized.push(normalizeResource(resources[i], options));
+  const ids = normalized.map(({ kind, ref }) => JSON.stringify([kind, ref]));
   if (new Set(ids).size !== ids.length)
     throw new TypeError("Duplicate session resource");
   return Object.freeze(normalized);

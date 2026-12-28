@@ -51,6 +51,6 @@ DSH 可以使用宿主提供的可移植技能。直接发送原生 `skills` 要
 - MCP server、callback 实现、Skill 文件路径和凭据继续由可信 policy/extension registry 管理。
 - `triggers[].enabled` 只能使用布尔值或省略。字符串 `"false"` 会在校验时被拒绝。
 - `hashAgentBundle` 对规范化 JSON 计算确定性 SHA-256，适合审计、缓存和发布校验。
-- `resources` 描述会话需要的仓库、数据集、文件或沙箱，资源权限与 Agent capability 分离。
+- `resources` 描述会话需要的仓库、数据集、文件或沙箱，资源权限与 Agent capability 分离。导入、预览和导出与[会话资源](session-resources.md)共用逻辑引用检查，同一类型和 ID 只能出现一次。Bundle v1 仍支持产品自定义类型。将这类资源交给会话管理器前，宿主需要把它们映射到受支持的类型。
 
 这使 Ark、Loom 和 MRI Data Agent 可以共享同一份组装协议，只替换产品身份、业务 callback 和服务端 policy。

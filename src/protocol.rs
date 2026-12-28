@@ -1,6 +1,8 @@
 //! Adapter inventory and canonical run transitions shared by the Rust worker
 //! and generated SDKs. Inventory is an upper bound. Always preflight the run.
-use anyhow::{Result, bail, ensure};
+pub use crate::policy::contracts::Phase;
+use crate::policy::contracts::{EARLY, PHASE_ERRORS, PHASES, QUESTION_KINDS, TRANSITIONS};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -118,52 +120,11 @@ pub fn driver(backend: &str) -> Option<&'static DriverDescriptor> {
         .find(|d| d.backend == backend && (backend != "acp-v2" || cfg!(feature = "acp-v2")))
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Phase {
-    #[default]
-    Idle,
-    Running,
-    Ended,
-    Closed,
-}
-
-use Phase::*;
-// A turn may be cancelled or denied admission before a harness reads its input.
-// Only a successful outcome absolutely requires acceptance. Adapters may close
-// on a transport error without reporting a native end.
-const EARLY: &[&str] = &["failed", "cancelled", "interrupted"];
-const TRANSITIONS: &[(Phase, &str, Phase)] = &[
-    (Idle, "run.input_accepted", Running),
-    (Running, "run.native_ended", Ended),
-    (Idle, "run.closed", Closed),
-    (Running, "run.closed", Closed),
-    (Ended, "run.closed", Closed),
-];
 impl Phase {
-    /// Move only on a new, validated event. A duplicate replay is a no-op
-    /// handled by the host store, before invoking this method.
+    /// Replay and payload validation happen before advancing the phase.
     pub fn advance(self, kind: &str, data: &Value) -> Result<Self> {
-        ensure!(self != Closed, "runtime_event_after_close");
-        if self == Idle && kind == "run.closed" {
-            ensure!(
-                data["outcome"].as_str().is_some_and(|v| EARLY.contains(&v)),
-                "runtime_close_before_input"
-            );
-        }
-        if kind == "run.native_ended" && self == Idle {
-            bail!("runtime_native_end_before_input");
-        }
-        for &(from, event, to) in TRANSITIONS {
-            if event == kind && from == self {
-                return Ok(to);
-            }
-        }
-        ensure!(
-            !TRANSITIONS.iter().any(|t| t.1 == kind),
-            "runtime_invalid_transition"
-        );
-        Ok(self)
+        let early = data["outcome"].as_str().is_some_and(|v| EARLY.contains(&v));
+        self.transition(kind, early).map_err(anyhow::Error::msg)
     }
 }
 
@@ -228,7 +189,7 @@ pub fn manifest() -> Value {
         "version":schema["properties"]["eventVersion"]["const"], "drivers":drivers,
         "events":schema["properties"]["type"]["enum"], "closeOutcomes":closure,
         "toolStatuses":schema["$defs"]["tool.completed"]["properties"]["status"]["enum"],
-        "transitions":TRANSITIONS, "earlyOutcomes":EARLY,
+        "transitions":TRANSITIONS, "earlyOutcomes":EARLY, "phases":PHASES, "phaseErrors":PHASE_ERRORS,
         "executionTimeoutSeconds":{"min":bounds.start(), "max":bounds.end(), "default":crate::config::default_timeout()},
         "historyLimits":{
             "maxBytes":crate::policy::context::HISTORY_BYTES,
@@ -238,6 +199,6 @@ pub fn manifest() -> Value {
         },
         "serverLimits":crate::server::limit_manifest(),
         "serverChannelReserve":crate::server::CHANNEL_RESERVE,
-        "evidence":crate::evidence::manifest(),
+        "evidence":crate::evidence::manifest(), "questionKinds":QUESTION_KINDS,
     })
 }

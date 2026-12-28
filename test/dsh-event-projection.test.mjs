@@ -1,53 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import test from "node:test";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { runProjection } from "./fixtures/bridge-projection.mjs";
 
 const fixture = resolve(import.meta.dirname, "fixtures/dsh-projection.mjs");
 const bridge = resolve(import.meta.dirname, "../bridges/sdk-node/bridge.mjs");
 const args = ["--import", fixture, bridge];
 
-async function run(t, input, backend = "dsh", peer = args) {
-  const root = await mkdtemp(join(tmpdir(), "kernel-dsh-projection-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const config = join(root, "config.json");
-  await writeFile(
-    config,
-    JSON.stringify({
-      workspaces: { w: root },
-      backends: { [backend]: { command: process.execPath, args: peer } },
-      policies: { p: { backends: [backend], workspaces: ["w"] } },
-      timeoutSeconds: 10,
-    }),
-  );
-  const events = [];
-  const client = await createKernelClient({
-    binary: resolve(process.env.KERNEL_BIN ?? "target/debug/agent-kernel"),
-    config,
-    commitEvent(e) {
-      events.push(e);
-    },
-  });
-  t.after(() => client.close());
-  await client.start({
-    executionId: "e",
-    runId: "r",
-    epoch: "1",
-    sessionId: "s",
-    workspaceRef: "w",
-    policyRef: "p",
-    requiredCapabilities: [],
-    input,
-    backend,
-  });
-  const end = await client.completion;
-  assert.equal(end.data.cleanup, "confirmed");
-  assert.doesNotMatch(JSON.stringify(events), /PRIVATE|xxxxxx/);
-  return { events, outcome: end.data.outcome };
-}
+const run = (t, input, backend = "dsh", peer = args) =>
+  runProjection(t, input, backend, peer);
 
 test("DSH SDK notifications pass through the real bridge and Rust projection once", async (t) => {
   const { events, outcome } = await run(t, "completed");
@@ -100,12 +62,13 @@ test("Rust owns DSH finish reasons and explicit length diagnostics", async (t) =
 });
 
 test("a new DSH bridge rejects an old worker and keeps raw SDK payloads private", () => {
-  function packets(dshProjection) {
+  function packets(dshProjection, toolProjection = 1) {
     const prepare = {
       op: "prepare",
       version: 1,
       backend: "dsh",
       dshProjection,
+      toolProjection,
       cwd: process.cwd(),
       capabilities: [],
       tools: [],
@@ -129,6 +92,7 @@ test("a new DSH bridge rejects an old worker and keeps raw SDK payloads private"
     packets().map((p) => p.op),
     ["error"],
   );
+  assert.deepEqual(packets(1, 0).map((p) => p.op), ["error"]);
   const frames = packets(1);
   assert.equal(frames[0].op, "ready");
   assert.ok(frames.some((p) => p.op === "dsh.notice" && p.type === "step/end"));

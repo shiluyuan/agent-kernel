@@ -6,7 +6,11 @@ import { fileURLToPath } from "node:url";
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(cwd);
 mkdirSync("target", { recursive: true });
-for (const [binding, modules] of [["host", ["context", "session"]], ["node", ["context", "pool"]]]) {
+const policies = {
+  host: ["context", "contracts", "memory", "session"],
+  node: ["context", "contracts", "pool", "provider", "workflow"],
+};
+for (const [binding, modules] of Object.entries(policies)) {
   const out = "target/kernel-" + binding + "-" + process.pid + ".wasm";
   try {
     execFileSync("rustc", [

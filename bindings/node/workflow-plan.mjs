@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
+import { newPolicy } from "./rust-policy.mjs";
 
-const outcomes = new Set(["succeeded", "failed", "cancelled", "unconfirmed"]);
+// Wire order of the private numeric workflow ABI. IDs, receipt references,
+// signatures and storage revisions are opaque to the state machine.
+const statuses = ["pending", "running", "succeeded", "failed", "cancelled", "unconfirmed", "skipped", "blocked"];
+const approvals = [undefined, "pending", "approved", "denied"];
+
+const outcomes = new Set(statuses.slice(2, 6));
 const invalid = () => { throw new TypeError("Invalid workflow plan or snapshot"); };
 function identifier(s) {
   if (typeof s !== "string" || !s.trim() || s.length > 512) invalid();
@@ -89,53 +95,38 @@ function plan({ id, version, steps, planVersion = 1, maxSteps, maxCost, deadline
   }
   for (const { dependsOn } of steps)
     if (dependsOn?.some(key => !sources.has(key))) invalid();
-  const visiting = new Set(), done = new Set();
-  function visit(key) {
-    if (done.has(key)) return;
-    if (visiting.has(key) || !byId.has(key)) invalid();
-    visiting.add(key);
-    const step = byId.get(key);
-    for (const dependency of step.dependsOn) visit(dependency);
-    visiting.delete(key);
-    done.add(key);
-    order.push(step);
+  const api = newPolicy();
+  const rows = Array.from(byId.values());
+  const index = new Map(rows.map((step, i) => [step.id, i]));
+  for (const step of rows) {
+    api.wf_node(step.cost ?? 0, gates.has(step.id));
+    for (const key of step.dependsOn)
+      api.wf_edge(index.get(key), step.when?.stepId === key ? statuses.indexOf(step.when.outcome) : -1);
   }
-  for (const key of byId.keys()) visit(key);
+  if (!api.wf_build(maxSteps ?? 512, maxCost ?? Number.MAX_SAFE_INTEGER)) invalid();
+  for (let i = 0; i < rows.length; i++) order.push(rows[api.wf_order(i)]);
   const planHash = controlled ? hash([2, id, version, maxSteps, maxCost, deadlineMs,
     order.map(step => [step, gates.has(step.id)])]) : undefined;
   for (const step of order) {
     step.operationId = controlled ? hash([2, planHash, step.id]) : hash([id, version, step.id]);
     step.status = "pending";
   }
-  return { byId, order, gates, planHash };
+  return { byId, order, api, index, planHash };
 }
 
-function statusOf(rows, cancelled) {
-  if (rows.some(s => s.status === "running" || s.status === "pending"))
-    return cancelled ? "cancelling" : "running";
-  if (rows.some(s => s.status === "unconfirmed")) return "unconfirmed";
-  if (rows.some(s => s.status === "failed")) return "failed";
-  if (rows.some(s => s.status === "cancelled")) return "cancelled";
-  return "succeeded";
+function statusOf({ api }, cancelled) {
+  const status = statuses[api.wf_status()];
+  return cancelled && status === "running" ? "cancelling" : status;
 }
 
-// Only a confirmed opposite outcome skips a route. Missing receipts block
-// both routes until reconciliation. Skips propagate to the entire branch.
-function route(step, byId) {
-  let state = "ready";
-  for (const key of step.dependsOn) {
-    const { status } = byId.get(key);
-    if (status === "skipped") return "skipped";
-    if (step.when?.stepId === key && ["failed", "succeeded"].includes(status)) {
-      if (status !== step.when.outcome) return "skipped";
-    } else if (status === "pending" || status === "running") {
-      if (state === "ready") state = "pending";
-    } else if (status !== "succeeded") state = "blocked";
-  }
-  return state;
+function load({ api, order, index }, cancelled) {
+  for (const step of order)
+    if (!api.wf_load(index.get(step.id), statuses.indexOf(step.status), approvals.indexOf(step.approval))) invalid();
+  if (!api.wf_restore(cancelled)) invalid();
 }
+
 function restore(snapshot, { id, version, maxSteps, maxCost, deadlineMs }, graph) {
-  const { byId, order, gates, planHash } = graph;
+  const { order, planHash } = graph;
   const header = ["schemaVersion", "id", "version", "revision", "cancelled", "status", "steps"];
   const row = ["id", "operationId", "dependsOn", "resultRef", "status"];
   if (planHash) {
@@ -161,33 +152,21 @@ function restore(snapshot, { id, version, maxSteps, maxCost, deadlineMs }, graph
         saved.cost !== step.cost || when?.stepId !== step.when?.stepId ||
         when?.outcome !== step.when?.outcome || saved.dependsOn.length !== step.dependsOn.length ||
         step.dependsOn.some((key, j) => saved.dependsOn[j] !== key)) invalid();
-    const eligibility = route(step, byId);
     const { status, approval, decisionRevision } = saved;
     if (outcomes.has(status)) Object.assign(step, receipt(saved));
     else {
       if (saved.resultRef !== undefined) invalid();
       step.status = status;
     }
-    const stopped = status === "cancelled" && snapshot.cancelled;
-    if (status === "pending") {
-      if (snapshot.cancelled || !["ready", "pending"].includes(eligibility)) invalid();
-    } else if (status === "blocked" || status === "skipped") {
-      if (eligibility !== status || (status === "blocked" && snapshot.cancelled)) invalid();
-    } else if (!(outcomes.has(status) || status === "running") ||
-               (!stopped && eligibility !== "ready")) invalid();
-    if (gates.has(step.id) && eligibility === "ready" && !(stopped && approval === undefined)) {
-      if (status === "pending") {
-        if (approval !== "pending" || decisionRevision !== undefined) invalid();
-      } else {
-        if ((approval !== "approved" && !(status === "cancelled" && approval === "denied")) ||
-            !Number.isSafeInteger(decisionRevision) || decisionRevision < 1 ||
-            decisionRevision >= snapshot.revision) invalid();
-        step.decisionRevision = decisionRevision;
-      }
-      step.approval = approval;
-    } else if (approval !== undefined || decisionRevision !== undefined) invalid();
+    if (approval !== undefined) step.approval = approval;
+    if (approval === "approved" || approval === "denied") {
+      if (!Number.isSafeInteger(decisionRevision) || decisionRevision < 1 ||
+          decisionRevision >= snapshot.revision) invalid();
+      step.decisionRevision = decisionRevision;
+    } else if (decisionRevision !== undefined) invalid();
   }
-  if (statusOf(order, snapshot.cancelled) !== snapshot.status) invalid();
+  load(graph, snapshot.cancelled);
+  if (statusOf(graph, snapshot.cancelled) !== snapshot.status) invalid();
 }
 
 // Only a host may supply the last committed snapshot. Recompute the old
@@ -218,18 +197,17 @@ function extend(options, graph) {
     step.status = "succeeded";
     step.resultRef = original.resultRef ?? original.operationId;
   }
+  load(graph, false);
   return Object.freeze({ ...saved, steps: Object.freeze(prefix.order.map(s => Object.freeze(s))) });
 }
 
-function decisionFor(value, resume, { byId, order }) {
+function decisionFor(value, resume, { api, index, order }) {
   if (value === undefined) return;
   fields(value, ["operationId", "revision", "decision"], "approval decision");
   const step = order.find(s => s.operationId === value.operationId);
-  if (!resume || resume.revision !== value.revision || step?.approval !== "pending" ||
-      !["approve", "deny"].includes(value.decision) || order.some(s => s.status === "running" ||
-        (s.status === "pending" && !s.approval && route(s, byId) === "ready")))
-    invalid();
-  return { step, decision: value.decision };
+  if (!resume || resume.revision !== value.revision || !step ||
+      !["approve", "deny"].includes(value.decision) || !api.wf_decision(index.get(step.id))) invalid();
+  return { index: index.get(step.id), allow: value.decision === "approve" };
 }
 
-export { outcomes, invalid, receipt, fields, plan, statusOf, route, restore, extend, decisionFor };
+export { outcomes, invalid, receipt, fields, plan, statusOf, statuses, approvals, restore, extend, decisionFor };

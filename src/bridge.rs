@@ -1,9 +1,26 @@
+mod claude;
 mod dsh;
+mod tools;
 
 use crate::{native::Native, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
+
+const LIMIT_MESSAGE: &str = "The answer stopped at an execution limit.";
+
+fn bounded(s: &str, n: usize) -> bool {
+    s.len() <= n * 3 && !s.trim().is_empty() && s.encode_utf16().count() <= n
+}
+
+async fn limit(s: &Session, code: &'static str) -> Result<&'static str> {
+    s.emit(
+        "diagnostic",
+        json!({"code":code,"severity":"warning","message":LIMIT_MESSAGE}),
+    )
+    .await?;
+    Ok("interrupted")
+}
 
 // Only an explicit final limit signal can override a successful SDK exit.
 // Preserve the reason code, but never forward provider text in this signal.
@@ -22,7 +39,7 @@ fn incomplete_answer(kind: &str, data: &mut Value) -> bool {
         return false;
     }
     if data["message"].is_string() {
-        data["message"] = json!("The answer stopped at an execution limit.");
+        data["message"] = json!(LIMIT_MESSAGE);
     }
     true
 }
@@ -58,6 +75,9 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     });
     if spec.backend == "dsh" {
         prepare["dshProjection"] = json!(1);
+        prepare["toolProjection"] = json!(1);
+    } else if spec.backend == "claude" {
+        prepare["claudeProjection"] = json!(1);
     }
     rpc.write(prepare).await?;
     let f = rpc.recv().await?;
@@ -84,9 +104,12 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     let mut accepted = false;
     let mut incomplete = false;
     let mut projection = dsh::Projection::default();
+    let mut activity = claude::NativeActivity::default();
+    let mut tools = tools::Tools::default();
+    let sdk = matches!(spec.backend.as_str(), "claude" | "dsh");
     let mut pending = JoinSet::new();
     loop {
-        let f: Value = tokio::select! {
+        let mut f: Value = tokio::select! {
             Some(reply) = pending.join_next(), if !pending.is_empty() => {
                 rpc.write(reply?).await?;
                 continue;
@@ -139,6 +162,14 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     s.emit(kind, data).await?;
                 }
             }
+            Some("claude.notice") if spec.backend == "claude" => {
+                activity.observe(s, &mut tools, id, f).await?;
+            }
+            Some("tool.result") if sdk => {
+                if let Some(data) = tools.result(id, f)? {
+                    s.emit("tool.completed", data).await?;
+                }
+            }
             Some("event") => {
                 let k = f["type"].as_str().context("missing SDK event type")?;
                 ensure!(
@@ -173,6 +204,9 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     k != "session.state_observed" || data["nativeSessionId"] == id,
                     "SDK session state identity mismatch"
                 );
+                if sdk && k.starts_with("tool.") && !tools.observe(k, &mut data)? {
+                    continue;
+                }
                 incomplete |= incomplete_answer(k, &mut data);
                 s.emit(k, data).await?;
             }
@@ -214,10 +248,11 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 .await?;
             }
             Some("end") => {
-                // A v1 bridge sends the canonical outcome directly. New DSH
-                // bridges leave the native finish reason for Rust to resolve.
+                // Legacy bridges and bridge-v1 send canonical string outcomes.
                 let outcome = if spec.backend == "dsh" && f["outcome"].is_object() {
                     Some(dsh::finish(s, &f["outcome"]).await?)
+                } else if spec.backend == "claude" && f["outcome"].is_object() {
+                    Some(claude::finish(s, f["outcome"].take()).await?)
                 } else {
                     f["outcome"].as_str()
                 };

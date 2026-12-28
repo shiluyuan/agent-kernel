@@ -109,3 +109,9 @@ Node Runtime Manager 提供 `continue` 和 `switch`。这两个入口要求 owne
 
 Kernel 会在配置阶段拒绝不匹配的协议。Codex 和 DSH 只接受 `openai-responses`，Claude 只接受 `anthropic-messages`。LiteLLM 同时提供这两类路由时，应登记两个 gateway，二者可以指向同一个 LiteLLM 地址。
 
+
+## 每条路由独立熔断
+
+使用 Node 客户端的 `createProviderCircuit()` 时，为每个账户和上游路由保留一个实例。每次派发前调用 `admit()`。被拒绝时读取 `failure`，不向上游发送请求。获准后必须结算一次 `finish`，传入 `"completed"`、`"cancelled"` 或 `classifyProviderFailure` 返回的故障码。可选第二个参数为上游的 Retry-After 字段。
+
+Rust 决定故障优先级、退避和半开探测。较早请求的成功不会清除后到的拒绝。额度或认证问题优先于临时故障。仅有 HTTP 429 而无明确限流信息时，按 `UNCLASSIFIED_LIMIT` 保守处理。冷却结束后只允许一个调用方探测，读取状态不会发起探测或自动重试。状态只在当前实例内共享。多进程配额与重试仍由部署方协调。

@@ -185,6 +185,18 @@ export const earlyOutcomes = freeze([
   "cancelled",
   "interrupted"
 ]);
+export const phases = freeze([
+  "idle",
+  "running",
+  "ended",
+  "closed"
+]);
+export const phaseErrors = freeze([
+  "runtime_event_after_close",
+  "runtime_close_before_input",
+  "runtime_native_end_before_input",
+  "runtime_invalid_transition"
+]);
 export const executionTimeoutSeconds = freeze({
   "min": 1,
   "max": 86400,
@@ -270,11 +282,28 @@ export const evidence = freeze({
     "failed": "failed",
     "unknown": "pending"
   },
+  "codes": {
+    "pending": 1,
+    "passed": 2,
+    "failed": 3,
+    "unknown": 4
+  },
+  "bucketNames": [
+    "missing",
+    "passed",
+    "pending",
+    "failed"
+  ],
   "maxId": 256,
   "maxSummary": 4096,
   "maxDetailsBytes": 65536,
   "maxRequirements": 64
 });
+export const questionKinds = freeze([
+  "text",
+  "single",
+  "multiple"
+]);
 export const sessionKinds = freeze([
   "session.state_observed",
   "usage.observed",
@@ -293,3 +322,18 @@ export const cleanups = freeze([
   "confirmed",
   "unconfirmed"
 ]);
+
+export function sourceError(event, binding, legacy = false) {
+  const unversioned = legacy && !Object.hasOwn(event, "eventVersion");
+  if (!unversioned && event.eventVersion !== version) return "version";
+  const scope = unversioned && !Object.hasOwn(event, "scope") ? "run" : event.scope;
+  if (event.executionId !== binding.executionId || event.epoch !== binding.epoch ||
+      event.sessionId !== binding.sessionId ||
+      !(scope === "run"
+        ? event.runId === binding.runId && !sessionOnly.includes(event.type)
+        : scope === "session" && event.runId === null && sessionKinds.includes(event.type)))
+    return "scope";
+  const seq = event.runtimeSequence;
+  if (typeof seq !== "string" || !/^[1-9][0-9]{0,19}$/.test(seq) ||
+      BigInt(seq) > 18446744073709551615n) return "sequence";
+}

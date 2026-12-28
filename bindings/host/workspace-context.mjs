@@ -121,7 +121,10 @@ export function createWorkspaceContext({
     const spec = structuredClone(settings.execution);
     // Mixing a native thread and reconstructed history could recall withdrawn
     // information even after an explicit skip or deletion.
-    if (settings.resume || spec.history !== undefined || spec.nativeSessionId !== undefined)
+    if (
+      settings.resume || spec.history !== undefined ||
+      spec.nativeSessionId !== undefined || spec.contextPlan !== undefined
+    )
       fail("CONFLICT");
     const override = historyOverride !== undefined;
     if (override && (!Array.isArray(historyOverride) || historyOverride.length > 96))

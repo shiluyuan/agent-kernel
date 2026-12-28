@@ -100,6 +100,14 @@ async function verifySwitch() {
     await assert.rejects(manager.continue(prior, {
       profile: next, history: Array(129).fill(user), start,
     }), /message limit/);
+    const switchOptions = { profile: next, history: [user], start };
+    await assert.rejects(manager.continue(prior, {
+      ...switchOptions, runtimeSignal: AbortSignal.abort(),
+    }), { code: "RUNTIME_CANCELLED" });
+    await assert.rejects(manager.continue(prior, {
+      ...switchOptions, route: { binary: "" },
+    }), TypeError);
+    assert.equal(manager.stats().sessions, 1);
     await prior.client.start({ ...profile.runtimeSpec, ...request("1", user.content) });
     assert.equal((await prior.client.completion).data.outcome, "succeeded");
     assert.ok(answers.at(-1)?.includes("ACK"));
@@ -113,7 +121,7 @@ async function verifySwitch() {
     });
     assert.equal((await resumed.client.completion).data.outcome, "succeeded");
     assert.ok(answers.at(-1)?.includes(reference));
-    console.log(JSON.stringify({ oversizeRejected: true, originalUsable: true, switched: true, verified: true }));
+    console.log(JSON.stringify({ oversizeRejected: true, preCancelled: true, invalidRoute: true, originalUsable: true, switched: true, verified: true }));
   } finally {
     await manager.close();
   }

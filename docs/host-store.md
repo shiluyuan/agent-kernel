@@ -65,7 +65,7 @@ try {
 
 宿主以执行身份和 `operationId` 记录工具操作。在 `claimTool` 成功提交后才执行工具，再用 `settleTool` 保存结果。调用方应只在 `claimed === true` 时执行副作用。相同工具、相同输入的重复请求返回旧记录。同一操作号更改工具或参数会触发冲突。不同执行可以使用相同的 `callId`。
 
-发生超时、断电或回执丢失时，工具可能已经完成。先用 `toolReceipt(lease, operationId)` 查账。对 `unknown` 应通过目标系统的事务记录或外部幂等键独立核验。核验明确后才调用 `reconcileTool(lease, operationId, status, result)`，使用 `createToolHandler` 时传入与工具原始返回格式相同的完整结果对象，例如 `{status:"succeeded",output:{receiptId}}`。其中 `status` 可为 `succeeded`、`failed` 或 `denied`。无法核实则保留 `unknown`。跨执行重试同一笔业务时，目标系统仍须检查稳定的业务幂等键。
+发生超时、断电或回执丢失时，工具可能已经完成。先用 `toolReceipt(lease, operationId)` 查账。对 `unknown` 应通过目标系统的事务记录或外部幂等键独立核验。核验明确后才调用 `reconcileTool(lease, operationId, status, result)`，使用 `createToolHandler` 时传入与工具原始返回格式相同的完整结果对象，例如 `{status:"succeeded",output:{receiptId}}`。其中 `status` 可为 `succeeded`、`failed`、`denied` 或下游明确确认的 `cancelled`。仅收到中止信号或无法核实结果时保留 `unknown`。跨执行重试同一笔业务时，目标系统仍须检查稳定的业务幂等键。
 
 历史、用户消息、标题、原生会话 ID 和工具结果均可能包含敏感内容。原始运行事件和工具入参在账本中只留摘要。应用需在投影和工具返回时筛选字段，配置存储权限、备份和保留策略。直接调用存储接口时，传入普通 JSON，省略未设置的字段。账号、会话和客户端请求 ID 应使用非空、无 NUL、最多 512 UTF-8 字节的字符串。
 

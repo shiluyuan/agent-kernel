@@ -3,7 +3,7 @@
 mod file;
 pub use file::FileStore;
 
-use crate::{protocol::Phase, wire};
+use crate::{policy::contracts, protocol::Phase, wire};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,14 +108,14 @@ impl<S: EventStore> RunLog<S> {
             .as_str()
             .context("sequence")?
             .parse::<u64>()?;
-        if !recovering && seq <= self.state.through {
-            ensure!(self.store.read(seq)? == *event, "runtime_event_conflict");
-            return Ok(false);
+        match contracts::event_sequence(seq, self.state.through, recovering) {
+            1 => {
+                ensure!(self.store.read(seq)? == *event, "runtime_event_conflict");
+                return Ok(false);
+            }
+            2 => {}
+            _ => anyhow::bail!("runtime_event_gap"),
         }
-        ensure!(
-            self.state.through.checked_add(1) == Some(seq),
-            "runtime_event_gap"
-        );
         let kind = event["type"].as_str().context("type")?;
         let data = &event["data"];
         let phase = self.state.phase.advance(kind, data)?;
@@ -133,7 +133,7 @@ impl<S: EventStore> RunLog<S> {
             "approval.requested" => {
                 let id = request()?;
                 ensure!(
-                    !self.state.pending_approvals.contains(id),
+                    contracts::approval_valid(true, self.state.pending_approvals.contains(id)),
                     "approval_request_duplicate"
                 );
                 Change::Request(id)
@@ -141,7 +141,7 @@ impl<S: EventStore> RunLog<S> {
             "approval.resolved" | "approval.expired" => {
                 let id = request()?;
                 ensure!(
-                    self.state.pending_approvals.contains(id),
+                    contracts::approval_valid(false, self.state.pending_approvals.contains(id)),
                     "approval_request_missing"
                 );
                 Change::Resolve(id)

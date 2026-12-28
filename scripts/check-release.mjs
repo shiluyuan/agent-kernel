@@ -63,8 +63,12 @@ for (const [i, manifest] of packages.entries()) {
   const wasm = new WebAssembly.Module(bytes);
   assert.deepEqual(WebAssembly.Module.imports(wasm), []);
   const api = new WebAssembly.Instance(wasm).exports;
-  assert.equal(typeof api.context_append, "function");
-  assert.equal(typeof api[i === 0 ? "pool_poll" : "session_reserve"], "function");
+  const required = i === 0
+    ? ["pool_poll", "provider_admit", "provider_finish", "provider_fixed", "wf_build", "wf_advance", "wf_settle"]
+    : ["session_reserve", "recall_score", "recall_rank", "recall_length"];
+  for (const symbol of ["context_append", "event_sequence", "approval_valid", "evidence_evaluate", ...required]) {
+    assert.equal(typeof api[symbol], "function", name + " missing Rust policy export " + symbol);
+  }
   policies.push(bytes);
   const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
   expected.push(digest + "  " + file);

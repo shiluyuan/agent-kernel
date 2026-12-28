@@ -1,44 +1,84 @@
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
+import { field, tag } from "./bridge-channel.mjs";
 
-const bounded = (value, limit = 512) =>
-  typeof value === "string" && value.trim() ? value.slice(0, limit) : undefined;
-const taskStatus = (status) =>
-  status === "completed"
-    ? "succeeded"
-    : status === "failed"
-      ? "failed"
-      : status === "stopped"
-        ? "interrupted"
-        : "unknown";
+const label = (v) => typeof v === "string" && v.trim()
+  ? field(v.slice(0, 512).toWellFormed()) : undefined;
 
-// Only the final SDK result carries the turn's stop reason. A partial
-// assistant block or a transient provider error may be followed by a retry.
-export async function reportClaudeResult(packet, out) {
-  const stop = packet.stop_reason;
-  let reason;
-  if (packet.subtype === "error_max_budget_usd") reason = "budget";
-  else if (packet.subtype === "error_max_turns") reason = "turns";
-  else if (stop === "length" || stop === "max_tokens") reason = "length";
-  else if (stop === "model_context_window_exceeded") reason = "context";
-  if (reason) {
-    await out.event("diagnostic", {
-      code: "answer.incomplete." + reason,
-      severity: "warning",
-      message: "The answer stopped at an execution limit.",
+function activity(packet, out, sessionId) {
+  const callId = field(packet.tool_use_id);
+  if (packet.type === "tool_progress") {
+    if (!callId) return;
+    const elapsed = packet.elapsed_time_seconds;
+    const seconds = Number.isFinite(elapsed) && elapsed >= 0
+      ? Math.round(elapsed) : undefined;
+    return out.claude(sessionId, "tool_progress", {
+      callId,
+      description: label(packet.description),
+      toolName: label(packet.tool_name),
+      elapsedSeconds: Number.isSafeInteger(seconds) ? seconds : undefined,
     });
-    return "interrupted";
   }
-  return packet.subtype === "success" && !packet.is_error
-    ? "succeeded"
-    : "failed";
+  const taskId = field(packet.task_id);
+  if (!taskId) return;
+  switch (packet.subtype) {
+    case "task_started":
+      return out.claude(sessionId, packet.subtype, {
+        taskId,
+        agentId: field(packet.subagent_type),
+        background: packet.is_backgrounded === true || undefined,
+      });
+    case "task_progress":
+      return out.claude(sessionId, packet.subtype, {
+        taskId, callId,
+        description: label(packet.description),
+        lastToolName: label(packet.last_tool_name),
+      });
+    case "task_notification":
+      return out.claude(sessionId, packet.subtype, {
+        taskId, status: tag(packet.status),
+      });
+  }
+}
+
+// Project only displayable tool content. SDK metadata, thinking blocks and
+// child transcripts never become public text or tool output.
+function toolOutput(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  const blocks = [];
+  for (const block of content) {
+    if (block?.type === "text" && typeof block.text === "string")
+      blocks.push({ type: "text", text: block.text });
+    if (block?.type === "image" && block.source?.type === "base64") {
+      const { media_type, data } = block.source;
+      if (typeof data === "string" && typeof media_type === "string")
+        blocks.push({ type: "image", source: { type: "base64", media_type, data } });
+    }
+  }
+  return blocks;
+}
+
+function finish(packet) {
+  const usage = {};
+  for (const key of [
+    "input_tokens", "output_tokens",
+    "cache_read_input_tokens", "cache_creation_input_tokens",
+  ]) {
+    const value = packet.usage?.[key];
+    if (Number.isSafeInteger(value) && value >= 0) usage[key] = value;
+  }
+  return {
+    claudeSubtype: tag(packet.subtype) ?? "unknown",
+    stopReason: tag(packet.stop_reason),
+    isError: Boolean(packet.is_error),
+    usage,
+  };
 }
 
 async function openQuery(config) {
-  const providerEnv = { ...process.env };
-  const keySource = config.modelGateway?.apiKeyEnv ?? process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
-  if (keySource && !providerEnv.ANTHROPIC_API_KEY && !providerEnv.ANTHROPIC_AUTH_TOKEN && providerEnv[keySource])
-    providerEnv.ANTHROPIC_API_KEY = providerEnv[keySource];
+  if (config.claudeProjection !== 1)
+    throw Error("Claude requires worker projection v1");
   let output;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
@@ -101,7 +141,7 @@ async function openQuery(config) {
   }
   const options = {
     cwd: config.cwd,
-    env: providerEnv,
+    env: { ...process.env },
     model: config.model ?? undefined,
     effort: config.reasoningEffort ?? undefined,
     abortController,
@@ -217,7 +257,6 @@ async function openQuery(config) {
       );
       let accepted = false,
         stream;
-      const names = new Map();
       const complete = (messageId, text) =>
         out.event("message.completed", { messageId, role: "assistant", text });
       // Returning from for-await would close the query after the first turn.
@@ -226,49 +265,8 @@ async function openQuery(config) {
         if (done) throw Error("Claude ended without a result");
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
-        if (packet.type === "system") {
-          // Claude's task notifications are the provider's public lifecycle
-          // stream. Keep the stable task identity, phase and bounded summary,
-          // while deliberately omitting prompts, output files and raw SDK data.
-          if (packet.subtype === "task_started") {
-            void out.event("delegation.observed", {
-              nativeChildId: packet.task_id,
-              phase: "started",
-              status: "running",
-              ...(bounded(packet.subagent_type) && {
-                agentId: bounded(packet.subagent_type),
-              }),
-              ...(packet.is_backgrounded === true && { background: true }),
-            });
-          } else if (packet.subtype === "task_progress") {
-            const callId = packet.tool_use_id ?? packet.task_id;
-            const message = bounded(packet.description) ?? bounded(packet.last_tool_name);
-            if (callId && message)
-              void out.event("tool.progress", { callId, message });
-            void out.event("delegation.observed", {
-              nativeChildId: packet.task_id,
-              phase: "updated",
-              status: "running",
-            });
-          } else if (packet.subtype === "task_notification") {
-            void out.event("delegation.observed", {
-              nativeChildId: packet.task_id,
-              phase: "ended",
-              status: taskStatus(packet.status),
-            });
-          }
-          continue;
-        }
-        if (packet.type === "tool_progress") {
-          const callId = packet.tool_use_id;
-          if (callId) {
-            const seconds = Number(packet.elapsed_time_seconds);
-            const label = bounded(packet.description) ?? bounded(packet.tool_name) ?? "工具执行中";
-            const message = Number.isFinite(seconds) && seconds >= 0
-              ? `${label} · ${Math.round(seconds)}s`
-              : label;
-            void out.event("tool.progress", { callId, message });
-          }
+        if (packet.type === "system" || packet.type === "tool_progress") {
+          await activity(packet, out, sessionId);
           continue;
         }
         // Child assistant packets can repeat the parent turn's visible text.
@@ -309,14 +307,9 @@ async function openQuery(config) {
           }
           if (packet.error && msg.model === "<synthetic>") {
             stream = undefined;
-            const code = /^[a-z_]{1,64}$/.test(packet.error)
-              ? packet.error
-              : "unknown";
-            await out.event("diagnostic", {
-              code: "claude." + code,
-              severity: "error",
-              message: "Claude API request failed (" + code + ").",
-            });
+            const code = typeof packet.error === "string" &&
+              /^[a-z_]{1,64}$/.test(packet.error) ? packet.error : "unknown";
+            await out.claude(sessionId, "api_error", { code });
             continue;
           }
           // In partial mode each finished block has its own assistant packet.
@@ -330,7 +323,6 @@ async function openQuery(config) {
           }
           for (const b of msg.content)
             if (b.type === "tool_use") {
-              names.set(b.id, b.name);
               await out.event("tool.input.ready", {
                 callId: b.id,
                 name: b.name,
@@ -342,41 +334,18 @@ async function openQuery(config) {
             ? packet.message.content
             : [])
             if (b.type === "tool_result") {
-              await out.event("tool.completed", {
+              await out.toolResult(sessionId, {
                 callId: b.tool_use_id,
-                name: names.get(b.tool_use_id) ?? "tool",
-                status: denied.has(b.tool_use_id)
-                  ? "denied"
-                  : b.is_error
-                    ? "failed"
-                    : "succeeded",
-                output: b.content,
+                hostStatus: denied.has(b.tool_use_id) ? "denied" : undefined,
+                isError: Boolean(b.is_error),
+                output: toolOutput(b.content),
               });
-              names.delete(b.tool_use_id);
               denied.delete(b.tool_use_id);
             }
         } else if (packet.type === "result") {
           for (const id of inbox.keys()) await out.injection(id, "rejected");
           inbox.clear();
-          const u = packet.usage,
-            counts = {};
-          for (const [key, source] of [
-            ["input", "input_tokens"],
-            ["output", "output_tokens"],
-            ["cacheRead", "cache_read_input_tokens"],
-            ["cacheWrite", "cache_creation_input_tokens"],
-          ])
-            if (Number.isSafeInteger(u?.[source]) && u[source] >= 0)
-              counts[key] = String(u[source]);
-          if (Object.keys(counts).length)
-            await out.event("usage.observed", {
-              observationId: "claude-turn",
-              revision: 1,
-              scope: "run",
-              mode: "snapshot",
-              counts,
-            });
-          return reportClaudeResult(packet, out);
+          return finish(packet);
         }
       }
     },

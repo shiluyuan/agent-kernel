@@ -153,3 +153,52 @@ test("enforces the configured per-session lane quota", async () => {
   });
   await mux.close();
 });
+
+test("rotation detaches a stalled setup and disposes a late provider once",
+  { timeout: 2000 }, async () => {
+    const gate = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const closed = [];
+    const mux = createRouteMultiplexer({
+      profile: profile(),
+      createRoute({ lease }) {
+        if (lease.revision !== "r1") return {};
+        started.resolve();
+        return gate.promise;
+      },
+    });
+    const pending = mux.open({ executionId: "same" });
+    await started.promise;
+    await mux.rotate(profile("r2"));
+    await assert.rejects(pending, { code: "RUNTIME_PROFILE_STALE" });
+    const fresh = await mux.open({ executionId: "same" });
+    gate.resolve({ close(reason) { closed.push(reason.code); } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(closed, ["RUNTIME_PROFILE_STALE"]);
+    fresh.assertActive();
+    assert.equal(mux.size, 1);
+    await mux.close();
+  });
+
+test("synchronous and asynchronous cancellation failures release the same session once", async () => {
+  for (const asyncFailure of [false, true]) {
+    let receiver, closes = 0;
+    const route = {
+      cancel() {
+        receiver = this;
+        if (asyncFailure) return Promise.reject(Error("cancel failed"));
+        throw Error("cancel failed");
+      },
+      close() { closes++; },
+    };
+    const mux = createRouteMultiplexer({ profile: profile(), createRoute: () => route });
+    const lane = await mux.open({ executionId: "one" });
+    await Promise.all([lane.cancel(), lane.cancel()]);
+    assert.equal(receiver, route);
+    assert.equal(closes, 1);
+    assert.equal(mux.size, 0);
+    await mux.open({ executionId: "one" });
+    await mux.close();
+    assert.equal(closes, 2);
+  }
+});

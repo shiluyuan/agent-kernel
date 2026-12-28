@@ -1,6 +1,7 @@
+import { policy } from "./rust-policy.mjs";
 import { evidence } from "./protocol.generated.mjs";
 
-const { schemaVersion, kinds, buckets, maxId, maxSummary, maxDetailsBytes, maxRequirements } = evidence;
+const { schemaVersion, kinds, codes, bucketNames } = evidence;
 
 function record(value, name) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
@@ -12,11 +13,15 @@ function record(value, name) {
 function fields(value, allowed, name) {
   for (const key of Reflect.ownKeys(value)) {
     if (!allowed.has(key)) throw new TypeError(`Unknown ${name}.${String(key)}`);
+    if (!Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), "value"))
+      throw new TypeError(`Invalid ${name}.${String(key)}`);
   }
 }
 
-function text(value, name, max) {
-  if (typeof value !== "string" || !value.trim() || Buffer.byteLength(value) > max || /\p{Cc}/u.test(value))
+function text(value, name, summary = false) {
+  if (typeof value !== "string" || !value.isWellFormed() ||
+      !policy().evidence_text(Buffer.byteLength(value), summary,
+        !/\P{White_Space}/u.test(value), /\p{Cc}/u.test(value)))
     throw new TypeError(`Invalid ${name}`);
   return value;
 }
@@ -24,8 +29,8 @@ function text(value, name, max) {
 function detailsBytes(value) {
   let json;
   try { json = JSON.stringify(value); } catch { throw new TypeError("Invalid evidence.details"); }
-  if (json === undefined || Buffer.byteLength(json) > maxDetailsBytes)
-    throw new TypeError("evidence.details exceeds 64 KiB");
+  if (json === undefined) throw new TypeError("Invalid evidence.details");
+  return Buffer.byteLength(json);
 }
 
 export function normalizeEvidence(input) {
@@ -33,22 +38,24 @@ export function normalizeEvidence(input) {
   fields(value, new Set(["schemaVersion", "id", "kind", "status", "summary", "source",
     "digest", "details", "recordedAtMs"]), "evidence");
   if (value.schemaVersion !== schemaVersion || !kinds.includes(value.kind) ||
-      typeof value.status !== "string" || !Object.hasOwn(buckets, value.status))
+      typeof value.status !== "string" || !Object.hasOwn(codes, value.status))
     throw new TypeError("Invalid evidence schema, kind or status");
   if (!Number.isSafeInteger(value.recordedAtMs) || value.recordedAtMs < 0)
     throw new TypeError("Invalid evidence.recordedAtMs");
   const normalized = {
     schemaVersion,
-    id: text(value.id, "evidence.id", maxId),
+    id: text(value.id, "evidence.id"),
     kind: value.kind,
     status: value.status,
-    summary: text(value.summary, "evidence.summary", maxSummary),
-    source: text(value.source, "evidence.source", maxId),
+    summary: text(value.summary, "evidence.summary", true),
+    source: text(value.source, "evidence.source"),
     recordedAtMs: value.recordedAtMs,
-    ...(value.digest === undefined ? {} : { digest: text(value.digest, "evidence.digest", maxId) }),
+    ...(value.digest === undefined ? {} : { digest: text(value.digest, "evidence.digest") }),
     ...(value.details === undefined ? {} : { details: value.details }),
   };
-  if (value.details !== undefined) detailsBytes(value.details);
+  const bytes = value.details === undefined ? 0 : detailsBytes(value.details);
+  if (!policy().evidence_record(BigInt(value.recordedAtMs), bytes))
+    throw new TypeError("evidence.details exceeds 64 KiB");
   return Object.freeze(normalized);
 }
 
@@ -56,15 +63,14 @@ export function normalizeEvidenceGate(input) {
   const value = record(input, "evidence gate");
   fields(value, new Set(["schemaVersion", "id", "requiredEvidence"]), "evidenceGate");
   if (value.schemaVersion !== schemaVersion || !Array.isArray(value.requiredEvidence) ||
-      value.requiredEvidence.length < 1 || value.requiredEvidence.length > maxRequirements ||
-      value.requiredEvidence.some(id => typeof id !== "string"))
+      !policy().evidence_requirements(value.requiredEvidence.length, value.requiredEvidence.length))
     throw new TypeError("Invalid evidence gate schema or requirements");
-  const requiredEvidence = value.requiredEvidence.map(id => text(id, "gate evidence id", maxId));
-  if (new Set(requiredEvidence).size !== requiredEvidence.length)
+  const requiredEvidence = Array.from(value.requiredEvidence, id => text(id, "gate evidence id"));
+  if (!policy().evidence_requirements(requiredEvidence.length, new Set(requiredEvidence).size))
     throw new TypeError("Duplicate evidence in gate");
   return Object.freeze({
     schemaVersion,
-    id: text(value.id, "gate.id", maxId),
+    id: text(value.id, "gate.id"),
     requiredEvidence: Object.freeze(requiredEvidence),
   });
 }
@@ -84,16 +90,25 @@ export function evaluateEvidenceGate(gateInput, recordsInput) {
     if (records.has(key)) throw new TypeError("Duplicate evidence id");
     records.set(key, evidence);
   }
+  // Only enum codes cross the Wasm boundary. No callback runs while the
+  // scratch buffer is live, and every used byte is overwritten before reading.
+  const engine = policy();
+  const ids = gate.requiredEvidence;
+  const rows = new Uint8Array(engine.memory.buffer, engine.evidence_rows(), ids.length);
+  for (const [i, id] of ids.entries()) {
+    const entry = records.get(id);
+    rows[i] = entry ? codes[entry.status] : 0;
+  }
+  const passed = Boolean(engine.evidence_evaluate(rows.length));
   const missing = [], pending = [], failed = [];
-  for (const id of gate.requiredEvidence) {
-    const evidence = records.get(id);
-    if (!evidence) missing.push(id);
-    else if (buckets[evidence.status] === "pending") pending.push(id);
-    else if (buckets[evidence.status] === "failed") failed.push(id);
+  const lists = { missing, pending, failed };
+  for (const [i, bucket] of rows.entries()) {
+    const name = bucketNames[bucket];
+    if (name !== "passed") lists[name].push(ids[i]);
   }
   return Object.freeze({
     gateId: gate.id,
-    passed: missing.length === 0 && pending.length === 0 && failed.length === 0,
+    passed,
     missing: Object.freeze(missing),
     pending: Object.freeze(pending),
     failed: Object.freeze(failed),

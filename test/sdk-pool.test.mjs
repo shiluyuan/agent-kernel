@@ -81,7 +81,7 @@ async function bridge(t, backend, origin) {
     send({
       op: "prepare",
       version: 1,
-      ...(backend === "dsh" ? { dshProjection: 1 } : {}),
+      ...(backend === "dsh" ? { dshProjection: 1, toolProjection: 1 } : { claudeProjection: 1 }),
       backend,
       cwd,
       nativeSessionId,
@@ -103,7 +103,10 @@ async function bridge(t, backend, origin) {
           const { sessionId } = await get("ready");
           assert.ok(notices.some((f) => f.type === "turn/start"));
           assert.ok(notices.every((f) => f.sessionId === sessionId));
-        } else assert.equal(outcome, "succeeded");
+        } else {
+          assert.equal(outcome.claudeSubtype, "success");
+          assert.equal(outcome.isError, false);
+        }
       },
       async start(input) {
         const { sessionId } = await get("ready");
@@ -212,9 +215,9 @@ for (const backend of ["dsh", "claude"]) {
       );
       if (backend === "claude") {
         for (const turn of [first, next]) {
-          const usage = turn.frames.find((f) => f.type === "usage.observed");
-          assert.equal(usage.data.counts.input, "8");
-          assert.equal(usage.data.counts.output, "3");
+          const { usage } = (await turn.get("end")).outcome;
+          assert.equal(usage.input_tokens, 8);
+          assert.equal(usage.output_tokens, 3);
         }
       }
       await next.release();
@@ -289,7 +292,7 @@ test(
     for (const [i, p] of pair.entries()) {
       await p.expectCompleted();
       assert.equal(
-        p.frames.find((f) => f.type === "tool.completed").data.status,
+        p.frames.find((f) => f.op === "tool.result").data.hostStatus,
         i ? "denied" : "succeeded",
       );
       assert.equal(

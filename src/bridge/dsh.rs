@@ -18,9 +18,7 @@ pub(super) struct Projection {
 }
 
 fn bounded(value: &Value, limit: usize) -> bool {
-    value.as_str().is_some_and(|v| {
-        v.len() <= limit * 3 && !v.trim().is_empty() && v.encode_utf16().count() <= limit
-    })
+    value.as_str().is_some_and(|v| super::bounded(v, limit))
 }
 
 impl Projection {
@@ -170,17 +168,7 @@ pub(super) async fn finish(s: &Session, result: &Value) -> Result<&'static str> 
     Ok(match reason.as_str().context("missing DSH finish")? {
         "completed" => "succeeded",
         "aborted" => "cancelled",
-        "max_tokens" | "length" => {
-            s.emit(
-                "diagnostic",
-                json!({
-                    "code":"answer.incomplete.length", "severity":"warning",
-                    "message":"The answer stopped at an execution limit."
-                }),
-            )
-            .await?;
-            "interrupted"
-        }
+        "max_tokens" | "length" => super::limit(s, "answer.incomplete.length").await?,
         _ => "failed",
     })
 }

@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+// Shared bounds for scalar fields on the private SDK protocol. Never truncate
+// an opaque identity, which could make two observations share a key.
+export const field = (v, max = 512) =>
+  typeof v === "string" && v.length <= max && v.isWellFormed() && v.trim()
+    ? v : undefined;
+export const tag = (v) => v == null ? undefined : field(v, 64) ?? "unknown";
+
 // Callback identities are local to a Rust execution, including on a warm runtime.
 export function createChannel(send) {
   const pending = new Map();
@@ -13,6 +20,18 @@ export function createChannel(send) {
   }
   return {
     reply,
+    async inject(driver, { clientRequestId, input }) {
+      let state = "rejected";
+      if (!closed && typeof driver?.injectPrompt === "function") {
+        try {
+          const receipt = await driver.injectPrompt(input, clientRequestId);
+          state = receipt?.state ?? "deferred";
+        } catch {
+          // A rejected SDK request must not expose the SDK exception.
+        }
+      }
+      return send({ op: "injection", clientRequestId, state });
+    },
     close() {
       closed = true;
       for (const waiter of pending.values())
@@ -22,6 +41,12 @@ export function createChannel(send) {
     out: {
       dsh(sessionId, type, data) {
         return send({ op: "dsh.notice", sessionId, type, data });
+      },
+      claude(sessionId, type, data) {
+        return send({ op: "claude.notice", sessionId, type, data });
+      },
+      toolResult(sessionId, data) {
+        return send({ op: "tool.result", sessionId, data });
       },
       event(type, data) {
         return send({ op: "event", type, data });

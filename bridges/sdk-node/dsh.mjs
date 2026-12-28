@@ -1,5 +1,6 @@
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
+import { field, tag } from "./bridge-channel.mjs";
 import { createHandoff } from "./dsh-handoff.mjs";
 import { openHost } from "./dsh-host.mjs";
 import { resolve } from "node:path";
@@ -10,19 +11,16 @@ const visible = (blocks) =>
     .map((b) => b.text)
     .join("");
 const bounded = (value, limit = 65536) =>
-  typeof value === "string" ? value.slice(0, limit) : value;
+  typeof value === "string" ? value.slice(0, limit).toWellFormed() : value;
 // Keep SDK-specific aliases here. Only bounded scalar fields cross the
 // private bridge. Never serialize the original notification or reason object.
-const field = (v, max = 512) =>
-  typeof v === "string" && v.length <= max && v.isWellFormed() && v.trim()
-    ? v : undefined;
 const identifier = (v) => Number.isSafeInteger(v) && v >= 0 ? String(v) : field(v);
-const tag = (v) => v == null ? undefined : field(v, 64) ?? "unknown";
 
 export async function openRuntime(config, pooled = false, retire) {
   // An older worker cannot interpret private DSH notices. Refuse before
   // starting the harness, including when no notifications would be emitted.
-  if (config.dshProjection !== 1) throw Error("DSH requires worker projection v1");
+  if (config.dshProjection !== 1 || config.toolProjection !== 1)
+    throw Error("DSH requires worker projection v1 and SDK tool results");
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
   const patches = [patch("./dsh-policy.yml")];
@@ -118,33 +116,25 @@ export async function openRuntime(config, pooled = false, retire) {
     ...(responses ? { provider: "kernel-gateway" } : {}),
     model: config.model ?? undefined,
     reasoningEffort: config.reasoningEffort ?? undefined,
-    env: (() => {
-      const env = { ...process.env };
-      const source =
-        config.modelGateway?.apiKeyEnv ??
-        process.env.AGENT_KERNEL_MODEL_API_KEY_ENV;
-      if (source && !env.DSH_OPENAI_API_KEY && env[source])
-        env.DSH_OPENAI_API_KEY = env[source];
-      return {
-        ...env,
-        ...bridge?.env,
-        AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
-          ? "1"
-          : "0",
-        ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
-        ...(responses
-          ? {
-              AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: Object.keys(effortMap)
-                .length
-                ? JSON.stringify(effortMap)
-                : "false",
-            }
-          : {}),
-        ...(config.systemPrompt
-          ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
-          : {}),
-      };
-    })(),
+    env: {
+      ...process.env,
+      ...bridge?.env,
+      AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
+        ? "1"
+        : "0",
+      ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
+      ...(responses
+        ? {
+            AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: Object.keys(effortMap)
+              .length
+              ? JSON.stringify(effortMap)
+              : "false",
+          }
+        : {}),
+      ...(config.systemPrompt
+        ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
+        : {}),
+    },
   });
   let handoff;
   try {
@@ -223,7 +213,6 @@ async function runTurn(session, host, out, input, attachments = []) {
   if (firstText.trimStart().startsWith("/"))
     throw Error("Native commands are unavailable");
   let accepted = false;
-  const tools = new Map();
   const content = attachments.length
     ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
     : input;
@@ -269,7 +258,6 @@ async function runTurn(session, host, out, input, attachments = []) {
             text,
           });
       } else if (type === "tool/call") {
-        tools.set(data.callId, data.name);
         let value;
         try {
           value = typeof data.arguments === "string" ? JSON.parse(data.arguments) : data.arguments;
@@ -289,13 +277,13 @@ async function runTurn(session, host, out, input, attachments = []) {
           out.event("diagnostic", { code: "dsh.tool_result_missing_call", severity: "warning", message: "DSH tool result had no call id." });
           return;
         }
-        if (!host || host.completeTool(callId)) out.event("tool.completed", {
+        out.toolResult(session.id, {
           callId,
-          name: tools.get(callId) ?? data.name ?? "tool",
-          status:
-            host?.toolStatus(callId, Boolean(msg.isError || data.error)) ??
-            (msg.isError || data.error ? "failed" : "succeeded"),
-          output: bounded(visible(msg.content || data.content)) || (typeof data.error === "string" ? data.error.slice(0, 512) : ""),
+          name: field(data.name),
+          hostStatus: host?.takeToolStatus(callId),
+          isError: Boolean(msg.isError || data.error),
+          output: bounded(visible(msg.content || data.content)) ||
+            (data.error ? "Tool failed" : ""),
         });
       }
     },

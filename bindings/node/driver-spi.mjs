@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { runtimeEventTypes } from "./process-recorder.mjs";
+import { policy } from "./rust-policy.mjs";
 import { validateSource } from "./event-scope.mjs";
 
 import {
   drivers as builtinDrivers, transitions, earlyOutcomes, closeOutcomes,
-  cleanups, restrictedCleanup, restrictedOutcome,
+  cleanups, restrictedCleanup, restrictedOutcome, phases, phaseErrors,
 } from "./protocol.generated.mjs";
 
 const backends = new Set(builtinDrivers.map((d) => d.backend));
@@ -104,20 +105,13 @@ function boundedId(value, name) {
         throw new TypeError(`Invalid ${name}`);
       })();
 }
-const stateEvents = new Set(transitions.map(([, event]) => event));
 function nextPhase(state, event) {
-  if (!stateEvents.has(event.type)) return state;
-  if (
-    state === "idle" &&
-    event.type === "run.closed" &&
-    !earlyOutcomes.includes(event.data?.outcome)
-  )
-    throw new Error("runtime_close_before_input");
-  if (state === "idle" && event.type === "run.native_ended")
-    throw new Error("runtime_native_end_before_input");
-  const rule = transitions.find(([from, kind]) => state === from && event.type === kind);
-  if (!rule) throw new Error("runtime_invalid_transition");
-  return rule[2];
+  const rule = transitions.findIndex(([, kind]) => event.type === kind) + 1;
+  const index = policy().event_phase(
+    phases.indexOf(state), rule, earlyOutcomes.includes(event.data?.outcome),
+  );
+  if (index < 0) throw new Error(phaseErrors[-index - 1]);
+  return phases[index];
 }
 const allowedCancelScopes = new Set(["turn", "session"]);
 
@@ -156,23 +150,25 @@ export function createCanonicalEventLog(source, { driver } = {}) {
       type: event.type,
       data: event.data,
     });
-    const prior = seen.get(key);
-    if (prior !== undefined) {
+    const action = policy().event_sequence(seq, through, false);
+    if (action === 1) {
+      const prior = seen.get(key);
       if (prior !== fingerprint) throw new Error("runtime_event_conflict");
       return Object.freeze({ accepted: false, duplicate: true, through: String(through) });
     }
-    if (state === "closed") throw new Error("runtime_event_after_close");
-    if (seq !== through + 1n) throw new Error("runtime_event_gap");
+    if (action !== 2) throw new Error("runtime_event_gap");
+    const next = nextPhase(state, event);
     if (event.type === "approval.requested") {
       const requestId = boundedId(event.data?.requestId, "approval requestId");
-      if (approvals.has(requestId)) throw new Error("approval_request_duplicate");
+      if (!policy().approval_valid(true, approvals.has(requestId)))
+        throw new Error("approval_request_duplicate");
       approvals.add(requestId);
     } else if (event.type === "approval.resolved" || event.type === "approval.expired") {
       const requestId = boundedId(event.data?.requestId, "approval requestId");
-      if (!approvals.has(requestId)) throw new Error("approval_request_missing");
+      if (!policy().approval_valid(false, approvals.has(requestId)))
+        throw new Error("approval_request_missing");
       approvals.delete(requestId);
     }
-    const next = nextPhase(state, event);
     if (next === "closed" || event.type === "run.native_ended") {
       // Older v1 ledgers may omit outcome metadata. Validate all supplied facts.
       const { outcome, cleanup } = event.data ?? {};

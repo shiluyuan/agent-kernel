@@ -4,7 +4,7 @@ The DSH SDK adapter unpacks notifications for the active native session. Rust as
 
 ## Compatibility and isolation
 
-Deploy the Worker before the bridge, or ship them together. New Workers still accept legacy bridges sending canonical `event` packets and string outcomes. The new DSH adapter requires `dshProjection: 1` in the Worker's private `prepare` packet. If the marker is absent, initialization fails before the harness starts. Roll back the bridge first when downgrading.
+Deploy the Worker before the bridge, or ship them together. New Workers still accept legacy bridges sending canonical `event` packets and string outcomes. The current DSH adapter requires both `dshProjection: 1` and `toolProjection: 1` in the Worker's private `prepare` packet. If either marker is absent, initialization fails before the harness starts. Roll back the bridge first when downgrading.
 
 Only the built-in DSH route accepts private `dsh.notice` packets. The adapter filters by session or parent session and sends only selected scalar fields. Rust checks the bound native session again and rejects malformed fields. Raw notification objects, nested reason details and subagent results stay out of these packets and public runtime events. The public event schema and host ACK protocol are unchanged.
 
@@ -22,16 +22,18 @@ IDs and titles are limited to 512 UTF-16 code units, status and reason fields to
 | `subagent.started`, `subagent.finished` | `delegation.observed` | One start and one terminal observation per child. A finish without a start can be recorded. A late start cannot reopen that child. |
 | `tool/call` | `tool.input.ready` | Complete arguments indicate a prepared call. |
 | host `/call` dispatch | `tool.started` | Emitted immediately before the callback or MCP invocation. |
-| `tool/result` | `tool.completed` | The host pairs results by call ID and suppresses duplicate completions. |
+| `tool/result` | `tool.completed` | Rust pairs the private `tool.result` with the first observed name for this call ID and suppresses duplicate completions. |
 
 A start creates revision 1. Its first matching end creates revision 2 with base revision 1. Repeated starts, repeated ends, unmatched ends and unrelated SDK notifications produce no activity. A missing end reason means success. Errors and blocked steps fail, aborted steps are cancelled, and unfamiliar reasons are interrupted.
+
+The bridge records the host disposition before returning from the tool callback. It sends that disposition and the SDK error flag separately. Rust preserves `cancelled`, `denied`, `unknown` and `failed` even when the SDK reports a generic error. When the callback succeeded or no callback ran, the SDK error flag selects `failed` or `succeeded`. A terminal observation closes only its own call. Event deduplication does not guarantee that a tool operation ran only once.
 
 The SDK result determines the run outcome separately. A completed run still needs an accepted input and successful host verification. An aborted run is cancelled. A length or maximum-token stop emits the fixed diagnostic `answer.incomplete.length` and interrupts the run. Other unknown finish reasons fail closed. Wait for `run.closed` to determine the final outcome and cleanup status.
 
 ## Verification
 
 ```sh
-cargo test --locked bridge::dsh
+cargo test --locked bridge::
 cargo build --locked
 export KERNEL_BIN="$PWD/target/debug/agent-kernel"
 node --test test/dsh-event-projection.test.mjs

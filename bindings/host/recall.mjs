@@ -1,3 +1,4 @@
+import { policy } from "./rust-policy.mjs";
 import { recallTerms } from "./recall-terms.mjs";
 export { recallTerms };
 
@@ -8,7 +9,7 @@ function features(raw) {
   return { vector, norm: Math.sqrt(norm) };
 }
 
-function similarity(a, b) {
+function overlap(a, b) {
   let concept = 0,
     keyword = 0;
   const [small, large] = a.vector.size < b.vector.size ? [a, b] : [b, a];
@@ -17,14 +18,10 @@ function similarity(a, b) {
     if (term.startsWith("#")) concept += match;
     else keyword += match;
   }
-  // A concept-only match across languages can have no overlapping text.
-  // Do not let a single topic outweigh a perfect literal match.
-  const score = (keyword + concept) / (a.norm * b.norm || 1);
-  return {
-    score: Math.min(1, score),
-    method: concept > keyword ? "concept" : "keyword",
-  };
+  return [keyword, concept, a.norm * b.norm];
 }
+
+const methods = [undefined, "keyword", "concept", "hint", "embedding"];
 
 export const reviewPreferences = (query) =>
   /回顾约定|我的偏好|记得我|记住了什么|my preferences|what (?:do you )?(?:remember|know) about me/iu.test(
@@ -48,26 +45,32 @@ function evaluate(q, review, memory, { now, similarity: embedding }) {
   const semantic = embedding?.(memory) ?? 0;
   if (!Number.isFinite(semantic) || semantic < 0 || semantic > 1)
     throw RangeError("Invalid similarity");
-  let { score, method } = similarity(q, features(memory.content));
+  const api = policy();
+  let hintScore = 0;
   for (const hint of learned?.hints ?? []) {
-    const other = similarity(q, features(hint));
-    if (other.score > score) {
-      score = other.score;
-      method = "hint";
-    }
+    const [keyword, concept, norm] = overlap(q, features(hint));
+    hintScore = Math.max(hintScore, api.recall_cosine(keyword + concept, norm));
   }
-  if (semantic > score) {
-    score = semantic;
-    method = "embedding";
-  }
-  // Explicit legacy entries remain eligible by recency. A learned
-  // preference only participates when relevant or explicitly pinned.
-  if (learned && !learned.always && !review && score < 0.15) return;
-  if (memory.confidence === "tentative" && !review && score < 0.35) return;
-  return {
-    score: memory.confidence === "tentative" ? score * 0.5 : score,
-    ...(score >= 0.15 && { method }),
-  };
+  const score = api.recall_score(...overlap(q, features(memory.content)), hintScore,
+    semantic, Boolean(learned && !learned.always), memory.confidence === "tentative", review);
+  if (score < 0) return;
+  const method = methods[api.recall_method()];
+  return method ? { score, method } : { score };
+}
+
+// Keep locale and identity handling local. Rust receives only numeric scores
+// in deterministic tie order. Copy the returned indices before any callbacks.
+function ranked(rows, limit) {
+  if (!limit || !rows.length) return [];
+  rows.sort((a, b) => b.memory.createdAt.localeCompare(a.memory.createdAt) ||
+    b.memory.id.localeCompare(a.memory.id));
+  const api = policy();
+  const input = api.recall_scores(rows.length);
+  const scores = new Float64Array(api.memory.buffer, input, rows.length);
+  for (let i = 0; i < rows.length; i++) scores[i] = rows[i].score;
+  const output = api.recall_rank(Math.min(rows.length, limit));
+  const order = new Uint32Array(api.memory.buffer, output, api.recall_count());
+  return Array.from(order, (i) => rows[i]);
 }
 
 // Never return the matched term, raw question, embedding or example text.
@@ -80,20 +83,14 @@ export function recallRanker(query, limit, options = {}) {
     throw new RangeError("Invalid recall limit");
   const q = features(query);
   const review = reviewPreferences(query);
-  const best = [];
+  let best = [];
   return {
     add(page) {
       for (const memory of page) {
         const match = evaluate(q, review, memory, options);
         if (match) best.push({ memory, ...match });
       }
-      best.sort(
-        (a, b) =>
-          b.score - a.score ||
-          b.memory.createdAt.localeCompare(a.memory.createdAt) ||
-          b.memory.id.localeCompare(a.memory.id),
-      );
-      best.splice(limit);
+      best = ranked(best, limit);
     },
     finish() {
       return {
@@ -111,13 +108,11 @@ const transient =
 const sensitive =
   /密码|密钥|令牌|口令|病历|身份证|银行卡|手机号|验证码|住址|https?:|@|(?:^|[^a-z0-9])(?:[a-z]{1,8}_)?(?:sk[-_]|gh[pousr]_|github_pat_)|\d{7}|\b(?:password|bearer|secret|token|api[ _-]?key|sk-)\b/iu;
 export function isMemoryCandidate(content, correction = false) {
-  return (
-    content.length >= 5 &&
-    content.length <= 512 &&
-    !/[\n\r`>“”「」"]/u.test(content) &&
-    !transient.test(content) &&
-    !skipSavedMemories(content) &&
-    !sensitive.test(content.normalize("NFKC")) &&
-    (preference.test(content) || correction)
-  );
+  const api = policy();
+  if (!api.recall_length(content.length)) return false;
+  return Boolean(api.recall_candidate(
+    content.length, transient.test(content) || skipSavedMemories(content),
+    /[\n\r`>“”「」"]/u.test(content) || sensitive.test(content.normalize("NFKC")),
+    preference.test(content), Boolean(correction),
+  ));
 }

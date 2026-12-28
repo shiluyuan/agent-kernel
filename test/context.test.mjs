@@ -230,7 +230,7 @@ test("scope mismatches, replay and collisions fail closed", async () => {
   ]) {
     await assert.rejects(ctx.prepare({ ...spec, [key]: "other" }), /scope/);
   }
-  for (const extra of [{ history: [] }, { nativeSessionId: "resume" }])
+  for (const extra of [{ history: [] }, { nativeSessionId: "resume" }, { contextPlan: {} }])
     await assert.rejects(ctx.prepare({ ...spec, ...extra }), /fresh/);
   assert.equal(ctx.append(turn(1)), false);
   assert.throws(

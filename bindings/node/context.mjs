@@ -150,10 +150,11 @@ export function createSessionContext(identity, snapshot) {
       throw Error("Execution outside context scope");
     if (
       execution.nativeSessionId !== undefined ||
-      execution.history !== undefined
+      execution.history !== undefined ||
+      execution.contextPlan !== undefined
     )
       throw Error(
-        "Context requires a fresh execution without supplied history",
+        "Context requires a fresh execution without supplied history or contextPlan",
       );
     limit(maxBytes, 2, MAX_BYTES, "maxBytes");
     limit(maxMessages, 0, MAX_MESSAGES, "maxMessages");

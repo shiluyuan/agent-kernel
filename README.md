@@ -18,7 +18,7 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 **Rust 执行接口**　[运行预检](docs/run-preview.md) · [换模型、换引擎和上下文预算](docs/context-plan.md) · [事件恢复](docs/rust-recovery.md) · [驱动与协议生成](docs/driver-spi.md) · [真实模型验收](docs/luna-acceptance.md)
 
-**DSH 升级顺序**　[原生活动映射](docs/dsh-event-projection.md)已移入 Rust。分步部署时先升级 Worker，再更新 SDK 桥。回滚顺序相反。已有宿主继续使用 v1 事件与 ACK。
+**升级顺序**　Rust 负责 [DSH](docs/dsh-event-projection.md) 和 [Claude Code](docs/runtime-events.md) 的原生活动映射。先升级 Worker，再更新 SDK 桥。回滚时先降级桥。事件和 ACK 继续使用 v1。旧版配置文件选模的原生绑定缺少路由证明，升级前请阅读[续接迁移说明](docs/host-native-resume.md)，避免自动重置后重复写入。
 
 ## 使用当前 main 快速开发
 
@@ -34,7 +34,7 @@ node examples/quickstart.mjs
 node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
 ```
 
-源码使用 Rust 编译的本地 Wasm 模块执行[多账号调度](docs/runtime-pool.md)、上下文预算与原生会话续接。修改 `src/policy/` 后重跑 `node scripts/build-policy.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
+Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。修改 `src/policy/` 后重跑 `node scripts/build-policy.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
 
 回显和测试使用本机 HTTP 夹具，不消耗云端额度。应用接入请从[按实际能力组装 Agent](docs/agent-bundles.md)开始，使用[运行时管理器](docs/runtime-manager-integration.md)管理租约和会话，按[模型网关](docs/model-routing.md)选择模型和推理强度。客户端、Worker 与 Host 应来自同一提交。下方稳定版和旧的 rc.2 标签不包含当前分支的全部接口。
 

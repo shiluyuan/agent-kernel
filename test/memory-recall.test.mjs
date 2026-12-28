@@ -150,3 +150,35 @@ test("a correction awaiting embeddings cannot resurrect an expired fact or win o
   await assert.rejects(pending, TurnConflict);
   assert.deepEqual(bank.list(), { revision: 3, items: [] });
 });
+
+test("Rust top-k is stable across pages, interleaved rankers and memory growth", () => {
+  const memories = Array.from({ length: 1024 }, (_, i) =>
+    ({ ...row(String(i).padStart(4, "0"), "plain"), learning: undefined }));
+  const byId = { similarity: (m) => Number(m.id) % 2 ? 0.8 : 0.7 };
+  const expected = ["1019", "1021", "1023"];
+  const a = recallRanker("unrelated", 3, byId), b = recallRanker("plain", 1);
+  a.add(memories.slice(0, 1000));
+  b.add(memories.slice(0, 12));
+  a.add(memories.slice(1000).reverse());
+  assert.deepEqual(a.finish().memories.map(m => m.id), expected);
+  assert.deepEqual(b.finish().memories.map(m => m.id), ["0011"]);
+  const c = recallRanker("unrelated", 0);
+  c.add(memories.slice(0, 1));
+  assert.deepEqual(c.finish().memories, []);
+});
+
+test("expired and disabled memories never reach the embedding provider", () => {
+  let called = 0;
+  const r = recallRanker("pinned", 1, { now: 1000, similarity() { called++; return 1; } });
+  r.add([{ ...row("a", "pinned"), enabled: false }, { ...row("b", "pinned"), expiresAt: new Date(1000).toISOString() }]);
+  assert.equal(called, 0);
+  assert.deepEqual(r.finish().memories, []);
+});
+
+test("invalid candidate lengths short-circuit text processing", () => {
+  for (const size of [4, 513, 8000]) {
+    const value = new String("字".repeat(size));
+    value.normalize = () => assert.fail("normalized excluded content");
+    assert.equal(isMemoryCandidate(value, true), false);
+  }
+});

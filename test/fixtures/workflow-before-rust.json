@@ -1,0 +1,94 @@
+{
+  "legacy": {
+    "schemaVersion": 1,
+    "id": "upgrade",
+    "version": "frozen",
+    "revision": 4,
+    "cancelled": false,
+    "status": "succeeded",
+    "steps": [
+      {
+        "id": "read",
+        "dependsOn": [],
+        "operationId": "123514c4d77283f61278a5bfc76c8a7f114df0522d3122f16ad4ed3451a9deed",
+        "status": "succeeded",
+        "resultRef": "receipt:old"
+      },
+      {
+        "id": "review",
+        "dependsOn": [
+          "read"
+        ],
+        "operationId": "17d77518043b11f38fdd19adce81043669bcff9a6c233b9fd4711013a5647300",
+        "status": "succeeded",
+        "resultRef": "receipt:old"
+      },
+      {
+        "id": "publish",
+        "dependsOn": [
+          "review"
+        ],
+        "operationId": "371782c339d1bcda5a4f1539b60952e455f275385f11f39e2f9966a46ac01ca0",
+        "status": "succeeded",
+        "resultRef": "receipt:old"
+      }
+    ]
+  },
+  "controlled": {
+    "schemaVersion": 1,
+    "id": "upgrade",
+    "version": "frozen",
+    "revision": 2,
+    "cancelled": false,
+    "status": "running",
+    "planVersion": 2,
+    "planHash": "4a5d82663ee11c3268f705dd13ee137e9ee9b992e243b9d272fd7451ccfd247f",
+    "steps": [
+      {
+        "id": "read",
+        "dependsOn": [],
+        "sourceId": "read",
+        "iteration": 1,
+        "cost": 2,
+        "operationId": "6bcf8dd9f9adf2e03b595042d8191082e89a5072ae70765c853da0bf252c2b0e",
+        "status": "succeeded",
+        "resultRef": "receipt:old"
+      },
+      {
+        "id": "review#1",
+        "dependsOn": [
+          "read"
+        ],
+        "sourceId": "review",
+        "iteration": 1,
+        "cost": 2,
+        "operationId": "d96e39d8d1856ef4a2a8c26274039185091d61d8a20447f86a53a7ef25d46d54",
+        "status": "pending",
+        "approval": "pending"
+      },
+      {
+        "id": "review",
+        "dependsOn": [
+          "read",
+          "review#1"
+        ],
+        "sourceId": "review",
+        "iteration": 2,
+        "cost": 2,
+        "operationId": "3b8751f06738e8b5e7e5ee45f191dc8396582437e2ac9413e785c6f96d95d5cd",
+        "status": "pending"
+      },
+      {
+        "id": "publish",
+        "dependsOn": [
+          "review"
+        ],
+        "sourceId": "publish",
+        "iteration": 1,
+        "cost": 2,
+        "operationId": "162f5ae7b0407a5c49e96a44a2d2cfc01d6a48ae732056a6719f936df740e901",
+        "status": "pending"
+      }
+    ]
+  }
+}

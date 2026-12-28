@@ -1,3 +1,4 @@
+import { validToolReply, toolReplyStatuses } from "./contracts.generated.mjs";
 import { digest, fail, id, identity, json, key } from "./store-values.mjs";
 import { saveToolOutput } from "./results-data.mjs";
 
@@ -16,7 +17,7 @@ export function tools(tx, lockSession) {
     const lease = identity(ref);
     const op = [key(lease), id(operationId, true)];
     if (
-      !["succeeded", "failed", "denied", "unknown"].includes(status) ||
+      !toolReplyStatuses.includes(status) ||
       (reconcile && status === "unknown")
     )
       fail();
@@ -68,7 +69,9 @@ export function tools(tx, lockSession) {
     async settleLargeTool(ref, operationId, body) {
       const lease = identity(ref);
       const op = [key(lease), id(operationId, true)];
-      if (typeof body !== "string" || JSON.parse(body)?.status !== "succeeded") fail();
+      if (typeof body !== "string") fail();
+      const reply = JSON.parse(body);
+      if (!validToolReply(reply) || reply.status !== "succeeded") fail();
       return tx(async (q) => {
         await lockSession(q, lease);
         const [row] = await q(select, ...op);

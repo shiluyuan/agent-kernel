@@ -1,5 +1,7 @@
 // All mutations lock one session before inspecting its lease or writing any
 // derived facts. Never perform network I/O inside a store transaction.
+import { sourceError } from "./contracts.generated.mjs";
+import { policy } from "./rust-policy.mjs";
 import { deadline, sqlite, postgres } from "./store-sql.mjs";
 import { createMemoryStore, verifyMemoryFence } from "./store-memories.mjs";
 import { attachSubmission, createOperations, settlePromptDelivery } from "./operations.mjs";
@@ -47,21 +49,12 @@ function drafts(events) {
 }
 
 function checkFact(lease, fact) {
-  if (
-    fact.executionId !== lease.executionId ||
-    fact.epoch !== lease.epoch ||
-    fact.sessionId !== lease.sessionId ||
-    (fact.scope === "session" ? fact.runId !== null : fact.runId !== lease.runId)
-  )
-    fail("STALE_LEASE");
-  const seq = fact.runtimeSequence;
-  if (
-    typeof seq !== "string" ||
-    !/^[1-9][0-9]{0,19}$/.test(seq) ||
-    BigInt(seq) > 18446744073709551615n
-  )
-    fail();
-  return seq;
+  // Unversioned v1 integrations historically omitted scope on run facts.
+  // Never infer a scope when a client explicitly sends a version.
+  const problem = sourceError(fact, lease, true);
+  if (problem === "scope") fail("STALE_LEASE");
+  if (problem) fail();
+  return fact.runtimeSequence;
 }
 
 async function append(q, row, events) {
@@ -231,7 +224,8 @@ function create(db) {
           "SELECT through_seq FROM ak_host_v1_runs WHERE lease_key=?",
           token,
         );
-        if (BigInt(seq) <= BigInt(run.through_seq)) {
+        const action = policy().event_sequence(BigInt(seq), BigInt(run.through_seq), false);
+        if (action === 1) {
           const [prior] = await q(
             `SELECT digest FROM ak_host_v1_sources
                                  WHERE lease_key=? AND source_seq=?`,
@@ -242,7 +236,7 @@ function create(db) {
           return false;
         }
         if (row.prior) fail("STALE_LEASE");
-        if (BigInt(seq) !== BigInt(run.through_seq) + 1n) fail("GAP");
+        if (action !== 2) fail("GAP");
         await q(
           "INSERT INTO ak_host_v1_sources(lease_key,source_seq,digest) VALUES(?,?,?)",
           token,

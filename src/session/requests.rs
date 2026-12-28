@@ -1,5 +1,9 @@
 use super::Session;
-use crate::{config::Launch, wire};
+use crate::{
+    config::Launch,
+    policy::contracts::{QUESTION_KINDS, answer_check},
+    wire,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -325,34 +329,54 @@ fn validate_answers(questions: &Value, answers: &Value) -> Result<()> {
     for q in qs {
         let id = q["id"].as_str().context("missing question id")?;
         let required = q["required"] == true;
-        let Some(v) = a.get(id) else {
-            ensure!(!required, "missing answer");
-            continue;
+        let value = a.get(id);
+        let offered = |v: &Value| {
+            v.is_string()
+                && q["options"]
+                    .as_array()
+                    .is_some_and(|os| os.iter().any(|o| o["id"] == *v))
         };
-        let valid = |v: &Value| {
-            q["options"]
-                .as_array()
-                .is_some_and(|os| os.iter().any(|o| o["id"] == *v))
+        let kind = QUESTION_KINDS
+            .iter()
+            .position(|k| q["kind"] == *k)
+            .context("invalid question kind")?;
+        let (shape, nonempty, distinct, allowed) = match value {
+            None => (0, false, false, false),
+            Some(v @ Value::String(s)) => (1, !s.trim().is_empty(), true, offered(v)),
+            Some(Value::Array(xs)) => {
+                let mut seen = std::collections::HashSet::new();
+                let distinct = xs
+                    .iter()
+                    .all(|x| x.as_str().is_some_and(|id| seen.insert(id)));
+                (2, !xs.is_empty(), distinct, xs.iter().all(offered))
+            }
+            _ => (3, false, false, false),
         };
         ensure!(
-            match q["kind"].as_str() {
-                Some("single") => valid(v),
-                Some("multiple") => v.as_array().is_some_and(|xs| {
-                    let mut distinct = std::collections::HashSet::new();
-                    (!required || !xs.is_empty())
-                        && xs
-                            .iter()
-                            .all(|x| valid(x) && x.as_str().is_some_and(|id| distinct.insert(id)))
-                }),
-                Some("text") => v
-                    .as_str()
-                    .is_some_and(|s| !required || !s.trim().is_empty()),
-                _ => false,
-            },
+            answer_check(kind, required, shape, nonempty, distinct, allowed) == 2,
             "invalid answer"
         );
     }
     Ok(())
+}
+
+#[test]
+fn text_and_optional_answers_follow_the_same_contract_as_host_offers() {
+    let questions = json!([
+        {"id":"q", "kind":"text","required":true},
+        {"id":"s", "kind":"single","required":false,"options":[{"id":"yes"}]},
+    ]);
+    for invalid in [
+        json!({}),
+        json!({"q":"\u{85}"}),
+        json!({"q":["a"]}),
+        json!({"q":"a","s":"hidden"}),
+        json!({"q":"a","s":["yes"]}),
+    ] {
+        assert!(validate_answers(&questions, &invalid).is_err());
+    }
+    assert!(validate_answers(&questions, &json!({"q":"a"})).is_ok());
+    assert!(validate_answers(&questions, &json!({"q":"a","s":"yes"})).is_ok());
 }
 
 #[test]
@@ -393,6 +417,31 @@ mod tool_tests {
             Session::new(config.prepare(spec).unwrap(), base.0.out.clone()),
             rx,
         )
+    }
+
+    #[tokio::test]
+    async fn explicit_cancelled_receipt_survives_but_malformed_success_is_unknown() {
+        let (session, mut rx) = deadline_session(None, None);
+        for (status, reply) in [
+            (
+                "cancelled",
+                json!({"status":"cancelled","error":"cancelled by service"}),
+            ),
+            ("unknown", json!({"status":"succeeded","extra":true})),
+            ("unknown", json!({"status":"succeeded","error":42})),
+        ] {
+            let invocation = session.invoke(status, "lookup", json!({}));
+            tokio::pin!(invocation);
+            let request = tokio::select! {
+                result = &mut invocation => panic!("missing callback: {result:?}"),
+                request = rx.recv() => request.unwrap().json(),
+            };
+            let response = session
+                .tool_response(request["id"].as_str().unwrap(), reply)
+                .await;
+            assert_eq!(response.is_ok(), status == "cancelled");
+            assert_eq!(invocation.await.unwrap()["status"], status);
+        }
     }
 
     #[tokio::test]
