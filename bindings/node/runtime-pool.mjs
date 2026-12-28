@@ -5,8 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { PassThrough, Writable } from "node:stream";
-import { FRAME_LIMIT, readWorkerFrames } from "./worker-frames.mjs";
+import { Writable } from "node:stream";
+import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
 
 function error(code) {
   return Object.assign(new Error(code), { code });
@@ -31,21 +31,26 @@ const defaults = Object.freeze({
   claude: "session",
 });
 
-function projection(spec, share) {
-  const {
-    executionId,
-    runId,
-    epoch,
-    input,
-    attachments,
-    history,
-    nativeSessionId,
-    sessionId,
-    requiredCapabilities,
-    ...route
-  } = spec;
-  // Negotiated capabilities are fixed by the policy. Per-turn requirements
-  // remain checked by Rust, a resume can additionally require native-resume.
+// Rust checks per-turn requirements, including native-resume. Keep unknown
+// fields in the identity, but never walk a potentially large transcript.
+const turnFields = new Set([
+  "executionId",
+  "runId",
+  "epoch",
+  "input",
+  "attachments",
+  "history",
+  "nativeSessionId",
+  "requiredCapabilities",
+]);
+function stableSpec(spec) {
+  const stable = Object.create(null);
+  for (const key of Object.keys(spec ?? {}))
+    if (!turnFields.has(key)) stable[key] = spec[key];
+  return stable;
+}
+
+function projection({ sessionId, ...route }, share) {
   return digest([share ? null : identity(sessionId), entries(route)]);
 }
 
@@ -62,8 +67,10 @@ async function describe(request, modes, width) {
   identity(owner);
   if (actor != null) identity(actor);
   if (revision != null) identity(revision);
-  const spec = structuredClone(runtimeSpec);
-  const session = identity(spec?.sessionId);
+  // Snapshot nested route fields before the first await. Callers can change
+  // their own spec while admission waits for configuration or capacity.
+  const spec = structuredClone(stableSpec(runtimeSpec));
+  const session = identity(spec.sessionId);
   const engine = identity(spec.backend);
   const env = { ...(request.env ?? process.env) };
   const path = resolve(config);
@@ -101,7 +108,7 @@ async function describe(request, modes, width) {
     path,
     hash(raw),
     entries(env),
-    projection(spec, share),
+    share ? projection(spec, true) : full,
   ]);
   return {
     owner,
@@ -117,7 +124,7 @@ async function describe(request, modes, width) {
     // Same default and upper bound as the Rust execution timeout.
     executionMs: integer(cfg.timeoutSeconds ?? 300, 1, 86400) * 1000,
     check(spec) {
-      if (projection(spec, false) !== full)
+      if (projection(stableSpec(spec), false) !== full)
         throw error("RUNTIME_SCOPE_MISMATCH");
     },
   };
@@ -125,21 +132,25 @@ async function describe(request, modes, width) {
 
 // One virtual child per v1 client. No session ever owns the physical worker's
 // kill switch. Only the pool can stop it, after all leases have drained.
-function worker(route, onChange, onExit) {
-  const child = spawn(
-    route.bin,
-    [
-      "serve",
-      "--stdio",
-      "--config",
-      route.path,
-      "--pool",
-      route.mode,
-      "--capacity",
-      String(route.capacity),
-    ],
-    { env: route.env, stdio: ["pipe", "pipe", "ignore"] },
-  );
+export function createMultiplexWorker(
+  route,
+  onChange,
+  onExit,
+  argv = [
+    "serve",
+    "--stdio",
+    "--config",
+    route.path,
+    "--pool",
+    route.mode,
+    "--capacity",
+    String(route.capacity),
+  ],
+) {
+  const child = spawn(route.bin, argv, {
+    env: route.env,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
   const channels = new Map();
   let stopping = false,
     retired = false,
@@ -190,7 +201,7 @@ function worker(route, onChange, onExit) {
     const lane = channels.get(channel);
     if (!lane) return;
     channels.delete(channel);
-    lane.stdout.end();
+    lane.receive = undefined;
     lane.exitCode = confirmed ? 0 : 1;
     lane.emit("close");
     if (!channels.size && retired) stop();
@@ -221,7 +232,7 @@ function worker(route, onChange, onExit) {
     if (!lane) return;
     if (packet.closed === true) return disconnect(packet.channel, true);
     if (!packet.frame) throw Error("Invalid channel response");
-    lane.stdout.write(JSON.stringify(packet.frame) + "\n");
+    lane.receive?.(packet.frame);
   }).then(transportLost, transportLost);
   return {
     retire,
@@ -234,12 +245,6 @@ function worker(route, onChange, onExit) {
     open(request) {
       const channel = randomUUID();
       const lane = new EventEmitter();
-      const send = (packet, done) => {
-        const line = JSON.stringify(packet);
-        if (Buffer.byteLength(line) > FRAME_LIMIT)
-          return done(Error("Runtime envelope too large"));
-        child.stdin.write(line + "\n", done);
-      };
       let sent = false,
         started = false,
         ending = false;
@@ -247,10 +252,26 @@ function worker(route, onChange, onExit) {
         if (!channels.has(channel) || ending) return;
         ending = true;
         if (!sent) return disconnect(channel, true);
-        send({ channel, close: true }, (e) => {
+        child.stdin.write(JSON.stringify({ channel, close: true }) + "\n", (e) => {
           if (e) transportLost();
         });
       }
+      // Each lane may have only one physical write in flight. Queue complete
+      // immutable lines, and send close only after the last write callback.
+      const input = new Writable({
+        decodeStrings: false,
+        write(line, enc, done) {
+          if (ending || !channels.has(channel))
+            return done(Error("Runtime channel closed"));
+          sent = true;
+          child.stdin.write(line, done);
+        },
+        final(done) {
+          end();
+          done();
+        },
+      });
+      input.on("error", end);
       Object.assign(lane, {
         pid: child.pid,
         exitCode: null,
@@ -265,38 +286,39 @@ function worker(route, onChange, onExit) {
           disconnect(channel, false);
         },
         check: request.check,
-        stdout: new PassThrough(),
-        stdin: new Writable({
-          write(bytes, enc, done) {
-            if (ending || !channels.has(channel))
-              return done(Error("Runtime channel closed"));
-            let frame;
-            try {
-              frame = JSON.parse(bytes.toString());
-            } catch {
-              return done(Error("Invalid channel request"));
-            }
-            if (frame.method === "run.start" && !started) {
-              started = nativePossible = true;
-              if (quarantined && !stopping) drainLimit();
-            }
-            sent = true;
-            send({ channel, frame }, done);
+        frames: frameTransport({
+          input,
+          channel,
+          onStart() {
+            if (started) return;
+            started = nativePossible = true;
+            if (quarantined && !stopping) drainLimit();
           },
-          final(done) {
-            end();
-            done();
+          read(receive) {
+            return new Promise((resolve, reject) => {
+              if (!channels.has(channel)) return resolve();
+              lane.once("close", resolve);
+              // A malformed v1 event fails only this lease. Never throw
+              // through the physical reader and retire healthy siblings.
+              lane.receive = (frame) => {
+                try {
+                  receive(frame);
+                } catch (e) {
+                  lane.receive = undefined;
+                  reject(e);
+                }
+              };
+            });
           },
         }),
       });
-      lane.stdin.on("error", end);
       channels.set(channel, lane);
       return lane;
     },
   };
 }
 
-const connect = Symbol("kernel pool admission");
+export const connect = Symbol("kernel pool admission");
 export function openRuntime(pool, request) {
   if (!pool?.[connect]) throw TypeError("Expected a Kernel runtime pool");
   return pool[connect](request);
@@ -372,7 +394,7 @@ export function createRuntimePool({
           open: () => Object.assign(child, { check: route.check }),
           retire() {},
         };
-      } else slot.worker = worker(route, changed, exit);
+      } else slot.worker = createMultiplexWorker(route, changed, exit);
       launched++;
       return slot;
     } catch (e) {

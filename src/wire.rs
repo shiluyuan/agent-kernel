@@ -1,9 +1,121 @@
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{collections::HashMap, sync::LazyLock};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+use std::{
+    collections::HashMap,
+    io,
+    sync::{Arc, LazyLock, OnceLock},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt},
+    sync::mpsc,
+    time::timeout,
+};
 
 pub const FRAME_LIMIT: usize = 2 * 1024 * 1024;
+
+// Stop serialization at the physical frame limit, including any pool envelope.
+// Escaping a large string can otherwise allocate several times the limit.
+struct FrameBuffer(Vec<u8>);
+impl io::Write for FrameBuffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > FRAME_LIMIT - self.0.len() {
+            return Err(io::Error::other("frame exceeds 2 MiB"));
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// An immutable, complete JSON line. Only this handle is copied for replay.
+// Share the allocation without copying the Vec into an Arc<[u8]> or exposing
+// the payload via Debug.
+#[derive(Clone)]
+pub(crate) struct Frame(Arc<Encoded>);
+struct Encoded {
+    line: Box<[u8]>,
+    payload_len: usize,
+}
+impl Frame {
+    pub(crate) fn encode(value: &Value) -> Result<Self> {
+        Self::encode_with_prefix(value, &[])
+    }
+    fn encode_with_prefix(value: &Value, prefix: &[u8]) -> Result<Self> {
+        use io::Write;
+
+        let mut buf = FrameBuffer(Vec::with_capacity(256));
+        buf.write_all(prefix)?;
+        serde_json::to_writer(&mut buf, value)?;
+        let payload_len = buf.0.len() - prefix.len();
+        if !prefix.is_empty() {
+            buf.write_all(b"}")?;
+        }
+        buf.0.reserve_exact(1);
+        buf.0.push(b'\n');
+        Ok(Self(Arc::new(Encoded {
+            line: buf.0.into_boxed_slice(),
+            payload_len,
+        })))
+    }
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0.line
+    }
+    // Journal accounting is per v1 connection and excludes the envelope and LF.
+    pub(crate) fn payload_len(&self) -> usize {
+        self.0.payload_len
+    }
+    #[cfg(test)]
+    pub(crate) fn json(&self) -> Value {
+        serde_json::from_slice(self.as_bytes()).unwrap()
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Output {
+    tx: mpsc::Sender<Frame>,
+    prefix: Arc<[u8]>,
+}
+impl Output {
+    pub(crate) fn new(tx: mpsc::Sender<Frame>, channel: Option<&str>) -> Self {
+        let prefix = match channel {
+            Some(id) => format!(r#"{{"channel":{},"frame":"#, json!(id))
+                .into_bytes()
+                .into(),
+            None => Arc::default(),
+        };
+        Self { tx, prefix }
+    }
+    pub(crate) fn encode(&self, value: &Value) -> Result<Frame> {
+        Frame::encode_with_prefix(value, &self.prefix)
+    }
+    pub(crate) async fn reserve(&self) -> Result<mpsc::Permit<'_, Frame>> {
+        self.tx.reserve().await.context("host output closed")
+    }
+    pub(crate) async fn send(&self, value: Value) -> Result<()> {
+        self.reserve().await?.send(self.encode(&value)?);
+        Ok(())
+    }
+}
+
+pub(crate) async fn write_frames<W: AsyncWrite + Unpin>(
+    mut output: W,
+    mut rx: mpsc::Receiver<Frame>,
+    stalled: &'static str,
+) -> Result<()> {
+    while let Some(frame) = rx.recv().await {
+        timeout(Duration::from_secs(5), async {
+            output.write_all(frame.as_bytes()).await?;
+            output.flush().await
+        })
+        .await
+        .context(stalled)??;
+    }
+    Ok(())
+}
+
 pub async fn read_frame<R: AsyncBufRead + Unpin>(r: &mut R) -> Result<Option<Value>> {
     let mut frame = Vec::new();
     loop {
@@ -27,24 +139,46 @@ pub async fn read_frame<R: AsyncBufRead + Unpin>(r: &mut R) -> Result<Option<Val
 fn validator(s: &Value) -> jsonschema::Validator {
     jsonschema::validator_for(s).expect("bundled schema")
 }
-static METHODS: LazyLock<HashMap<String, jsonschema::Validator>> = LazyLock::new(|| {
-    let s: Value =
-        serde_json::from_str(include_str!("../docs/contracts/host-rpc.schema.json")).unwrap();
-    let defs = s["$defs"].as_object().unwrap();
-    let shared: serde_json::Map<_, _> = defs
-        .iter()
-        .filter(|(key, _)| !key.starts_with("params.") && !key.starts_with("result."))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    defs.iter()
-        .filter(|(key, _)| key.starts_with("params.") || key.starts_with("result."))
-        .map(|(key, value)| {
-            let mut method = value.clone();
-            method["$defs"] = Value::Object(shared.clone());
-            (key.clone(), validator(&method))
-        })
-        .collect()
-});
+// A short-lived client typically uses only four methods. Keep just one copy
+// of the shared definitions and never cache an untrusted method name.
+struct Contracts {
+    shared: Value,
+    methods: HashMap<String, (Value, OnceLock<jsonschema::Validator>)>,
+}
+
+impl Contracts {
+    fn load() -> Self {
+        let mut schema: Value =
+            serde_json::from_str(include_str!("../docs/contracts/host-rpc.schema.json")).unwrap();
+        let Value::Object(defs) = schema["$defs"].take() else {
+            panic!("missing RPC definitions")
+        };
+        let mut shared = serde_json::Map::new();
+        let mut methods = HashMap::new();
+        for (key, value) in defs {
+            if key.starts_with("params.") || key.starts_with("result.") {
+                methods.insert(key, (value, OnceLock::new()));
+            } else {
+                shared.insert(key, value);
+            }
+        }
+        Self {
+            shared: Value::Object(shared),
+            methods,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<&jsonschema::Validator> {
+        let (schema, compiled) = self.methods.get(key)?;
+        Some(compiled.get_or_init(|| {
+            let mut method = schema.clone();
+            method["$defs"] = self.shared.clone();
+            validator(&method)
+        }))
+    }
+}
+
+static METHODS: LazyLock<Contracts> = LazyLock::new(Contracts::load);
 static EVENT: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     validator(
         &serde_json::from_str(include_str!("../docs/contracts/runtime-event.schema.json")).unwrap(),
@@ -64,7 +198,9 @@ pub fn runtime(e: &Value) -> bool {
     EVENT.is_valid(e)
 }
 pub fn ok(id: &Value, result: Value) -> Value {
-    json!({"jsonrpc":"2.0","id":id,"result":result})
+    let mut frame = json!({"jsonrpc":"2.0","id":id});
+    frame["result"] = result;
+    frame
 }
 pub fn error(id: &Value, code: i32, kind: &str, message: &str) -> Value {
     let retryable = matches!(kind, "registry_busy" | "backpressure");
@@ -74,6 +210,56 @@ pub fn error(id: &Value, code: i32, kind: &str, message: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpc_compiles_only_known_methods_on_first_use() {
+        let contracts = Contracts::load();
+        let compiled = || {
+            contracts
+                .methods
+                .values()
+                .filter(|(_, v)| v.get().is_some())
+                .count()
+        };
+        assert_eq!(compiled(), 0);
+        assert!(contracts.get("params.made-up").is_none());
+        let first = contracts.get("params.kernel.initialize").unwrap();
+        assert!(std::ptr::eq(
+            first,
+            contracts.get("params.kernel.initialize").unwrap()
+        ));
+        assert_eq!(compiled(), 1);
+        // Detect a broken bundled schema even for rarely used endpoints.
+        for key in contracts.methods.keys() {
+            contracts.get(key).unwrap();
+        }
+        assert_eq!(compiled(), contracts.methods.len());
+    }
+
+    #[tokio::test]
+    async fn writer_preserves_whole_lines_across_partial_writes() {
+        let (tx, rx) = mpsc::channel(2);
+        let channel = "quoted\"\\\n";
+        let payload = json!({"jsonrpc":"2.0", "result":"文字\n🚀"});
+        let control = json!({"retire":true});
+        Output::new(tx.clone(), Some(channel))
+            .send(payload.clone())
+            .await
+            .unwrap();
+        tx.send(Frame::encode(&control).unwrap()).await.unwrap();
+        drop(tx);
+        let (write, read) = tokio::io::duplex(3);
+        let task = tokio::spawn(write_frames(write, rx, "writer stalled"));
+        let mut reader = tokio::io::BufReader::new(read);
+        assert_eq!(
+            read_frame(&mut reader).await.unwrap(),
+            Some(json!({"channel":channel, "frame":payload}))
+        );
+        assert_eq!(read_frame(&mut reader).await.unwrap(), Some(control));
+        assert!(read_frame(&mut reader).await.unwrap().is_none());
+        task.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn bounded_reader_handles_crlf_truncation_and_overflow() {
         let mut ok = &b"{\"v\":42}\r\nnull\n"[..];

@@ -283,6 +283,24 @@ export interface RuntimePool {
   close(): Promise<void>;
 }
 export function createRuntimePool(options?: RuntimePoolOptions): RuntimePool;
+export interface KernelServerOptions extends Omit<RuntimePoolOptions, "modes" | "maxPerOwner"> {
+  binary: string;
+  config: string;
+  /** Explicit worker environment. Defaults to an empty environment. */
+  env?: Record<string, string | undefined>;
+  /** Prevent cross-session process sharing even on Codex and DSH. */
+  sessionOnly?: boolean;
+  /** Aggregate soft limit for idle engine groups on Linux. Zero disables sampling. */
+  idleRssMiB?: number;
+}
+export interface KernelServer {
+  createClient(options: Pick<KernelClientOptions,
+    "commitEvent" | "invokeTool" | "requestTimeoutMs" | "toolTimeoutMs" | "closeTimeoutMs"
+  >): Promise<KernelClient>;
+  /** Drain existing channels. Close each client first. Reject on unconfirmed OS exit. */
+  close(): Promise<void>;
+}
+export function createKernelServer(options: KernelServerOptions): KernelServer;
 export interface RuntimeManagerRoute {
   binary: string;
   config: string;

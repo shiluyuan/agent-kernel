@@ -22,6 +22,7 @@
     "index.mjs",
     "event-scope.mjs",
     "worker-frames.mjs",
+    "kernel-server.mjs",
     "runtime-pool.mjs",
     "runtime-manager.mjs",
     "runtime-profile.mjs",

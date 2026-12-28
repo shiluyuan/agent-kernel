@@ -153,10 +153,24 @@ pub fn subreaper() -> Result<()> {
 pub async fn run(s: Session) {
     run_in(s, None).await
 }
-pub(crate) async fn run_in(s: Session, pool: Option<crate::runtime::Pool>) {
+pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
+    use crate::server::Target;
+    let mut admission = None;
     let mut lease = None;
     let mut process = None;
     let work = async {
+        // Queueing participates in the same cancellation and deadline as
+        // execution. The host can still ACK, cancel or disconnect while queued.
+        let pool = match target {
+            Some(Target::Fixed(pool)) => Some(pool),
+            Some(Target::Server(manager)) => {
+                let permit = manager.acquire(s.launch()).await?;
+                let engine = permit.pool.clone();
+                admission = Some(permit);
+                engine
+            }
+            None => None,
+        };
         let _relay = s
             .launch()
             .relay
@@ -248,6 +262,9 @@ pub(crate) async fn run_in(s: Session, pool: Option<crate::runtime::Pool>) {
             None => true,
         },
     };
+    if let Some(permit) = admission {
+        permit.finish(clean);
+    }
     let mut result = json!({"outcome":if clean{outcome}else{"interrupted"},"cleanup":if clean{"confirmed"}else{"unconfirmed"}});
     if let Some(why) = reason {
         result["reason"] = json!(why.chars().take(400).collect::<String>());

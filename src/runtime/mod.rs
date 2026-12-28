@@ -37,6 +37,7 @@ pub(crate) enum Command {
 #[derive(Clone)]
 pub(crate) struct Pool {
     state: Arc<Mutex<State>>,
+    exit: Arc<tokio::sync::Mutex<Option<Exit>>>,
     pub retired: watch::Sender<bool>,
     capacity: usize,
     shared: bool,
@@ -47,6 +48,11 @@ struct State {
     active: HashSet<String>,
     owners: HashMap<String, String>,
     admitted: usize,
+}
+
+enum Exit {
+    Pending(JoinHandle<bool>),
+    Confirmed(bool),
 }
 
 struct Driver {
@@ -70,27 +76,26 @@ pub(crate) struct Lease {
 
 // Config, program environment and account are fixed at worker creation. Check
 // resolved policy inputs again here: an extension can change after admission.
-fn profile(c: &Launch, shared: bool) -> Result<Value> {
+pub(crate) fn can_pool(c: &Launch) -> bool {
+    c.relay.is_none()
+        && matches!(c.spec.backend.as_str(), "codex" | "claude" | "dsh")
+        && !(c.spec.backend == "dsh"
+            && [
+                "AGENT_KERNEL_DSH_STEER_PORT",
+                "AGENT_KERNEL_DSH_STEER_TOKEN",
+            ]
+            .iter()
+            .any(|key| {
+                c.program.env.contains_key(*key) || c.program.inherit_env.iter().any(|v| v == key)
+            }))
+}
+
+pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {
     let s = &c.spec;
     ensure!(
-        matches!(s.backend.as_str(), "codex" | "dsh") || (!shared && s.backend == "claude"),
-        "unsupported pooled backend"
+        can_pool(c) && (!shared || s.backend != "claude"),
+        "unsupported pooled backend or per-execution credentials"
     );
-    ensure!(
-        c.relay.is_none(),
-        "per-execution relay requires ephemeral mode"
-    );
-    if s.backend == "dsh" {
-        for key in [
-            "AGENT_KERNEL_DSH_STEER_PORT",
-            "AGENT_KERNEL_DSH_STEER_TOKEN",
-        ] {
-            ensure!(
-                !c.program.env.contains_key(key) && !c.program.inherit_env.iter().any(|v| v == key),
-                "per-execution steering requires ephemeral mode"
-            );
-        }
-    }
     let tools = s
         .tools
         .iter()
@@ -114,6 +119,7 @@ impl Pool {
         );
         Ok(Self {
             state: Arc::default(),
+            exit: Arc::default(),
             retired: watch::channel(false).0,
             capacity,
             shared,
@@ -161,11 +167,16 @@ impl Pool {
             });
             state.driver = Some(Driver {
                 key: key.clone(),
-                identity: identity?,
+                identity: identity.as_ref().cloned().unwrap_or(Value::Null),
                 tx,
                 stop,
                 task,
             });
+            if let Err(error) = identity {
+                // Keep the handle for shutdown even if /proc was unavailable.
+                self.retired.send_replace(true);
+                return Err(error);
+            }
         }
         let d = state.driver.as_ref().unwrap();
         ensure!(d.key == key, "runtime profile mismatch");
@@ -196,14 +207,30 @@ impl Pool {
             Native::pooled(lane, rx),
         ))
     }
+    pub(crate) fn leader(&self) -> Option<u32> {
+        let state = self.state.lock().unwrap();
+        let pid = state.driver.as_ref()?.identity["pid"].as_u64()?;
+        pid.try_into().ok()
+    }
+
     pub async fn shutdown(&self) -> bool {
         self.retired.send_replace(true);
-        let driver = self.state.lock().unwrap().driver.take();
-        if let Some(d) = driver {
-            let _ = d.stop.send(());
-            return d.task.await.unwrap_or(false);
+        // The last lease, scheduler and host can all request shutdown. Retain
+        // the handle across cancellation and never upgrade a failed exit to
+        // success merely because another caller already took the driver.
+        let mut exit = self.exit.lock().await;
+        let state = exit.get_or_insert_with(|| {
+            if let Some(d) = self.state.lock().unwrap().driver.take() {
+                let _ = d.stop.send(());
+                Exit::Pending(d.task)
+            } else {
+                Exit::Confirmed(true)
+            }
+        });
+        if let Exit::Pending(task) = state {
+            *state = Exit::Confirmed(task.await.unwrap_or(false));
         }
-        true
+        matches!(state, Exit::Confirmed(true))
     }
 }
 
@@ -268,5 +295,29 @@ impl Lease {
             return lane.pool.shutdown().await;
         }
         released
+    }
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn repeated_shutdown_keeps_unconfirmed_group_exit() {
+        let pool = Pool::new(false, 1).unwrap();
+        let (stop, stopping) = oneshot::channel();
+        pool.state.lock().unwrap().driver = Some(Driver {
+            key: Value::Null,
+            identity: Value::Null,
+            tx: mpsc::channel(1).0,
+            stop,
+            task: tokio::spawn(async move {
+                stopping.await.unwrap();
+                false
+            }),
+        });
+        let (one, two) = tokio::join!(pool.shutdown(), pool.shutdown());
+        assert!(!one && !two);
+        assert!(!pool.shutdown().await);
     }
 }

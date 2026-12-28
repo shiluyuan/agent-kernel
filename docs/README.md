@@ -1,5 +1,7 @@
 # Agent Kernel 开发文档
 
+[Rust 常驻服务与资源预算](kernel-server.md) · 单一可信配置可由 Rust 调度多组引擎进程。
+
 **源码预览**　[进程复用与多会话限额](runtime-pool.md) · [模型网关与 Harness 解耦](model-routing.md) · [跨 Harness 可移植对话事实](portable-transcript.md) · [工具边界元数据](tool-descriptors.md) · [Evidence Gate](evidence-gates.md) · [Session Resource Manager](session-resources.md) · [Driver SPI 与规范化事件日志](driver-spi.md) · [Luna 真实模型验收](luna-acceptance.md) · [Runtime Manager 接入约定](runtime-manager-integration.md) · [Agent Bundle 快速组装](agent-bundles.md) · [原生续接、取消恢复与升级迁移](host-native-resume.md)
 
 [分组会话、回执与单轮分享](workspace-service.md)

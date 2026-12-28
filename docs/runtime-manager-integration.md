@@ -1,5 +1,7 @@
 # Runtime Manager 接入约定
 
+固定身份和配置的服务可以直接使用 [Rust 常驻调度](kernel-server.md)。本页介绍的 Node Manager 仍可用于按会话选择不同的服务端配置。
+
 Runtime Manager 是产品服务和 Agent Kernel Host 之间的编排层。它负责把可信的产品路由转换成稳定的 `RuntimeProfile`，把执行交给 Host，把可复用的进程交给 Runtime Pool，再把健康、配额和关闭状态交给服务运维层。
 
 Rust Worker 仍然负责协议、事件顺序、原生子进程和清理。Runtime Manager 不会把 Kernel 改成 Python，也不替代 Rust Worker。它只在 Node.js 服务边界沉淀跨产品重复的生命周期和接入规则。

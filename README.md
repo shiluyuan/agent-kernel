@@ -14,6 +14,8 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 > **English overview** · Run one Linux worker per turn behind your own API. Stream replies, route approvals and resume native sessions across turns. The optional Node.js Host SDK adds durable history, request deduplication and SSE replay. Try the local echo below without a model key, then follow the [English quickstart](README.en.md).
 
+**当前 main 新增 [Rust 常驻服务](docs/kernel-server.md)**。同一可信配置下，由 Rust 管理多引擎调度、会话复用、排队取消与空闲内存回收。沿用单轮模式无需迁移，新接口使用同一提交的源码构建。
+
 ## 使用当前 main 快速开发
 
 在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。

@@ -1,3 +1,4 @@
+import { kernelServer } from "./kernel-server.mjs";
 import { bindSource, validateSource } from "./event-scope.mjs";
 import { openRuntime } from "./runtime-pool.mjs";
 export { createRuntimePool } from "./runtime-pool.mjs";
@@ -5,7 +6,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { dispatchHostTool } from "./host-tool.mjs";
-import { readWorkerFrames } from "./worker-frames.mjs";
+import { stdioFrames } from "./worker-frames.mjs";
 import { runtimeProfileOptions } from "./runtime-profile.mjs";
 import { createRuntimeManager as createRuntimeManagerImpl } from "./runtime-manager.mjs";
 export { createRuntimeProfile, runtimeProfileOptions } from "./runtime-profile.mjs";
@@ -154,13 +155,7 @@ export async function createKernelClient({
     fallback.unref();
     exited.then(() => clearTimeout(fallback));
   }
-  const write = (frame) => writeLine(JSON.stringify(frame));
-  const writeLine = (line) =>
-    new Promise((resolve, reject) =>
-      child.stdin.write(line + "\n", (e) =>
-        e ? reject(e) : resolve(),
-      ),
-    );
+  const frames = child.frames ?? stdioFrames(child);
   const fatal = (e) => {
     if (failure) return;
     failure = e instanceof Error ? e : Error(String(e));
@@ -173,10 +168,10 @@ export async function createKernelClient({
     lifetime.abort(failure);
     settleWaiters();
     fail(failure);
-    child.stdin.end();
+    frames.end();
   };
   child.once("error", fatal);
-  child.stdin.on("error", fatal);
+  child.stdin?.on("error", fatal);
   function request(method, params) {
     if (failure) return Promise.reject(failure);
     const id = "h:" + String(++next);
@@ -186,7 +181,7 @@ export async function createKernelClient({
         reject(Error("Kernel request timed out: " + method));
       }, requestTimeoutMs);
       pending.set(id, { resolve, reject, timer });
-      write({ jsonrpc: "2.0", id, method, params }).catch(fatal);
+      frames.write({ jsonrpc: "2.0", id, method, params }).catch(fatal);
     });
   }
   function owns(v) {
@@ -234,7 +229,7 @@ export async function createKernelClient({
         owns,
         invokeTool,
         toolTimeoutMs,
-        writeLine,
+        writeLine: frames.writeLine,
       }).catch(fatal);
       return;
     }
@@ -249,7 +244,7 @@ export async function createKernelClient({
     } else r.resolve(frame.result);
   }
   (async () => {
-    await readWorkerFrames(child.stdout, receive);
+    await frames.read(receive);
     if (!closing || pending.size)
       throw Error("Kernel exited before shutdown completed");
   })().catch(fatal);
@@ -364,7 +359,7 @@ export async function createKernelClient({
           await chain;
           if (!failure) await request("kernel.shutdown", {});
         } finally {
-          child.stdin.end();
+          frames.end();
           await exited;
           if (!failure && child.abandon && child.exitCode !== 0)
             throw Error("Kernel channel closed without acknowledgement");
@@ -376,6 +371,11 @@ export async function createKernelClient({
       return closePromise;
     },
   };
+}
+
+/** One Rust scheduler per immutable owner, route and credential revision. */
+export function createKernelServer(options) {
+  return kernelServer(createKernelClient, options);
 }
 
 /** Create a host-side RuntimeProfile lease manager backed by createKernelClient. */

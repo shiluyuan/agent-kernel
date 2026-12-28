@@ -19,6 +19,7 @@ pub mod process;
 mod prompt;
 mod prompt_injection;
 mod runtime;
+pub mod server;
 mod session;
 mod steering;
 mod wire;

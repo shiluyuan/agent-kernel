@@ -83,6 +83,22 @@ try {
       },
     }),
   );
+  // Verify the service and JS transport shipped together, including internal
+  // imports that an npm exports check alone would not exercise.
+  const service = api.createKernelServer({ binary, config });
+  try {
+    const open = () => service.createClient({ commitEvent: () => assert.fail("unexpected event") });
+    const first = await open();
+    await first.close();
+    const second = await open();
+    try {
+      assert.ok(first.pid > 0 && first.pid === second.pid);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await service.close();
+  }
   const result = execFileSync(
     binary,
     ["doctor", "--json", "--config", config],

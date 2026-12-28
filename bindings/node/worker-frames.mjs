@@ -3,6 +3,42 @@ import { Buffer } from "node:buffer";
 // Same limit for a newline-delimited frame in either direction, excluding LF.
 export const FRAME_LIMIT = 2 * 1024 * 1024;
 
+// Serialize at submission, even when a previous write is still pending. The
+// caller may mutate the original object immediately after issuing a request.
+export function frameTransport({ input, read, channel, onStart }) {
+  const prefix =
+    channel === undefined ? "" : `{"channel":${JSON.stringify(channel)},"frame":`;
+  function send(frame, encoded) {
+    return new Promise((resolve, reject) => {
+      // Tool replies are already encoded and checked by dispatchHostTool.
+      // Only that private path may supply a pre-encoded JSON line.
+      let line = encoded;
+      if (line === undefined)
+        line = JSON.stringify(prefix ? { channel, frame } : frame);
+      else if (prefix) line = prefix + line + "}";
+      if (Buffer.byteLength(line) > FRAME_LIMIT)
+        throw Error(
+          prefix ? "Runtime envelope too large" : "Worker frame too large",
+        );
+      if (frame?.method === "run.start") onStart?.();
+      input.write(line + "\n", (e) => (e ? reject(e) : resolve()));
+    });
+  }
+  return {
+    read,
+    write: (frame) => send(frame),
+    writeLine: (line) => send(undefined, line),
+    end: () => input.end(),
+  };
+}
+
+export function stdioFrames(child) {
+  return frameTransport({
+    input: child.stdin,
+    read: (receive) => readWorkerFrames(child.stdout, receive),
+  });
+}
+
 export async function readWorkerFrames(stream, receive) {
   let parts = [];
   let size = 0;

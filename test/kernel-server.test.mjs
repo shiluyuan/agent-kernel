@@ -1,0 +1,312 @@
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { createKernelServer } from "../bindings/node/index.mjs";
+
+const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
+const peer = resolve(import.meta.dirname, "fixtures/pool-peer.mjs");
+async function until(fn) {
+  for (let i = 0; i < 400; i++) {
+    if (fn()) return;
+    await wait(10);
+  }
+  assert.fail("Runtime did not reach expected state");
+}
+function gone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return e.code === "ESRCH";
+  }
+}
+
+async function setup(t, options = {}, dynamic = false) {
+  const dir = await mkdtemp(join(tmpdir(), "kernel-server-test-"));
+  const config = join(dir, "config.json");
+  const program = {
+    command: process.execPath,
+    args: [peer],
+    env: dynamic ? { AGENT_KERNEL_DSH_STEER_PORT: "1" } : {},
+  };
+  const backends = { dsh: program, claude: program };
+  const policy = {
+    workspaces: ["w"],
+    backends: Object.keys(backends),
+    capabilities: ["stream", "native-resume"],
+  };
+  await writeFile(
+    config,
+    JSON.stringify({
+      workspaces: { w: dir },
+      backends,
+      policies: { main: policy, other: policy },
+      timeoutSeconds: 15,
+    }),
+  );
+  const service = createKernelServer({ binary, config, ...options });
+  const clients = [];
+  t.after(async () => {
+    await Promise.allSettled(clients.map((c) => c.close()));
+    try {
+      await service.close();
+      for (const c of clients) {
+        assert.ok(gone(c.pid));
+        if (c.engine()) assert.ok(gone(c.engine()));
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  async function start(sessionId, input = "ok", extra = {}) {
+    const events = [];
+    const c = await service.createClient({
+      commitEvent: (e) => {
+        assert.equal(e.sessionId, sessionId);
+        events.push(e);
+      },
+    });
+    clients.push(c);
+    Object.assign(c, {
+      events,
+      engine: () =>
+        events.find((e) => e.type === "runtime.process_bound")?.data.pid,
+      accepted: () => events.some((e) => e.type === "run.input_accepted"),
+      async finish(outcome = "succeeded") {
+        const end = await c.completion;
+        assert.equal(end.data.outcome, outcome, JSON.stringify(end.data));
+        assert.equal(events.filter((e) => e.type === "run.closed").length, 1);
+        assert.equal(end.data.cleanup, "confirmed");
+        await c.close();
+        return end.data;
+      },
+    });
+    await c.start({
+      executionId: randomUUID(),
+      epoch: "1",
+      sessionId,
+      runId: randomUUID(),
+      backend: "dsh",
+      workspaceRef: "w",
+      policyRef: "main",
+      input,
+      requiredCapabilities: ["stream"],
+      ...extra,
+    });
+    return c;
+  }
+  return { service, start, config };
+}
+
+test("server validates options and refuses route overrides", async (t) => {
+  const { service, config } = await setup(t);
+  for (const invalid of [
+    { maxWorkers: 0 },
+    { maxPending: -1 },
+    { maxUses: 4097 },
+    { maxPerRuntime: 33 },
+    { idleRssMiB: -1 },
+    { sessionOnly: 1 },
+    { mode: "shared" },
+  ])
+    assert.throws(() => createKernelServer({ binary, config, ...invalid }));
+  assert.throws(() =>
+    execFileSync(
+      binary,
+      ["server", "--stdio", "--config", config, "--capacity", "0"],
+      { stdio: "ignore" },
+    ),
+  );
+  await assert.rejects(
+    service.createClient({ config, commitEvent() {} }),
+    /override/,
+  );
+  await service.close();
+  await assert.rejects(service.createClient({ commitEvent() {} }), {
+    code: "RUNTIME_CLOSED",
+  });
+});
+
+test("shared siblings, independent cancel, ordered replay and immutable startup config", async (t) => {
+  const { start, config } = await setup(t);
+  const a = await start("a", "hold");
+  await until(a.accepted);
+  await writeFile(config, "{}");
+  const b = await start("b", "burst");
+  await b.finish();
+  assert.equal(a.pid, b.pid);
+  assert.equal(a.engine(), b.engine());
+  assert.deepEqual(
+    b.events.filter((e) => e.type === "message.delta").map((e) => e.data.text),
+    Array.from({ length: 512 }, (_, i) => String(i)),
+  );
+  await a.replay("0");
+  await a.cancel();
+  await a.finish("cancelled");
+  const c = await start("c");
+  await c.finish();
+  assert.equal(c.engine(), b.engine());
+});
+
+test("queue admits the next eligible session, supports cancellation and fails closed at capacity", async (t) => {
+  const { start } = await setup(t, { maxActive: 1, maxPending: 1 });
+  const first = await start("first", "hold");
+  await until(first.accepted);
+  const queued = await start("waiting");
+  const denied = await start("refused");
+  assert.equal((await denied.finish("failed")).reason, "backpressure");
+  assert.equal(denied.engine(), undefined);
+  await queued.cancel();
+  await queued.finish("cancelled");
+  assert.equal(queued.engine(), undefined);
+  const second = await start("next");
+  await first.cancel();
+  await first.finish("cancelled");
+  await second.finish();
+  assert.equal(second.engine(), first.engine());
+});
+
+test("same-session timeout never starts a second writer", async (t) => {
+  const { start } = await setup(t, { waitMs: 60 });
+  const first = await start("s", "hold");
+  await until(first.accepted);
+  const second = await start("s");
+  assert.equal(
+    (await second.finish("failed")).reason,
+    "runtime admission timeout",
+  );
+  assert.equal(second.engine(), undefined);
+  await first.cancel();
+  await first.finish("cancelled");
+});
+
+test("route migration drains the previous writer and keeps siblings alive", async (t) => {
+  const { start } = await setup(t, { maxWorkers: 2 });
+  const a = await start("a", "first", { model: "alpha" });
+  await a.finish();
+  const b = await start("b", "hold", { model: "alpha" });
+  await until(b.accepted);
+  assert.equal(b.engine(), a.engine());
+  const next = await start("a", "next", { model: "beta" });
+  const other = await start("other", "else", { policyRef: "other" });
+  await other.finish();
+  assert.notEqual(other.engine(), a.engine());
+  assert.equal(next.engine(), undefined);
+  await b.cancel();
+  await b.finish("cancelled");
+  await next.finish();
+  assert.notEqual(next.engine(), a.engine());
+  assert.ok(gone(a.engine()));
+});
+
+test("only a matching session can reuse a Claude process", async (t) => {
+  const { start } = await setup(t);
+  const a = await start("a", "hello", { backend: "claude" });
+  await a.finish();
+  const b = await start("b", "hello", { backend: "claude" });
+  await b.finish();
+  const c = await start("a", "again", { backend: "claude" });
+  await c.finish();
+  assert.notEqual(a.engine(), b.engine());
+  assert.equal(a.engine(), c.engine());
+});
+
+test("session-only, max uses and LRU all retire before replacement", async (t) => {
+  const { start } = await setup(t, {
+    sessionOnly: true,
+    maxWorkers: 1,
+    maxUses: 2,
+  });
+  let previous;
+  for (const [id, reuse] of [
+    ["a", false],
+    ["b", false],
+    ["b", true],
+    ["b", false],
+  ]) {
+    const c = await start(id);
+    await c.finish();
+    assert.equal(c.engine() === previous, reuse);
+    if (previous && !reuse) assert.ok(gone(previous));
+    previous = c.engine();
+  }
+});
+
+test("one-use DSH steering runs on independent processes", async (t) => {
+  const { start } = await setup(t, {}, true);
+  const a = await start("one");
+  await a.finish();
+  const b = await start("one");
+  await b.finish();
+  assert.notEqual(a.engine(), b.engine());
+  assert.ok(gone(a.engine()) && gone(b.engine()));
+});
+
+for (const limits of [{ idleMs: 75 }, { idleRssMiB: 1 }]) {
+  test(
+    "idle eviction never interrupts active engines " + JSON.stringify(limits),
+    async (t) => {
+      const { start } = await setup(t, limits);
+      const active = await start("hot", "hold");
+      await until(active.accepted);
+      await wait(120);
+      assert.ok(!gone(active.engine()));
+      await active.cancel();
+      await active.finish("cancelled");
+      await until(() => gone(active.engine()));
+    },
+  );
+}
+
+test("a failed engine is retired and a new session can run", async (t) => {
+  const { start } = await setup(t, { maxWorkers: 1 });
+  const a = await start("a", "exit");
+  await a.finish("failed");
+  const b = await start("b");
+  await b.finish();
+  assert.notEqual(a.engine(), b.engine());
+  assert.ok(gone(a.engine()));
+});
+
+test(
+  "100 concurrent sessions reuse four bounded engine groups with no crossed receipts",
+  { timeout: 45000 },
+  async (t) => {
+    const { start } = await setup(t, {
+      maxWorkers: 4,
+      maxActive: 100,
+      maxPerRuntime: 25,
+    });
+    const sessions = Array.from({ length: 100 }, () => randomUUID());
+    const first = await Promise.all(sessions.map((id) => start(id, "hold")));
+    await until(() => first.every((c) => c.accepted()));
+    assert.equal(new Set(first.map((c) => c.pid)).size, 1);
+    const groups = Map.groupBy(first, (c) => c.engine());
+    assert.equal(groups.size, 4);
+    for (const group of groups.values()) assert.equal(group.length, 25);
+    await Promise.all(
+      first.map(async (c) => {
+        await c.cancel();
+        await c.finish("cancelled");
+      }),
+    );
+    await Promise.all(
+      sessions.map(async (id, index) => {
+        const c = await start(id, id);
+        await c.finish();
+        assert.equal(c.engine(), first[index].engine());
+        assert.deepEqual(
+          c.events
+            .filter((e) => e.type === "message.completed")
+            .map((e) => e.data.text),
+          [id],
+        );
+      }),
+    );
+  },
+);

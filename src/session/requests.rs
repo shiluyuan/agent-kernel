@@ -1,8 +1,11 @@
 use super::Session;
-use crate::wire;
+use crate::{config::Launch, wire};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::sync::atomic::Ordering;
+use std::{
+    collections::HashMap,
+    sync::{OnceLock, atomic::Ordering},
+};
 use tokio::sync::oneshot;
 use tokio::time::{Duration, timeout};
 
@@ -10,6 +13,26 @@ pub(super) struct Pending {
     kind: String,
     data: Value,
     tx: oneshot::Sender<Value>,
+}
+
+// Freeze the callback allow-list from this execution's resolved bindings.
+// Only these names get slots. Requests cannot add names, and a new launch
+// (including a new extension revision) never inherits a compiled schema.
+pub(super) type CallbackTools =
+    HashMap<String, OnceLock<Result<Box<jsonschema::Validator>, String>>>;
+
+pub(super) fn callback_tools(launch: &Launch) -> CallbackTools {
+    let direct = launch
+        .spec
+        .tools
+        .iter()
+        .filter(|t| t.transport == "callback")
+        .map(|t| &t.name);
+    let relayed = launch.relay.iter().flat_map(|r| &r.tools);
+    direct
+        .chain(relayed)
+        .map(|name| (name.clone(), OnceLock::new()))
+        .collect()
 }
 
 impl Session {
@@ -84,26 +107,28 @@ impl Session {
         ops.insert(key.into(), signature);
         Ok(())
     }
+    fn tool_validator(&self, name: &str) -> Result<&jsonschema::Validator> {
+        ensure!(!self.cancelling(), "tool not authorized");
+        let slot = self
+            .0
+            .callback_tools
+            .get(name)
+            .context("tool not authorized")?;
+        slot.get_or_init(|| {
+            let definition = &self.launch().policy.tools[name];
+            jsonschema::validator_for(&definition.input_schema)
+                .map(Box::new)
+                .map_err(|error| error.to_string())
+        })
+        .as_deref()
+        .map_err(|message| anyhow::Error::msg(message.clone()))
+    }
     pub async fn invoke(&self, call: &str, name: &str, input: Value) -> Result<Value> {
-        let cfg = self.launch();
         ensure!(
-            !self.cancelling()
-                && (cfg
-                    .spec
-                    .tools
-                    .iter()
-                    .any(|t| t.name == name && t.transport == "callback")
-                    || cfg
-                        .relay
-                        .as_ref()
-                        .is_some_and(|r| r.tools.iter().any(|t| t == name))),
-            "tool not authorized"
-        );
-        let definition = &cfg.policy.tools[name];
-        ensure!(
-            jsonschema::validator_for(&definition.input_schema)?.is_valid(&input),
+            self.tool_validator(name)?.is_valid(&input),
             "tool input schema mismatch"
         );
+        let cfg = self.launch();
         let id = format!("k:{}", self.0.next.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
         {
@@ -237,4 +262,123 @@ fn multiple_answers_must_be_distinct_offered_options() {
         assert!(validate_answers(&qs, &json!({"q":invalid})).is_err());
     }
     assert!(validate_answers(&qs, &json!({"q":["b","a"]})).is_ok());
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use super::*;
+    use crate::session::fixtures::test_session;
+
+    #[tokio::test]
+    async fn callbacks_reuse_compilation_but_check_each_call() {
+        let (mut config, base, mut rx) = test_session(1);
+        let policy = config.policies.get_mut("p").unwrap();
+        policy.tool_timeout_ms = Some(5000);
+        policy
+            .capabilities
+            .extend(["callback-tools".into(), "mcp".into()]);
+        policy.tools = serde_json::from_value(json!({
+            "lookup":{"description":"lookup","inputSchema":{"type":"object","required":["id"]}},
+            "unused":{"description":"unused","inputSchema":true},
+            "broken":{"description":"broken","inputSchema":{"type":"invalid"}},
+            "external":{"description":"external","inputSchema":true,"mcpServer":"server"}
+        }))
+        .unwrap();
+        policy.mcp_servers.insert(
+            "server".into(),
+            json!({"type":"stdio","command":"/bin/true"}),
+        );
+        let mut spec = base.launch().spec.clone();
+        spec.tools = serde_json::from_value(json!([
+            {"name":"lookup","transport":"callback"},
+            {"name":"broken","transport":"callback"},
+            {"name":"external","transport":"mcp"}
+        ]))
+        .unwrap();
+        let session = Session::new(config.prepare(spec).unwrap(), base.0.out.clone());
+        assert!(session.0.callback_tools["lookup"].get().is_none());
+        let invocation = session.invoke("a", "lookup", json!({"id":1}));
+        tokio::pin!(invocation);
+        let request = tokio::select! {
+            result = &mut invocation => panic!("missing callback: {result:?}"),
+            request = rx.recv() => request.unwrap().json(),
+        };
+        assert_eq!(request["params"]["input"], json!({"id":1}));
+        session
+            .tool_response(
+                request["id"].as_str().unwrap(),
+                json!({"status":"succeeded"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invocation.await.unwrap()["status"], "succeeded");
+        let validator = session.0.callback_tools["lookup"]
+            .get()
+            .unwrap()
+            .as_deref()
+            .unwrap();
+        let peer = session.clone();
+        assert!(std::ptr::eq(
+            validator,
+            peer.tool_validator("lookup").unwrap()
+        ));
+        let error = peer.invoke("b", "lookup", json!({})).await.unwrap_err();
+        assert_eq!(error.to_string(), "tool input schema mismatch");
+        for name in ["unused", "external", "unknown"] {
+            assert_eq!(
+                peer.tool_validator(name).unwrap_err().to_string(),
+                "tool not authorized"
+            );
+        }
+        assert_eq!(session.0.callback_tools.len(), 2);
+        assert!(session.0.callback_tools["broken"].get().is_none());
+        assert!(session.tool_validator("broken").is_err());
+        assert!(session.0.callback_tools["broken"].get().unwrap().is_err());
+        session.cancel();
+        assert_eq!(
+            peer.tool_validator("lookup").unwrap_err().to_string(),
+            "tool not authorized"
+        );
+        assert!(rx.try_recv().is_err());
+        assert!(session.0.pending.lock().await.is_empty());
+    }
+
+    #[test]
+    fn relayed_tool_uses_schema_from_its_own_extension_revision() {
+        let (_, base, _) = test_session(1);
+        let make_session = |revision: u64, field: &str| {
+            let mut launch = base.launch().clone();
+            launch.spec.backend = "claude".into();
+            launch.spec.extensions = Some(vec!["lookup".into()]);
+            launch.spec.extension_revision = Some(revision);
+            launch.policy.capabilities.push("callback-tools".into());
+            launch.features.push("mcp".into());
+            let scope = serde_json::from_value(json!({
+                "revision":revision,
+                "entries":{"lookup":{"enabled":true,"definition":{
+                    "kind":"tool","id":"lookup","description":"lookup",
+                    "inputSchema":{"type":"object","required":[field]}
+                }}}
+            }))
+            .unwrap();
+            let relayed = crate::extensions::resolve(
+                scope,
+                &mut launch.spec,
+                &mut launch.policy,
+                &launch.features,
+            )
+            .unwrap();
+            assert_eq!(relayed, ["lookup"]);
+            launch.relay = Some(crate::relay::Endpoint::new(relayed).unwrap());
+            Session::new(launch, base.0.out.clone())
+        };
+        let first = make_session(1, "id");
+        let original = first.tool_validator("lookup").unwrap();
+        let second = make_session(2, "key");
+        let updated = second.tool_validator("lookup").unwrap();
+        assert!(original.is_valid(&json!({"id":1})));
+        assert!(!updated.is_valid(&json!({"id":1})));
+        assert!(updated.is_valid(&json!({"key":1})));
+        assert!(!original.is_valid(&json!({"key":1})));
+    }
 }

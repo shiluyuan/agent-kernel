@@ -21,7 +21,7 @@ impl Host {
         let id = id.clone();
         self.replay = Some(tokio::spawn(async move {
             for frame in frames {
-                if s.send((*frame).clone()).await.is_err() {
+                if s.send_frame(frame).await.is_err() {
                     let failure = wire::error(&id, -32001, "backpressure", "replay stalled");
                     let _ = s.send(failure).await;
                     return;
@@ -46,8 +46,8 @@ impl Host {
 async fn busy_replay_accepts_ack_and_preserves_its_snapshot() {
     let (config, s, mut rx) = crate::session::fixtures::test_session(1);
     let mut host = Host {
-        config,
-        writer: tokio::sync::mpsc::channel(1).0,
+        config: config.into(),
+        writer: wire::Output::new(tokio::sync::mpsc::channel(1).0, None),
         pool: None,
         session: Some(s.clone()),
         started: None,
@@ -77,10 +77,12 @@ async fn busy_replay_accepts_ack_and_preserves_its_snapshot() {
         .unwrap();
     assert_eq!(result, json!({"through":"2"}));
     let second = rx.recv().await.unwrap();
-    assert_eq!(first, rx.recv().await.unwrap());
-    assert_eq!(second, rx.recv().await.unwrap());
+    for live in [first, second] {
+        let replay = rx.recv().await.unwrap();
+        assert!(std::ptr::eq(live.as_bytes(), replay.as_bytes()));
+    }
     assert_eq!(
-        rx.recv().await.unwrap(),
+        rx.recv().await.unwrap().json(),
         wire::ok(&json!("h:1"), json!({"through":"2"}))
     );
     host.drain_replay().await;

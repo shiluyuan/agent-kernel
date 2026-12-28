@@ -3,7 +3,7 @@ pub(crate) mod fixtures;
 mod journal;
 mod requests;
 
-use crate::config::Launch;
+use crate::{config::Launch, wire};
 use anyhow::{Context, Result};
 use journal::Journal;
 use requests::Pending;
@@ -22,7 +22,8 @@ use tokio::time::{Duration, timeout};
 pub struct Session(Arc<Inner>);
 struct Inner {
     launch: Launch,
-    out: mpsc::Sender<Value>,
+    callback_tools: requests::CallbackTools,
+    out: wire::Output,
     journal: Mutex<Journal>,
     ack: watch::Sender<u64>,
     pub cancel: watch::Sender<bool>,
@@ -35,8 +36,9 @@ struct Inner {
     next: AtomicU64,
 }
 impl Session {
-    pub fn new(launch: Launch, out: mpsc::Sender<Value>) -> Self {
+    pub(crate) fn new(launch: Launch, out: wire::Output) -> Self {
         Self(Arc::new(Inner {
+            callback_tools: requests::callback_tools(&launch),
             launch,
             out,
             journal: Mutex::default(),
@@ -80,13 +82,18 @@ impl Session {
     pub fn enabled(&self, f: &str) -> bool {
         self.launch().features.iter().any(|v| v == f)
     }
-    async fn reserve_output(&self) -> Result<mpsc::Permit<'_, Value>> {
+    async fn reserve_output(&self) -> Result<mpsc::Permit<'_, wire::Frame>> {
         timeout(Duration::from_secs(5), self.0.out.reserve())
             .await
             .context("host output stalled")?
-            .context("host output closed")
     }
     pub async fn send(&self, frame: Value) -> Result<()> {
+        self.reserve_output()
+            .await?
+            .send(self.0.out.encode(&frame)?);
+        Ok(())
+    }
+    pub(crate) async fn send_frame(&self, frame: wire::Frame) -> Result<()> {
         self.reserve_output().await?.send(frame);
         Ok(())
     }

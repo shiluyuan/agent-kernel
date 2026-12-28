@@ -1,8 +1,15 @@
-use super::{Session, Value, mpsc};
-use crate::config::Config;
+use super::{Session, mpsc};
+use crate::{config::Config, wire};
 use serde_json::json;
 
-pub(crate) fn test_session(capacity: usize) -> (Config, Session, mpsc::Receiver<Value>) {
+pub(crate) fn test_session(capacity: usize) -> (Config, Session, mpsc::Receiver<wire::Frame>) {
+    session_on(capacity, None)
+}
+
+pub(crate) fn session_on(
+    capacity: usize,
+    channel: Option<&str>,
+) -> (Config, Session, mpsc::Receiver<wire::Frame>) {
     let config: Config = serde_json::from_value(json!({
         "workspaces":{"test":std::env::current_dir().unwrap()},
         "policies":{"p":{
@@ -19,6 +26,9 @@ pub(crate) fn test_session(capacity: usize) -> (Config, Session, mpsc::Receiver<
     }))
     .unwrap();
     let (tx, rx) = mpsc::channel(capacity);
-    let session = Session::new(config.prepare(input).unwrap(), tx);
+    let session = Session::new(
+        config.prepare(input).unwrap(),
+        wire::Output::new(tx, channel),
+    );
     (config, session, rx)
 }

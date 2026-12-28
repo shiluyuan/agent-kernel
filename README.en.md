@@ -12,6 +12,8 @@ Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By de
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.
 
+**On main** · The [Rust runtime server](docs/kernel-server.md) manages multiple engines, bounded admission, session affinity and idle eviction under one trusted configuration. Build the worker and client from the same checkout. Existing per-turn clients keep their default behavior.
+
 ## Develop from the current checkout
 
 Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the client and host on the same commit.

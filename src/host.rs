@@ -1,4 +1,4 @@
-mod pooled;
+pub(crate) mod pooled;
 mod replay;
 pub use pooled::serve_pool_until;
 #[cfg(test)]
@@ -12,8 +12,9 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use tokio::{
-    io::{AsyncBufRead, AsyncWrite, AsyncWriteExt},
+    io::{AsyncBufRead, AsyncWrite},
     sync::mpsc,
     task::JoinHandle,
 };
@@ -28,7 +29,7 @@ where
 pub async fn serve_until<R, W>(
     config: Config,
     mut input: R,
-    mut output: W,
+    output: W,
     stopping: impl std::future::Future<Output = ()>,
 ) -> Result<()>
 where
@@ -36,22 +37,11 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     tokio::pin!(stopping);
-    let (writer, mut rx) = mpsc::channel::<Value>(256);
-    let mut write_task = tokio::spawn(async move {
-        while let Some(v) = rx.recv().await {
-            let mut b = serde_json::to_vec(&v)?;
-            b.push(b'\n');
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                output.write_all(&b).await?;
-                output.flush().await
-            })
-            .await
-            .context("host output stalled")??;
-        }
-        Ok::<_, anyhow::Error>(())
-    });
+    let (tx, rx) = mpsc::channel(256);
+    let writer = wire::Output::new(tx, None);
+    let mut write_task = tokio::spawn(wire::write_frames(output, rx, "host output stalled"));
     let mut host = Host {
-        config,
+        config: Arc::new(config),
         writer: writer.clone(),
         pool: None,
         session: None,
@@ -100,9 +90,9 @@ where
     result
 }
 struct Host {
-    pool: Option<crate::runtime::Pool>,
-    config: Config,
-    writer: mpsc::Sender<Value>,
+    pool: Option<crate::server::Target>,
+    config: Arc<Config>,
+    writer: wire::Output,
     session: Option<Session>,
     started: Option<Value>,
     initialized: bool,
