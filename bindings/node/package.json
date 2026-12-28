@@ -27,6 +27,7 @@
     "runtime-manager.mjs",
     "runtime-profile.mjs",
     "agent-bundle.mjs",
+    "canonical-json.mjs",
     "capability-registry.mjs",
     "resource-manager.mjs",
     "driver-spi.mjs",

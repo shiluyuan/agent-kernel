@@ -1,36 +1,14 @@
-import { createHash } from "node:crypto";
+import { hashCanonical } from "./canonical-json.mjs";
+import { drivers } from "./protocol.generated.mjs";
 import { createRuntimeProfile } from "./runtime-profile.mjs";
 
-const backends = new Set([
-  "codex",
-  "claude",
-  "dsh",
-  "acp-v1",
-  "acp-v2",
-  "bridge-v1",
-]);
 const bundleKind = "agent-kernel.agent-bundle";
 const schemaVersion = "agent.bundle/v1";
-const secretKeys = new Set([
-  "apiKey",
-  "api_key",
-  "authorization",
-  "credentials",
-  "headers",
-  "password",
-  "secret",
-  "secrets",
-  "token",
-]);
 
 function text(value, name, max = 256) {
   if (typeof value !== "string" || !value.trim() || value.length > max)
     throw new TypeError(`Invalid agent bundle ${name}`);
   return value;
-}
-
-function optionalText(value, name, max = 256) {
-  return value === undefined ? undefined : text(value, name, max);
 }
 
 function list(value, name, max = 64) {
@@ -47,7 +25,6 @@ function keysOnly(value, allowed, name) {
     throw new TypeError(`Invalid agent bundle ${name}`);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) throw new TypeError(`Unknown agent bundle ${name}.${key}`);
-    if (secretKeys.has(key)) throw new TypeError(`Secrets are not allowed in agent bundle ${name}`);
   }
 }
 
@@ -76,14 +53,14 @@ function resources(value) {
     const access = resource.access ?? "read_only";
     if (access !== "read_only" && access !== "read_write")
       throw new TypeError("Invalid agent bundle resource access");
-    return Object.freeze({
+    return {
       kind: text(resource.kind, "resource kind"),
       ref: text(resource.ref, "resource ref"),
       access,
       ...(resource.revision === undefined
         ? {}
         : { revision: text(resource.revision, "resource revision") }),
-    });
+    };
   });
 }
 
@@ -128,11 +105,12 @@ function normalize(input) {
     ]),
     "profile",
   );
-  if (!backends.has(profile.backend)) throw new TypeError("Invalid agent bundle profile.backend");
+  if (!drivers.some((driver) => driver.backend === profile.backend))
+    throw new TypeError("Invalid agent bundle profile.backend");
   const capabilities = input.capabilities ?? {};
   keysOnly(capabilities, new Set(["tools", "skills", "extensions"]), "capabilities");
   const permissions = input.permissions ?? {};
-  keysOnly(permissions, new Set(["approvalMode", "allow" ]), "permissions");
+  keysOnly(permissions, new Set(["approvalMode", "allow"]), "permissions");
   if (
     permissions.approvalMode !== undefined &&
     !["never", "on-risk", "always"].includes(permissions.approvalMode)
@@ -149,11 +127,13 @@ function normalize(input) {
     throw new TypeError("Invalid agent bundle triggers");
   const normalizedTriggers = triggers.map((trigger) => {
     keysOnly(trigger, new Set(["type", "ref", "enabled"]), "triggers");
-    return Object.freeze({
+    if (trigger.enabled !== undefined && typeof trigger.enabled !== "boolean")
+      throw new TypeError("Invalid agent bundle trigger.enabled");
+    return {
       type: text(trigger.type, "trigger type"),
       ...(trigger.ref === undefined ? {} : { ref: text(trigger.ref, "trigger ref") }),
-      ...(trigger.enabled === undefined ? {} : { enabled: Boolean(trigger.enabled) }),
-    });
+      ...(trigger.enabled === undefined ? {} : { enabled: trigger.enabled }),
+    };
   });
   const compatibility = input.compatibility ?? {};
   keysOnly(compatibility, new Set(["kernel", "uiKit"]), "compatibility");
@@ -199,35 +179,19 @@ function normalize(input) {
   };
 }
 
-function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [key, canonicalize(value[key])]),
-  );
-}
-
-function canonicalJson(value) {
-  return JSON.stringify(canonicalize(value));
-}
-
 export function validateAgentBundle(bundle) {
-  const normalized = normalize(bundle);
-  return deepFreeze(normalized);
+  return deepFreeze(normalize(bundle));
 }
 
 export function hashAgentBundle(bundle) {
-  const normalized = validateAgentBundle(bundle);
-  return createHash("sha256").update(canonicalJson(normalized)).digest("hex");
+  return hashCanonical(normalize(bundle));
 }
 
 export function exportAgentBundle(bundle, { pretty = true } = {}) {
-  const normalized = validateAgentBundle(bundle);
-  return JSON.stringify(normalized, null, pretty ? 2 : 0) + "\n";
+  return JSON.stringify(normalize(bundle), null, pretty ? 2 : 0) + "\n";
 }
 
+/** Offline inventory hints only. Use client.preview(spec) for worker admission. */
 export function previewAgentBundle(bundle, {
   availableBackends,
   availableCapabilities,
@@ -256,11 +220,11 @@ export function previewAgentBundle(bundle, {
     ];
     return Object.freeze({
       valid: errors.length === 0,
-      bundleHash: hashAgentBundle(normalized),
+      bundleHash: hashCanonical(normalized),
       bundleId: normalized.id,
       bundleVersion: normalized.version,
       backend: normalized.profile.backend,
-      selectedTools,
+      selectedTools: Object.freeze(selectedTools),
       selectedSkills: normalized.capabilities.skills,
       selectedExtensions: normalized.capabilities.extensions,
       resources: normalized.resources,
@@ -294,7 +258,7 @@ export function resolveAgentBundle(bundle, {
   });
   return Object.freeze({
     bundle: normalized,
-    bundleHash: hashAgentBundle(normalized),
+    bundleHash: hashCanonical(normalized),
     profile,
     resources: normalized.resources,
     permissions: normalized.permissions,

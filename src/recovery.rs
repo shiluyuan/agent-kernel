@@ -123,7 +123,7 @@ impl<S: EventStore> RunLog<S> {
             && let Some(native) = &self.state.native_outcome
         {
             ensure!(
-                data["outcome"] == *native || data["outcome"] == "interrupted",
+                crate::protocol::can_close(native, &data["outcome"]),
                 "runtime_outcome_conflict"
             );
         }

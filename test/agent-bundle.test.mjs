@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assembleReview, reviewBundle } from "../examples/agent-bundle.mjs";
+import { drivers } from "../bindings/node/protocol.generated.mjs";
 import {
   exportAgentBundle,
   hashAgentBundle,
@@ -74,4 +76,73 @@ test("bundle export is deterministic and rejects secrets or transport commands",
     () => validateAgentBundle({ ...bundle, profile: { ...bundle.profile, command: "/bin/sh" } }),
     /Unknown agent bundle profile.command/,
   );
+});
+
+test("bundle trigger flags must be booleans and normalized results stay immutable", () => {
+  for (const enabled of ["false", "true", 0, 1, null, {}]) {
+    assert.throws(
+      () => validateAgentBundle({ ...bundle, triggers: [{ type: "manual", enabled }] }),
+      /trigger.enabled/,
+    );
+  }
+  const normalized = validateAgentBundle({
+    ...bundle,
+    triggers: [{ type: "manual", enabled: false }, { type: "scheduled" }],
+  });
+  assert.equal(normalized.triggers[0].enabled, false);
+  assert.equal(Object.hasOwn(normalized.triggers[1], "enabled"), false);
+  assert.ok(Object.isFrozen(normalized.triggers[0]));
+  assert.ok(Object.isFrozen(normalized.resources[0]));
+  assert.ok(Object.isFrozen(previewAgentBundle(bundle).selectedTools));
+  assert.throws(
+    () => validateAgentBundle({ ...bundle, profile: { ...bundle.profile, headers: {} } }),
+    /Unknown agent bundle profile.headers/,
+  );
+});
+
+test("bundle backends follow the generated protocol and the v1 digest is stable", () => {
+  for (const { backend } of drivers) {
+    const profile = { ...bundle.profile, backend };
+    assert.equal(validateAgentBundle({ ...bundle, profile }).profile.backend, backend);
+  }
+  assert.throws(
+    () => validateAgentBundle({ ...bundle, profile: { ...bundle.profile, backend: "missing" } }),
+    /profile.backend/,
+  );
+  const expected = "5e72690c704d24e78d57b7dc1f5b736fc56bd657dd5f39418f8c89c3f9b8b900";
+  assert.equal(hashAgentBundle(reviewBundle), expected);
+  assert.equal(previewAgentBundle(reviewBundle).bundleHash, expected);
+  assert.equal(resolveAgentBundle(reviewBundle, { ownerId: "o", sessionId: "s" }).bundleHash, expected);
+});
+
+test("review example uses the worker decision and binds its revision before opening the route", async () => {
+  const identity = { ownerId: "owner", actorId: "actor", sessionId: "session", revision: "policy-1" };
+  const turn = { executionId: "ex", epoch: "2", runId: "run", input: "Review my selection" };
+  const request = {
+    ...reviewBundle,
+    capabilities: { ...reviewBundle.capabilities, extensions: ["review"] },
+  };
+  const seen = [];
+  const assembly = await assembleReview({
+    async preview(spec) {
+      seen.push(spec);
+      return { valid: true, extensionRevision: 7 };
+    },
+  }, identity, request, turn);
+  const original = resolveAgentBundle(request, identity);
+  assert.deepEqual(seen, [{ ...turn, ...original.profile.runtimeSpec }]);
+  assert.deepEqual(assembly.profile.runtimeSpec, { ...original.profile.runtimeSpec, extensionRevision: 7 });
+  assert.equal(assembly.profile.actorId, identity.actorId);
+  assert.equal(assembly.profile.revision, identity.revision);
+  assert.equal(assembly.bundleHash, original.bundleHash);
+  assert.ok(Object.isFrozen(assembly.profile.runtimeSpec));
+
+  await assert.rejects(
+    assembleReview({ async preview() { return { valid: false, reason: "tool_denied" }; } }, identity),
+    /tool_denied/,
+  );
+  const plain = await assembleReview({
+    async preview() { return { valid: true, extensionRevision: null }; },
+  }, identity);
+  assert.equal(Object.hasOwn(plain.profile.runtimeSpec, "extensionRevision"), false);
 });

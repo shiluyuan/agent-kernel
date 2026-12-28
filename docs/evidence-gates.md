@@ -8,6 +8,8 @@ Evidence has a stable schema version, an identifier, a kind, a status, a short
 summary, a source, and an optional digest or structured details. Supported kinds
 include `test`, `lint`, `review`, `security`, `diff`, `model`, and `custom`.
 
+Every supplied map key must match the embedded evidence ID, including records outside the current gate. Both implementations reject control characters and count text in UTF-8 bytes. IDs, sources and digests allow 256 bytes, summaries allow 4,096 bytes, serialized details allow 64 KiB, and a gate accepts 1–64 distinct requirements. The Node SDK consumes the limits and status mapping exported by Rust.
+
 An evidence gate lists the evidence identifiers that must pass. Evaluation is
 deterministic and returns separate `missing`, `pending`, and `failed` lists. A
 gate passes only when every required record exists and has status `passed`.

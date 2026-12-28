@@ -44,3 +44,10 @@ Registry 只返回版本、会话策略、续接模式和能力名。它不返�
 事件状态转换由 Rust 的 `Phase` 维护。首次接收输入前允许 `failed`、`cancelled` 或 `interrupted` 直接关闭，例如排队取消、容量拒绝或准入超时。不得为这些情况伪造接收、模型输出或工具执行。出现原生失败后不能用成功终态覆盖，未确认清理可以将结果降为中断。
 
 运行 `node scripts/generate-protocol.mjs`，从 Rust 导出的驱动、转换表及标准 JSON Schema 生成 Node 运行时清单与 TypeScript 执行类型。通过 `node scripts/generate-protocol.mjs --check` 检查漂移。Rust 宿主可选用[持久化事件日志](rust-recovery.md)。
+
+### 维护边界
+
+- 新增驱动时在 Rust 的 `DRIVERS` 定义原生能力、适配方式和进程共享策略，同步公共协议的后端枚举。Node 的驱动注册表、运行配置、Agent Bundle 与遥测从同一份清单读取。生成检查会拒绝后端枚举漂移。
+- 调度上限与默认值在 [server/limits.rs](../src/server/limits.rs) 修改。Node 对调用方参数做同步检查，Rust 在实际创建运行时再次验证。多租户宿主的 `maxPerOwner` 配额、身份隔离、按请求选择配置仍由宿主管理。
+- 事件作用域和清理约束来自 [运行时事件协议](contracts/runtime-event.schema.json)。生成的规则与类型声明随客户端一起打包。只读规则覆盖内置驱动、状态转换、[证据校验](evidence-gates.md)和工具状态，使用方无需安装 Rust 工具链。
+- 对同一信任域中固定配置的服务，优先使用 [createKernelServer](kernel-server.md)。现有 `createRuntimePool` 仍可隔离多个宿主配置。它承担跨配置的配额和进程管理，在每个配置内部由 Rust 校验执行身份。

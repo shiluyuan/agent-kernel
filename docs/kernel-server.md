@@ -65,6 +65,10 @@ export function openRuntime(binary, config) {
 
 ## 调度选项
 
+引擎调度的数值范围、默认值和命令行参数统一定义在 [Rust Limits](../src/server/limits.rs)。`createKernelServer` 和 `createRuntimePool` 共用生成的数值规则，在启动进程前同步拒绝越界选项。Rust 仍独立校验最终配置。修改限制后运行 `node scripts/generate-protocol.mjs` 更新 SDK，使用 `--check` 检查生成物是否一致。
+
+`createKernelServer` 适合配置、凭据和权限域固定的部署。需要跨所有者配额、逐次选择配置路径或按引擎指定复用模式时，沿用 [Node Runtime Pool](runtime-pool.md)。`maxPerOwner` 仅为 Node 池选项，`maxIdleWorkers` 和 `idleRssMiB` 仅由 Rust 常驻服务处理。
+
 | Rust 参数 | Node 参数 | 默认值 | 作用 |
 | --- | --- | ---: | --- |
 | `--max-workers` | `maxWorkers` | 8 | 同一 Rust 服务管理的引擎进程组数，等待退出也计入 |

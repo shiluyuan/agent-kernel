@@ -6,7 +6,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { createCanonicalEventLog, createKernelServer } from "../bindings/node/index.mjs";
+import {
+  createCanonicalEventLog,
+  createKernelServer,
+  createRuntimePool,
+} from "../bindings/node/index.mjs";
+import {
+  executionTimeoutSeconds,
+  serverChannelReserve,
+  serverLimits,
+} from "../bindings/node/protocol.generated.mjs";
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
 const peer = resolve(import.meta.dirname, "fixtures/pool-peer.mjs");
@@ -149,6 +158,50 @@ test("server validates options and refuses route overrides", async (t) => {
   await assert.rejects(service.createClient({ commitEvent() {} }), {
     code: "RUNTIME_CLOSED",
   });
+});
+
+test("generated limits match CLI flags and validate synchronously in both APIs", async (t) => {
+  const { config } = await setup(t);
+  const help = execFileSync(binary, ["--help"], { encoding: "utf8" });
+  const rules = Object.entries(serverLimits);
+  assert.deepEqual(
+    Object.fromEntries(rules.map(([name, rule]) => [name, rule.default])),
+    {
+      maxWorkers: 8,
+      maxIdleWorkers: null,
+      maxActive: 8,
+      maxPending: 64,
+      maxPerRuntime: 4,
+      maxUses: 256,
+      idleMs: 60000,
+      waitMs: 15000,
+      idleRssMiB: 0,
+    },
+  );
+  assert.equal(serverChannelReserve, 8);
+  for (const [name, rule] of rules) {
+    assert.ok(help.includes("[" + rule.flag + " N]"), rule.flag);
+    for (const value of [rule.min - 1, rule.max + 1, null, 1.5, "2"]) {
+      const opts = { [name]: value };
+      assert.throws(() => createKernelServer({ binary, config, ...opts }), RangeError);
+      if (name !== "maxIdleWorkers" && name !== "idleRssMiB")
+        assert.throws(() => createRuntimePool(opts), RangeError);
+    }
+  }
+  for (const edge of ["min", "max"]) {
+    const opts = Object.fromEntries(rules.map(([name, rule]) => [name, rule[edge]]));
+    await createKernelServer({ binary, config, ...opts }).close();
+    execFileSync(
+      binary,
+      ["server", "--stdio", "--config", config,
+        ...rules.flatMap(([, rule]) => [rule.flag, String(rule[edge])])],
+      { input: "", timeout: 10000 },
+    );
+  }
+  for (const timeoutSeconds of [executionTimeoutSeconds.min - 1, executionTimeoutSeconds.max + 1]) {
+    await writeFile(config, JSON.stringify({ timeoutSeconds }));
+    assert.throws(() => createKernelServer({ binary, config }), /Invalid timeoutSeconds/);
+  }
 });
 
 test("shared siblings, independent cancel, ordered replay and immutable startup config", async (t) => {

@@ -1,10 +1,9 @@
+import { drivers, closeOutcomes, toolStatuses as statuses } from "./protocol.generated.mjs";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 const fields = ["input", "output", "cacheRead", "cacheWrite", "reasoning"];
-const statuses = ["succeeded", "failed", "denied", "cancelled", "unknown"];
-const outcomes = ["succeeded", "failed", "cancelled", "interrupted"];
-const backends = ["codex", "claude", "dsh", "acp-v1", "acp-v2", "bridge-v1"];
+const backends = drivers.map((d) => d.backend);
 const limit = 1024;
 const countsOf = (fn) => Object.fromEntries(fields.map((k) => [k, fn(k)]));
 const elapsed = (a, b) => a != null && b != null && b >= a ? b - a : null;
@@ -281,7 +280,7 @@ export function createKernelTelemetry(options = {}) {
         break;
       case "run.closed":
         mark("closedMs", atMs);
-        state.outcome = outcomes.includes(data.outcome) ? data.outcome : null;
+        state.outcome = typeof data.outcome === "string" && Object.hasOwn(closeOutcomes, data.outcome) ? data.outcome : null;
         state.cleanup = ["confirmed", "unconfirmed"].includes(data.cleanup) ? data.cleanup : null;
         state.durationMs = elapsed(start, atMs);
         state.cleanupMs = elapsed(marks.get("nativeEndedMs"), atMs);

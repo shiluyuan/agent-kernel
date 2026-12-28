@@ -1,29 +1,43 @@
 # DSH canonical event projection
 
-The DSH bridge keeps the durable native event as the source of truth. Ark and Agent UI Kit consume the Kernel event stream, so they do not infer a plan, tool start, duration, or model request from adjacent messages.
+The DSH SDK adapter unpacks notifications for the active native session. Rust assigns activity IDs, revisions and statuses, suppresses duplicates and maps native finish reasons for each execution. Ark and Agent UI Kit consume the resulting [runtime events](runtime-events.md).
+
+## Compatibility and isolation
+
+Deploy the Worker before the bridge, or ship them together. New Workers still accept legacy bridges sending canonical `event` packets and string outcomes. The new DSH adapter requires `dshProjection: 1` in the Worker's private `prepare` packet. If the marker is absent, initialization fails before the harness starts. Roll back the bridge first when downgrading.
+
+Only the built-in DSH route accepts private `dsh.notice` packets. The adapter filters by session or parent session and sends only selected scalar fields. Rust checks the bound native session again and rejects malformed fields. Raw notification objects, nested reason details and subagent results stay out of these packets and public runtime events. The public event schema and host ACK protocol are unchanged.
+
+IDs and titles are limited to 512 UTF-16 code units, status and reason fields to 64. The adapter drops unusable IDs and tries the next title alias for an invalid title. Rust tracks up to 2,048 distinct activities and child sessions combined per execution. At capacity, it still processes ends for tracked IDs and ignores new identities. A new execution gets fresh tracking state even on the same warm process.
 
 ## Mapping
 
 | DSH native event | Kernel event | Projection rule |
 | --- | --- | --- |
-| `turn/start` | `activity.snapshot` (`kind=plan`) | Uses the native turn identity. The title comes from the native title/name/label when supplied. |
-| `step/start` | `activity.snapshot` (`kind=step`) | Uses `(turn, step)` when DSH has no opaque step id. A step id is never reused across turns. |
+| `turn/start` | `activity.snapshot` | A plan uses the native turn ID. The first usable title, name or label wins, with a technical ID as fallback. |
+| `step/start` | `activity.snapshot` | A step uses both turn and step IDs when available. Percent signs and colons in step key components are escaped. |
 | `step/end` | `activity.delta` | Closes the matching step. An interrupted activity keeps its outer status and its nested step becomes cancelled. |
-| `turn/end` | `activity.delta` | Reads the native reason.kind, including error, blocked, aborted and max-tokens. An idle notification alone does not close a turn. |
-| `tool/call` | `tool.input.ready` | Complete arguments mean the call is prepared. They do not mean the tool has started. |
+| `turn/end` | `activity.delta` | Rust reads status, reason or outcome in order. The SDK adapter extracts the kind from a structured reason. |
+| `session.status` | `session.state_observed` | Consecutive equal states collapse. This metadata has session scope and a null run ID. Idle never closes a turn. |
+| `subagent.started`, `subagent.finished` | `delegation.observed` | One start and one terminal observation per child. A finish without a start can be recorded. A late start cannot reopen that child. |
+| `tool/call` | `tool.input.ready` | Complete arguments indicate a prepared call. |
 | host `/call` dispatch | `tool.started` | Emitted immediately before the callback or MCP invocation. |
-| `tool/result` | `tool.completed` | Paired by `callId`. Duplicate completion is ignored. |
-| callback/MCP failure | `tool.completed` (`status=failed`) | Emitted once with a bounded error summary. |
-| `session.status` | `session.state_observed` | Use scope=session and runId=null for this metadata. It cannot replace `turn/end` or `run.closed`. |
+| `tool/result` | `tool.completed` | The host pairs results by call ID and suppresses duplicate completions. |
 
-Unknown native notifications remain absent from the canonical timeline. They may be retained by the host raw trace. The adapter does not generate reasoning, progress, duration, or user-facing plan text when DSH did not provide those facts.
+A start creates revision 1. Its first matching end creates revision 2 with base revision 1. Repeated starts, repeated ends, unmatched ends and unrelated SDK notifications produce no activity. A missing end reason means success. Errors and blocked steps fail, aborted steps are cancelled, and unfamiliar reasons are interrupted.
 
-## UI projection rules
-
-The UI Kit activity reducer should group by `activityId` and `callId`, apply activity revisions in order, and keep source event keys with every row. Active, failed, approval, and interaction rows stay expanded. Completed rows can collapse. The final assistant message remains a separate transcript item.
-
-The Ark product surface should derive file summaries from verified `diff.updated` events, terminal output from `terminal.output`, and usage from `usage.observed`. A static event array is not a valid runtime fallback. Empty or disconnected state must say that no canonical events have arrived.
+The SDK result determines the run outcome separately. A completed run still needs an accepted input and successful host verification. An aborted run is cancelled. A length or maximum-token stop emits the fixed diagnostic `answer.incomplete.length` and interrupts the run. Other unknown finish reasons fail closed. Wait for `run.closed` to determine the final outcome and cleanup status.
 
 ## Verification
 
-The DSH bridge tests cover revisioned turn/step activities, cross-turn step identity, callback starts, failed callback completion, duplicate completion suppression, and the existing MCP selection contract.
+```sh
+cargo test --locked bridge::dsh
+cargo build --locked
+export KERNEL_BIN="$PWD/target/debug/agent-kernel"
+node --test test/dsh-event-projection.test.mjs
+npm ci --prefix bridges/sdk-node
+node --test test/dsh-steering.test.mjs
+node --test --test-name-pattern='^dsh' test/sdk.test.mjs
+```
+
+The projection tests preload a synthetic SDK in the actual bridge process and connect it to the Rust Worker. The steering and SDK tests use the installed harness with local HTTP fixtures. No external model account is required.

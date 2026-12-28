@@ -1,3 +1,5 @@
+mod dsh;
+
 use crate::{native::Native, session::Session};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -28,16 +30,36 @@ fn incomplete_answer(kind: &str, data: &mut Value) -> bool {
 pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     let c = s.launch();
     let spec = &c.spec;
-    let callbacks: Vec<_> = spec
-        .tools
-        .iter()
-        .filter(|t| t.transport == "callback")
-        .map(|t| {
-            let def = &c.policy.tools[&t.name];
-            json!({"name":t.name,"description":def.description,"inputSchema":def.input_schema})
-        })
-        .collect();
-    rpc.write(json!({"op":"prepare","version":1,"backend":spec.backend,"agentRef":spec.agent_ref,"cwd":c.dir,"model":spec.model,"modelRef":spec.model_ref,"providerRef":spec.provider_ref,"reasoningEffort":spec.reasoning_effort,"modelGateway":c.model,"nativeSessionId":spec.native_session_id,"systemPrompt":spec.system_prompt,"mcpServers":c.mcp()?,"tools":spec.tools.iter().filter_map(|t|c.policy.tools[&t.name].mcp_server.as_ref().map(|server|json!({"server":server,"name":t.name,"description":c.policy.tools[&t.name].description,"inputSchema":c.policy.tools[&t.name].input_schema}))).collect::<Vec<_>>(),"callbackTools":callbacks,"capabilities":c.features})).await?;
+    let mut callbacks = Vec::new();
+    let mut mcp_tools = Vec::new();
+    for tool in &spec.tools {
+        let def = &c.policy.tools[&tool.name];
+        let mut descriptor = json!({
+            "name": tool.name,
+            "description": def.description,
+            "inputSchema": def.input_schema,
+        });
+        if tool.transport == "callback" {
+            callbacks.push(descriptor);
+        } else if let Some(server) = &def.mcp_server {
+            descriptor["server"] = json!(server);
+            mcp_tools.push(descriptor);
+        }
+    }
+    let mut prepare = json!({
+        "op": "prepare", "version": 1,
+        "backend": spec.backend, "agentRef": spec.agent_ref, "cwd": c.dir,
+        "model": spec.model, "modelRef": spec.model_ref,
+        "providerRef": spec.provider_ref, "modelGateway": c.model,
+        "reasoningEffort": spec.reasoning_effort,
+        "nativeSessionId": spec.native_session_id, "systemPrompt": spec.system_prompt,
+        "mcpServers": c.mcp()?, "tools": mcp_tools, "callbackTools": callbacks,
+        "capabilities": c.features,
+    });
+    if spec.backend == "dsh" {
+        prepare["dshProjection"] = json!(1);
+    }
+    rpc.write(prepare).await?;
     let f = rpc.recv().await?;
     ensure!(
         f["op"] == "ready" && f["version"] == 1,
@@ -61,10 +83,15 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     .await?;
     let mut accepted = false;
     let mut incomplete = false;
+    let mut projection = dsh::Projection::default();
     let mut pending = JoinSet::new();
     loop {
         let f: Value = tokio::select! {
-            Some(r)=pending.join_next(),if !pending.is_empty()=>{rpc.write(r?).await?;continue;},v=rpc.recv()=>v?,
+            Some(reply) = pending.join_next(), if !pending.is_empty() => {
+                rpc.write(reply?).await?;
+                continue;
+            },
+            packet = rpc.recv() => packet?,
             Some(item)=injections.recv()=>{
                 if !s.prompt_injection().lock().await.mark_sent(&item.id) { continue; }
                 rpc.write(json!({"op":"inject","clientRequestId":item.id,"input":item.text})).await?;
@@ -106,6 +133,11 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             Some("accepted") if !accepted => {
                 s.emit("run.input_accepted", json!({})).await?;
                 accepted = true;
+            }
+            Some("dsh.notice") if spec.backend == "dsh" => {
+                if let Some((kind, data)) = projection.observe(id, &f)? {
+                    s.emit(kind, data).await?;
+                }
             }
             Some("event") => {
                 let k = f["type"].as_str().context("missing SDK event type")?;
@@ -182,7 +214,14 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 .await?;
             }
             Some("end") => {
-                return match f["outcome"].as_str() {
+                // A v1 bridge sends the canonical outcome directly. New DSH
+                // bridges leave the native finish reason for Rust to resolve.
+                let outcome = if spec.backend == "dsh" && f["outcome"].is_object() {
+                    Some(dsh::finish(s, &f["outcome"]).await?)
+                } else {
+                    f["outcome"].as_str()
+                };
+                return match outcome {
                     Some("succeeded") if accepted && incomplete => Ok("interrupted"),
                     Some("succeeded") if accepted => Ok("succeeded"),
                     Some("failed") => Ok("failed"),

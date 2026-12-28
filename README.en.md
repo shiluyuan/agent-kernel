@@ -16,6 +16,8 @@ Consider a document editor. A writer selects a paragraph and asks for a review. 
 
 **Rust execution APIs** · [Preflight](docs/run-preview.md) · [Session routing and context budgets](docs/context-plan.md) · [Durable event recovery](docs/rust-recovery.md) · [Driver registry and SDK generation](docs/driver-spi.md) · [Live acceptance](docs/luna-acceptance.md)
 
+**DSH upgrade order** · Rust now owns [native DSH activity projection](docs/dsh-event-projection.md). Upgrade the Worker before its SDK bridge. Roll back the bridge first. The public v1 event and ACK protocol is unchanged.
+
 ## Develop from the current checkout
 
 Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the client and host on the same commit.

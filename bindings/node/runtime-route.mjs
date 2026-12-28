@@ -1,3 +1,4 @@
+import { canonicalJson } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
 import { runtimeProfileOptions } from "./runtime-profile.mjs";
 
@@ -29,22 +30,13 @@ function routeError(code, message = code) {
   return new RuntimeRouteError(code, message);
 }
 
-function stable(value) {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
-  return `{${Object.keys(value)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${stable(value[key])}`)
-    .join(",")}}`;
-}
-
 function profileInfo(profile) {
   const options = runtimeProfileOptions(profile);
   const spec = { ...options.runtimeSpec };
   // A session is lane affinity. It must not make identical route revisions
   // incompatible with another session.
   delete spec.sessionId;
-  const routeKey = stable({
+  const routeKey = canonicalJson({
     ownerId: options.runtimeOwnerId,
     actorId: options.runtimeActorId,
     revision: options.runtimeRevision,

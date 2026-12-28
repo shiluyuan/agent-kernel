@@ -11,31 +11,18 @@ const visible = (blocks) =>
     .join("");
 const bounded = (value, limit = 65536) =>
   typeof value === "string" ? value.slice(0, limit) : value;
-// Native turn reasons are tagged objects. A step end normally omits a
-// reason, but a provider limit, error or cancellation must never look green.
-function endStatus(data) {
-  const reason = data.status ?? data.reason?.kind ?? data.reason ?? data.outcome;
-  switch (reason) {
-    case undefined:
-    case "completed":
-    case "success":
-    case "succeeded":
-      return "succeeded";
-    case "cancelled":
-    case "canceled":
-    case "aborted":
-      return "cancelled";
-    case "blocked":
-    case "failed":
-    case "error":
-      return "failed";
-    default:
-      // Includes max-tokens, length, timeout, forked and interrupted.
-      return "interrupted";
-  }
-}
+// Keep SDK-specific aliases here. Only bounded scalar fields cross the
+// private bridge. Never serialize the original notification or reason object.
+const field = (v, max = 512) =>
+  typeof v === "string" && v.length <= max && v.isWellFormed() && v.trim()
+    ? v : undefined;
+const identifier = (v) => Number.isSafeInteger(v) && v >= 0 ? String(v) : field(v);
+const tag = (v) => v == null ? undefined : field(v, 64) ?? "unknown";
 
 export async function openRuntime(config, pooled = false, retire) {
+  // An older worker cannot interpret private DSH notices. Refuse before
+  // starting the harness, including when no notifications would be emitted.
+  if (config.dshProjection !== 1) throw Error("DSH requires worker projection v1");
   if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
     throw Error("Steering requires an ephemeral execution");
   const patches = [patch("./dsh-policy.yml")];
@@ -229,47 +216,6 @@ export async function prepare(config, out) {
   }
 }
 
-export function createDshActivityProjector(out) {
-  const activities = new Map();
-  function observe(type, data = {}) {
-    if (!["turn/start", "step/start", "step/end", "turn/end"].includes(type)) return;
-    const kind = type.startsWith("turn") ? "plan" : "step";
-    const field = kind === "plan" ? "turn" : "step";
-    const rawId = data[field + "Id"] ?? data[field];
-    if (rawId == null || rawId === "") return;
-    const turn = data.turnId ?? data.turn;
-    const id = kind === "step" && turn != null ? turn + ":" + rawId : rawId;
-    const activityId = "dsh-" + kind + "-" + id;
-    if (activityId.length > 512) return;
-    if (type.endsWith("/start")) {
-      if (activities.has(activityId)) return;
-      const title = [data.title, data.name, data.label].find(
-        (value) => typeof value === "string" && value.trim(),
-      ) ?? kind + " " + id;
-      const steps = kind === "step" ? [{ id: activityId, label: title, status: "running" }] : undefined;
-      out.event("activity.snapshot", { activityId, revision: 1, kind, title, status: "running", ...(steps ? { steps } : {}) });
-      activities.set(activityId, { title, ended: false });
-      return;
-    }
-    const previous = activities.get(activityId);
-    if (!previous || previous.ended) return;
-    const status = endStatus(data);
-    const changes = { status };
-    if (kind === "step") {
-      // The step vocabulary has no interrupted status. The enclosing
-      // activity preserves that distinction for replay and diagnostics.
-      changes.steps = [{
-        id: activityId,
-        label: previous.title,
-        status: status === "interrupted" ? "cancelled" : status,
-      }];
-    }
-    out.event("activity.delta", { activityId, baseRevision: 1, revision: 2, changes });
-    previous.ended = true;
-  }
-  return { observe };
-}
-
 async function runTurn(session, host, out, input, attachments = []) {
   // The high-level SDK routes leading slashes to native commands even inside text blocks.
   const firstText =
@@ -278,7 +224,6 @@ async function runTurn(session, host, out, input, attachments = []) {
     throw Error("Native commands are unavailable");
   let accepted = false;
   const tools = new Map();
-  const projectActivity = createDshActivityProjector(out);
   const content = attachments.length
     ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
     : input;
@@ -286,27 +231,30 @@ async function runTurn(session, host, out, input, attachments = []) {
     onNotification({ method, params }) {
       if (!params) return;
       if (method === "session.status" && params.sessionId === session.id) {
-        const observed = params.status || params.state;
-        const state = ["running", "idle", "requires_action"].includes(observed) ? observed : "unknown";
-        out.event("session.state_observed", { nativeSessionId: session.id, state });
+        out.dsh(session.id, method, { status: tag(params.status || params.state) });
         return;
       }
       if (method === "subagent.started" || method === "subagent.finished") {
         if ((params.parentSessionId ?? params.sessionId) !== session.id) return;
-        const nativeChildId = params.childSessionId ?? params.childId ?? params.agentId ?? params.id;
-        if (typeof nativeChildId === "string" && nativeChildId.trim() && nativeChildId.length <= 512) {
-          const phase = method === "subagent.started" ? "started" : "ended";
-          const observed = params.status === "ok" ? "succeeded"
-            : params.status === "error" ? "failed" : params.status ?? "closed";
-          const status = phase === "started" ? "running" :
-            ["pending", "running", "succeeded", "failed", "interrupted", "closed", "unknown"].includes(observed) ? observed : "unknown";
-          out.event("delegation.observed", { nativeChildId, phase, status });
-        }
+        const childId = field(params.childSessionId ?? params.childId ?? params.agentId ?? params.id);
+        if (childId) out.dsh(session.id, method, { childId, status: tag(params.status) });
         return;
       }
       if (method !== "session.event" || params.sessionId !== session.id) return;
       const { type, data, seq } = params.event;
-      projectActivity.observe(type, data);
+      if (["turn/start", "turn/end", "step/start", "step/end"].includes(type) && data) {
+        const turn = data.turnId ?? data.turn;
+        if (turn == null || identifier(turn)) {
+          out.dsh(session.id, type, {
+            turn: identifier(turn),
+            step: identifier(data.stepId ?? data.step),
+            title: [data.title, data.name, data.label].find((v) => field(v)),
+            status: tag(data.status),
+            reason: tag(data.reason?.kind ?? data.reason),
+            outcome: tag(data.outcome),
+          });
+        }
+      }
       if (!accepted && (type === "user/message" || type === "turn/start")) {
         accepted = true;
         out.accepted();
@@ -356,21 +304,6 @@ async function runTurn(session, host, out, input, attachments = []) {
   if (!accepted && result.events.length) {
     out.accepted();
   }
-  if (result.finishReason === "completed") {
-    host?.verify();
-    return "succeeded";
-  }
-  if (result.finishReason === "aborted") return "cancelled";
-  if (
-    result.finishReason === "max_tokens" ||
-    result.finishReason === "length"
-  ) {
-    await out.event("diagnostic", {
-      code: "answer.incomplete.length",
-      severity: "warning",
-      message: "The answer stopped at an execution limit.",
-    });
-    return "interrupted";
-  }
-  return "failed";
+  if (result.finishReason === "completed") host?.verify();
+  return { dshFinishReason: tag(result.finishReason) ?? "unknown" };
 }

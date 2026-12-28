@@ -2,30 +2,45 @@
 
 Agent Bundle 是快速搭建 Agent 的声明式入口。它把稳定的运行时选择、工具/MCP/Skill 引用、会话资源、权限和事件偏好放在一个可校验的 manifest 中。每个产品仍然负责服务端身份、业务 callback 和可信 policy，Bundle 不保存凭据、命令、MCP URL 或本地路径。
 
-## 使用实际后端目录预检
+## 让 Rust 预检实际执行参数
 
-使用同一份源码的 Worker 和 Node Client 0.8.0-rc.3。[示例模块](../examples/agent-bundle.mjs)导出 `reviewBundle` 和 `assembleReview`。示例使用 DSH、工作区 `project` 和策略 `review`，需要策略允许 `stream` 和 `callback-tools` 并注册名为 `lookup` 的回调。接入时请替换为服务端授权的引用。
+使用同一份源码的 Worker 和 Node Client，确保 Worker 支持 `run-preview`。[示例模块](../examples/agent-bundle.mjs)导出 `reviewBundle` 和 `assembleReview`。示例使用 DSH、工作区 `project` 和策略 `review`，需要策略允许 `stream` 和 `callback-tools` 并注册名为 `lookup` 的回调。接入时请替换为服务端授权的引用。
 
 在仓库根目录按 [README](../README.md#使用当前-main-快速开发) 构建后，可以直接执行以下回归。测试使用真实 Rust Worker 和 DSH CLI，在本机 HTTP 端点验证预检、回调授权、拒绝及最终结果。测试把工作区与策略替换为隔离的测试引用。
 
 ```bash
+node --test test/agent-bundle.test.mjs
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test --test-name-pattern 'dsh-host' test/sdk.test.mjs
 ```
 
-宿主接入示例假定已有连接至同一部署的 Node 客户端 `client`、[Runtime Manager](runtime-manager-integration.md)、可信身份与事件持久化函数。
+以下示例假定已有同一部署的独立预检客户端 `client`、[Runtime Manager](runtime-manager-integration.md)、可信身份和事件持久化函数。宿主先确定本轮输入和执行身份，再把它们与已授权的 Bundle 合并。预检连接用完后由宿主关闭。
 
 ```js
-import { assembleReview } from "./examples/agent-bundle.mjs";
+import { randomUUID } from "node:crypto";
+import { assembleReview, reviewBundle } from "./examples/agent-bundle.mjs";
 
-const assembly = await assembleReview(client, {
+const identity = {
   ownerId: "workspace:user-1",
   sessionId: "review:42",
   revision: "policy-3",
-});
-const handle = await manager.open({ profile: assembly.profile, commitEvent, invokeTool });
+};
+const turn = {
+  executionId: randomUUID(), epoch: "1", runId: randomUUID(),
+  input: "评审本次变更。",
+};
+const { profile } = await assembleReview(client, identity, reviewBundle, turn);
+const lease = await manager.open({ profile, commitEvent, invokeTool });
+try {
+  await lease.client.start({ ...turn, ...profile.runtimeSpec });
+  await lease.completion;
+} finally {
+  await lease.close();
+}
 ```
 
-示例调用 `client.catalog(policyRef, workspaceRef)`，只选可用后端、已授权的实际能力和匹配传输方式的工具。运行时准入由 Rust Worker 校验。手写一个包含所有期望能力的数组会让预检错误地通过。
+示例直接调用 [client.preview(spec)](run-preview.md)。Worker 检查工具的实际传输方式、策略、模型、扩展依赖及本轮上下文。失败时示例抛出 Worker 的原因码。若读取了注册表，示例会在创建池化路由前把 `extensionRevision` 写入返回的 profile。启动会重新检查授权与版本。省略第四个参数时沿用原示例的调用方式，只预检一轮示例文本。涉及附件、模板参数或历史时，请传入实际的 `turn`。
+
+`previewAgentBundle` 保留同步的离线清单比对，`createCapabilityRegistry(client).check(...)` 保留目录检查。二者用于展示可能缺少的能力，均不能代替 Worker 对整轮请求的准入检查。旧 Worker 不支持 `run.preview` 时，示例会报告 RPC 错误。
 
 DSH 可以使用宿主提供的可移植技能。直接发送原生 `skills` 要求后端目录声明此能力，且策略注册目标技能。当前 DSH 目录不声明原生 `skills`，示例据此拒绝这类请求。要演练原生技能，可选择已获授权且声明 `skills` 的 Codex 后端。详见[工具和技能](tool-descriptors.md)。
 
@@ -34,7 +49,7 @@ DSH 可以使用宿主提供的可移植技能。直接发送原生 `skills` 要
 - Bundle 只引用稳定的 backend、policy、tool、MCP、skill 和 resource ID。
 - 运行时身份 `ownerId`、`sessionId` 和 revision 在服务端解析时注入。
 - MCP server、callback 实现、Skill 文件路径和凭据继续由可信 policy/extension registry 管理。
-- `previewAgentBundle` 只做兼容性报告，不启动进程，也不执行工具。
+- `triggers[].enabled` 只能使用布尔值或省略。字符串 `"false"` 会在校验时被拒绝。
 - `hashAgentBundle` 对规范化 JSON 计算确定性 SHA-256，适合审计、缓存和发布校验。
 - `resources` 描述会话需要的仓库、数据集、文件或沙箱，资源权限与 Agent capability 分离。
 

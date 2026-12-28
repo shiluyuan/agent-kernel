@@ -70,3 +70,9 @@ KERNEL_DURABLE_BIN="$PWD/target/release/examples/durable-events" node test/live-
 单工具时限测试使用预先允许的合成 `lookup` 回调，配置只在临时目录内修改。可选运行 `node test/live-tool-deadline.mjs`。使用 Claude 时将 `KERNEL_MODEL` 设为 Messages 路由的模型别名，分别执行 `node test/live-extensions.mjs claude tool` 和 `node test/live-extensions.mjs claude mcp`。一次性测试审批只允许对应的临时工具。
 
 原生 apply_patch 的单独测试使用真实 Codex CLI 与固定 Responses 本地端点，要求宿主允许 Linux 沙箱及网络命名空间。宿主工具写入不能用来证明原生补丁路径通过。
+
+### DSH 投影迁至 Rust 后的复验
+
+`node test/live-scenarios.mjs dsh` 通过官方 DSH SDK 请求 gpt-5.6-luna。一次工具任务观察到 3 条活动快照和 3 条配对更新，覆盖原生 turn 与 step。逐个检查活动 ID、序号、基础版本和成功状态。实际执行一次 lookup，工具完成事件与调用 ID 一致。活动数量取决于模型与引擎，测试不约定固定步数。
+
+同一会话七轮切换和七轮事件日志恢复均重新通过。三种引擎的宿主工具与外部 MCP 六组用例分别验证技能回执及禁用后的拒绝。跨会话委派、重复通知、审批失败和非法帧另用可控输入覆盖，不计入真实模型调用结果。

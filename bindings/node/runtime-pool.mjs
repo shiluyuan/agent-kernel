@@ -7,15 +7,28 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
+import { drivers, executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
 
 function error(code) {
   return Object.assign(new Error(code), { code });
 }
-function integer(n, min, max) {
+function integer(n, min, max, message = "Invalid runtime pool limit") {
   if (!Number.isSafeInteger(n) || n < min || n > max)
-    throw new RangeError("Invalid runtime pool limit");
+    throw new RangeError(message);
   return n;
 }
+
+// Validate synchronously before spawning. Rust rechecks the actual launch.
+export function runtimeLimit(name, value, message) {
+  const rule = serverLimits[name];
+  return integer(value === undefined ? rule.default : value, rule.min, rule.max, message);
+}
+
+export function workerExecutionMs(seconds, message) {
+  const rule = executionTimeoutSeconds;
+  return integer(seconds ?? rule.default, rule.min, rule.max, message) * 1000;
+}
+
 function identity(s) {
   if (typeof s !== "string" || !s.trim() || s.length > 512)
     throw new TypeError("Missing runtime identity");
@@ -25,7 +38,6 @@ const hash = (value) => createHash("sha256").update(value).digest("hex");
 const digest = (value) => hash(JSON.stringify(value));
 const entries = (obj) =>
   Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-import { drivers } from "./protocol.generated.mjs";
 const defaults = Object.freeze(Object.fromEntries(drivers
   .filter(d => d.sessionStrategy !== "ephemeral")
   .map(d => [d.backend, d.sessionStrategy])));
@@ -123,8 +135,7 @@ async function describe(request, modes, width) {
     bin,
     session: digest([owner, session]),
     capacity: share ? width : 1,
-    // Same default and upper bound as the Rust execution timeout.
-    executionMs: integer(cfg.timeoutSeconds ?? 300, 1, 86400) * 1000,
+    executionMs: workerExecutionMs(cfg.timeoutSeconds),
     check(spec) {
       if (projection(stableSpec(spec), false) !== full)
         throw error("RUNTIME_SCOPE_MISMATCH");
@@ -326,31 +337,23 @@ export function openRuntime(pool, request) {
   return pool[connect](request);
 }
 
-export function createRuntimePool({
-  modes: overrides = {},
-  maxWorkers = 8,
-  maxActive = 8,
-  maxPerOwner = maxActive,
-  maxPerRuntime = 4,
-  maxPending = 64,
-  waitMs = 15000,
-  idleMs = 60000,
-  maxUses = 256,
-} = {}) {
-  integer(maxWorkers, 1, 256);
-  integer(maxActive, 1, 1024);
+export function createRuntimePool(options = {}) {
+  const { modes: overrides = {} } = options;
+  const maxWorkers = runtimeLimit("maxWorkers", options.maxWorkers);
+  const maxActive = runtimeLimit("maxActive", options.maxActive);
+  const { maxPerOwner = maxActive } = options;
   integer(maxPerOwner, 1, maxActive);
-  integer(maxPerRuntime, 1, 32);
-  integer(maxPending, 0, 4096);
-  integer(waitMs, 1, 3600000);
-  integer(idleMs, 1, 86400000);
-  integer(maxUses, 1, 4096);
+  const maxPerRuntime = runtimeLimit("maxPerRuntime", options.maxPerRuntime);
+  const maxPending = runtimeLimit("maxPending", options.maxPending);
+  const waitMs = runtimeLimit("waitMs", options.waitMs);
+  const idleMs = runtimeLimit("idleMs", options.idleMs);
+  const maxUses = runtimeLimit("maxUses", options.maxUses);
   const modes = { ...defaults, ...overrides };
   for (const [key, mode] of Object.entries(modes)) {
     if (
       !Object.hasOwn(defaults, key) ||
       !["ephemeral", "session", "shared"].includes(mode) ||
-      (key === "claude" && mode === "shared")
+      (defaults[key] !== "shared" && mode === "shared")
     )
       throw TypeError("Unsupported engine runtime mode");
   }

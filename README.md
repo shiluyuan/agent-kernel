@@ -18,6 +18,8 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 **Rust 执行接口**　[运行预检](docs/run-preview.md) · [换模型、换引擎和上下文预算](docs/context-plan.md) · [事件恢复](docs/rust-recovery.md) · [驱动与协议生成](docs/driver-spi.md) · [真实模型验收](docs/luna-acceptance.md)
 
+**DSH 升级顺序**　[原生活动映射](docs/dsh-event-projection.md)已移入 Rust。分步部署时先升级 Worker，再更新 SDK 桥。回滚顺序相反。已有宿主继续使用 v1 事件与 ACK。
+
 ## 使用当前 main 快速开发
 
 在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。

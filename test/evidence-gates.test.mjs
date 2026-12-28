@@ -42,3 +42,15 @@ test("evidence records are strict and bounded", () => {
   ), /Duplicate evidence/);
 });
 
+
+test("portable evidence uses Rust UTF-8 byte limits, control checks and status buckets", () => {
+  const record = evidence("test", "unknown");
+  const gate = { schemaVersion: 1, id: "ship", requiredEvidence: ["test"] };
+  assert.deepEqual(evaluateEvidenceGate(gate, { test: record }).pending, ["test"]);
+  assert.throws(() => evaluateEvidenceGate(gate, { test: evidence("other", "passed") }), /map key/);
+  assert.equal(normalizeEvidence({ ...record, id: "验".repeat(85) }).id.length, 85);
+  for (const id of ["验".repeat(86), "T\u007f", "T\u0085"])
+    assert.throws(() => normalizeEvidence({ ...record, id }), /evidence.id/);
+  for (const status of ["__proto__", "constructor", ["passed"]])
+    assert.throws(() => normalizeEvidence({ ...record, status }), /kind or status/);
+});

@@ -1,10 +1,6 @@
-const schemaVersion = 1;
-const kinds = new Set(["test", "lint", "review", "security", "diff", "model", "custom"]);
-const statuses = new Set(["pending", "passed", "failed", "unknown"]);
-const maxId = 256;
-const maxSummary = 4096;
-const maxDetailsBytes = 64 * 1024;
-const maxRequirements = 64;
+import { evidence } from "./protocol.generated.mjs";
+
+const { schemaVersion, kinds, buckets, maxId, maxSummary, maxDetailsBytes, maxRequirements } = evidence;
 
 function record(value, name) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
@@ -20,8 +16,7 @@ function fields(value, allowed, name) {
 }
 
 function text(value, name, max) {
-  if (typeof value !== "string" || !value.trim() || value.length > max ||
-      [...value].some(char => char.charCodeAt(0) < 0x20))
+  if (typeof value !== "string" || !value.trim() || Buffer.byteLength(value) > max || /\p{Cc}/u.test(value))
     throw new TypeError(`Invalid ${name}`);
   return value;
 }
@@ -37,7 +32,8 @@ export function normalizeEvidence(input) {
   const value = record(input, "evidence");
   fields(value, new Set(["schemaVersion", "id", "kind", "status", "summary", "source",
     "digest", "details", "recordedAtMs"]), "evidence");
-  if (value.schemaVersion !== schemaVersion || !kinds.has(value.kind) || !statuses.has(value.status))
+  if (value.schemaVersion !== schemaVersion || !kinds.includes(value.kind) ||
+      typeof value.status !== "string" || !Object.hasOwn(buckets, value.status))
     throw new TypeError("Invalid evidence schema, kind or status");
   if (!Number.isSafeInteger(value.recordedAtMs) || value.recordedAtMs < 0)
     throw new TypeError("Invalid evidence.recordedAtMs");
@@ -92,8 +88,8 @@ export function evaluateEvidenceGate(gateInput, recordsInput) {
   for (const id of gate.requiredEvidence) {
     const evidence = records.get(id);
     if (!evidence) missing.push(id);
-    else if (evidence.status === "pending" || evidence.status === "unknown") pending.push(id);
-    else if (evidence.status === "failed") failed.push(id);
+    else if (buckets[evidence.status] === "pending") pending.push(id);
+    else if (buckets[evidence.status] === "failed") failed.push(id);
   }
   return Object.freeze({
     gateId: gate.id,

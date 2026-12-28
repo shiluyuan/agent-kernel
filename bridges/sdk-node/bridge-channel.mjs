@@ -20,6 +20,9 @@ export function createChannel(send) {
       pending.clear();
     },
     out: {
+      dsh(sessionId, type, data) {
+        return send({ op: "dsh.notice", sessionId, type, data });
+      },
       event(type, data) {
         return send({ op: "event", type, data });
       },

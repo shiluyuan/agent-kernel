@@ -153,7 +153,7 @@ for (const mode of [
         await assert.rejects(assembleReview(client, identity, {
           ...bundle,
           profile: { ...bundle.profile, requiredCapabilities: ["stream", "skills"] },
-        }), /capability_unavailable:skills/);
+        }), /unsupported_capability/);
       }
       await client.start({
         executionId: "em",

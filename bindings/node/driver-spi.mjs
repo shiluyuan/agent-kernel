@@ -2,21 +2,15 @@ import { createHash } from "node:crypto";
 import { runtimeEventTypes } from "./process-recorder.mjs";
 import { validateSource } from "./event-scope.mjs";
 
-import { drivers, transitions, earlyOutcomes } from "./protocol.generated.mjs";
+import {
+  drivers as builtinDrivers, transitions, earlyOutcomes, closeOutcomes,
+  cleanups, restrictedCleanup, restrictedOutcome,
+} from "./protocol.generated.mjs";
 
-const backends = new Set(drivers.map((d) => d.backend));
-const strategies = new Set(["shared", "session", "ephemeral"]);
-const resumes = new Set(["native", "replay", "none"]);
-const features = new Set([
-  "stream",
-  "resume",
-  "cancel",
-  "approval",
-  "mcp",
-  "callback-tools",
-  "skills",
-  "steer",
-]);
+const backends = new Set(builtinDrivers.map((d) => d.backend));
+const strategies = new Set(builtinDrivers.map((d) => d.sessionStrategy));
+const resumes = new Set(builtinDrivers.map((d) => d.resume));
+const features = new Set(builtinDrivers.flatMap((d) => d.capabilities));
 const driverFields = new Set([
   "backend",
   "version",
@@ -58,18 +52,8 @@ function driverSpec(input) {
   return Object.freeze({ backend, version, sessionStrategy, resume, capabilities });
 }
 
-// This is an adapter inventory, not a claim that every deployment has every
-// feature enabled. Policy and capability checks still gate each execution.
-export const builtinDrivers = Object.freeze(
-  drivers.map(({ backend, sessionStrategy, resume, native, adapters }) => {
-    const capabilities = native.filter((feature) => features.has(feature));
-    capabilities.push("cancel");
-    if (resume === "native") capabilities.push("resume");
-    if (adapters.includes("host-mcp")) capabilities.push("callback-tools");
-    if (adapters.includes("instructions")) capabilities.push("skills");
-    return driverSpec({ backend, sessionStrategy, resume, capabilities });
-  }),
-);
+// The static adapter inventory is an upper bound. Rust authorizes each run.
+export { builtinDrivers };
 
 export function createDriverRegistry({ drivers = builtinDrivers } = {}) {
   if (!Array.isArray(drivers) || drivers.length > backends.size)
@@ -155,7 +139,6 @@ export function createCanonicalEventLog(source, { driver } = {}) {
   let through = 0n;
   let state = "idle";
   let cancelRequested = null;
-  let closed = false;
   let nativeOutcome;
 
   function record(event) {
@@ -178,7 +161,7 @@ export function createCanonicalEventLog(source, { driver } = {}) {
       if (prior !== fingerprint) throw new Error("runtime_event_conflict");
       return Object.freeze({ accepted: false, duplicate: true, through: String(through) });
     }
-    if (closed) throw new Error("runtime_event_after_close");
+    if (state === "closed") throw new Error("runtime_event_after_close");
     if (seq !== through + 1n) throw new Error("runtime_event_gap");
     if (event.type === "approval.requested") {
       const requestId = boundedId(event.data?.requestId, "approval requestId");
@@ -190,24 +173,27 @@ export function createCanonicalEventLog(source, { driver } = {}) {
       approvals.delete(requestId);
     }
     const next = nextPhase(state, event);
-    if (
-      next === "closed" &&
-      nativeOutcome &&
-      event.data?.outcome !== nativeOutcome &&
-      event.data?.outcome !== "interrupted"
-    )
-      throw new Error("runtime_outcome_conflict");
-    if (event.type === "run.native_ended") nativeOutcome = event.data?.outcome;
+    if (next === "closed" || event.type === "run.native_ended") {
+      // Older v1 ledgers may omit outcome metadata. Validate all supplied facts.
+      const { outcome, cleanup } = event.data ?? {};
+      if (outcome !== undefined && (typeof outcome !== "string" || !Object.hasOwn(closeOutcomes, outcome)))
+        throw new Error("runtime_outcome_conflict");
+      if (next === "closed") {
+        if ((nativeOutcome && !closeOutcomes[nativeOutcome].includes(outcome)) ||
+            (cleanup !== undefined && !cleanups.includes(cleanup)) ||
+            (cleanup === restrictedCleanup && outcome !== restrictedOutcome))
+          throw new Error("runtime_outcome_conflict");
+        approvals.clear();
+      } else nativeOutcome = outcome;
+    }
     state = next;
-    closed = state === "closed";
-    if (closed) approvals.clear();
     seen.set(key, fingerprint);
     through = seq;
     return Object.freeze({ accepted: true, duplicate: false, through: String(through) });
   }
   function requestCancel(scope = "turn") {
     if (!allowedCancelScopes.has(scope)) throw new TypeError("Invalid cancellation scope");
-    if (closed) throw new Error("runtime_event_after_close");
+    if (state === "closed") throw new Error("runtime_event_after_close");
     cancelRequested = scope;
     return Object.freeze({ scope, through: String(through) });
   }
@@ -224,7 +210,7 @@ export function createCanonicalEventLog(source, { driver } = {}) {
       epoch: binding.epoch,
       through: String(through),
       state,
-      closed,
+      closed: state === "closed",
       cancelRequested,
       pendingApprovals: Object.freeze(Array.from(approvals).sort()),
       eventCount: seen.size,

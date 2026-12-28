@@ -82,6 +82,27 @@ try {
   );
   if (backend === "codex")
     assert.equal(facts.filter((e) => e.type === "input.receipt").length, 1);
+  if (backend === "dsh") {
+    const opened = facts.filter((e) => e.type === "activity.snapshot");
+    const closed = facts.filter((e) => e.type === "activity.delta");
+    const started = facts.filter((e) => e.type === "tool.started" && e.data.name === "lookup");
+    console.log({ snapshots: opened.length, updates: closed.length, starts: started.length });
+    assert.ok(opened.some((e) => e.data.kind === "plan"), "Missing native DSH turn");
+    assert.ok(opened.some((e) => e.data.kind === "step"), "Missing native DSH step");
+    assert.equal(new Set(opened.map((e) => e.data.activityId)).size, opened.length);
+    assert.equal(closed.length, opened.length);
+    for (const {data, runtimeSequence} of opened) {
+      const end = closed.find((e) => e.data.activityId === data.activityId);
+      assert.ok(end && BigInt(end.runtimeSequence) > BigInt(runtimeSequence));
+      assert.equal(end.data.baseRevision, data.revision);
+      assert.equal(end.data.changes.status, "succeeded");
+    }
+    assert.equal(started.length, 1);
+    const results = facts.filter((e) =>
+      e.type === "tool.completed" && e.data.callId === started[0].data.callId);
+    assert.equal(results.length, 1);
+    assert.equal(results[0].data.status, "succeeded");
+  }
   console.log(
     backend,
     model,

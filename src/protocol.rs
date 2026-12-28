@@ -167,13 +167,71 @@ impl Phase {
     }
 }
 
+/// Native failure cannot turn into success. Incomplete cleanup may only
+/// downgrade the result to interrupted.
+pub(crate) fn can_close(native: &str, outcome: &Value) -> bool {
+    outcome == native || outcome == "interrupted"
+}
+
+impl DriverDescriptor {
+    /// The public v1 host registry also includes capabilities made available
+    /// via adapters. These are never added to the native policy allow-list.
+    fn host_capabilities(&self) -> Vec<&'static str> {
+        let mut result: Vec<_> = self
+            .native
+            .iter()
+            .copied()
+            .filter(|key| {
+                matches!(
+                    *key,
+                    "stream" | "approval" | "mcp" | "callback-tools" | "skills" | "steer"
+                )
+            })
+            .collect();
+        result.push("cancel");
+        if self.resume == "native" {
+            result.push("resume");
+        }
+        if self.adapters.contains(&"host-mcp") {
+            result.push("callback-tools");
+        }
+        if self.adapters.contains(&"instructions") {
+            result.push("skills");
+        }
+        result
+    }
+}
+
 /// Stable export independent of local feature flags. Deployed availability
 /// comes from kernel.catalog and run.preview, never from the static manifest.
 pub fn manifest() -> Value {
     let schema: Value =
         serde_json::from_str(include_str!("../docs/contracts/runtime-event.schema.json")).unwrap();
+    let mut drivers = json!(DRIVERS);
+    for (entry, driver) in drivers.as_array_mut().unwrap().iter_mut().zip(DRIVERS) {
+        entry["capabilities"] = json!(driver.host_capabilities());
+    }
+    let outcomes = &schema["$defs"]["run.closed"]["properties"]["outcome"]["enum"];
+    let mut closure = json!({});
+    for value in outcomes.as_array().unwrap() {
+        let native = value.as_str().unwrap();
+        closure[native] = outcomes
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|outcome| can_close(native, outcome))
+            .cloned()
+            .collect();
+    }
+    let bounds = crate::config::EXECUTION_SECONDS;
     json!({
-        "version":1, "drivers":DRIVERS, "events":schema["properties"]["type"]["enum"],
+        "version":schema["properties"]["eventVersion"]["const"], "drivers":drivers,
+        "events":schema["properties"]["type"]["enum"], "closeOutcomes":closure,
+        "toolStatuses":schema["$defs"]["tool.completed"]["properties"]["status"]["enum"],
         "transitions":TRANSITIONS, "earlyOutcomes":EARLY,
+        "executionTimeoutSeconds":{"min":bounds.start(), "max":bounds.end(), "default":crate::config::default_timeout()},
+        "serverLimits":crate::server::limit_manifest(),
+        "serverChannelReserve":crate::server::CHANNEL_RESERVE,
+        "evidence":crate::evidence::manifest(),
     })
 }

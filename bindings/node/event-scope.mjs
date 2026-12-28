@@ -1,27 +1,17 @@
-// The worker can emit session facts alongside a run. Only these v1 kinds can
-// omit the run binding (see docs/contracts/runtime-event.schema.json).
-const sessionKinds = new Set([
-  "session.state_observed",
-  "usage.observed",
-  "diagnostic",
-  "capabilities.updated",
-  "delegation.observed",
-  "message.delta",
-  "message.completed",
-]);
+import { sessionKinds, sessionOnly, version } from "./protocol.generated.mjs";
 
 export function validateSource(event, binding) {
-  if (event.eventVersion !== 1)
+  if (event.eventVersion !== version)
     throw Error("Unsupported runtime event version");
   if (
     event.executionId !== binding.executionId ||
     event.epoch !== binding.epoch ||
     event.sessionId !== binding.sessionId ||
     !(event.scope === "run"
-      ? event.runId === binding.runId && event.type !== "session.state_observed"
+      ? event.runId === binding.runId && !sessionOnly.includes(event.type)
       : event.scope === "session" &&
         event.runId === null &&
-        sessionKinds.has(event.type))
+        sessionKinds.includes(event.type))
   )
     throw Error("Unexpected runtime event scope");
   const seq = event.runtimeSequence;

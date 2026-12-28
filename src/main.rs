@@ -16,18 +16,8 @@ fn server_limits(args: &[String]) -> Result<server::Limits> {
             continue;
         }
         let value = rest.next().context("missing server option value")?;
-        match key {
-            "--config" => (),
-            "--max-workers" => limits.max_workers = value.parse()?,
-            "--max-idle-workers" => limits.max_idle_workers = Some(value.parse()?),
-            "--max-active" => limits.max_active = value.parse()?,
-            "--max-pending" => limits.max_pending = value.parse()?,
-            "--capacity" => limits.max_per_runtime = value.parse()?,
-            "--max-uses" => limits.max_uses = value.parse()?,
-            "--idle-ms" => limits.idle_ms = value.parse()?,
-            "--wait-ms" => limits.wait_ms = value.parse()?,
-            "--idle-rss-mib" => limits.idle_rss_mib = value.parse()?,
-            _ => bail!("unknown server option: {key}"),
+        if key != "--config" {
+            limits.set_numeric(key, value)?;
         }
     }
     anyhow::ensure!(seen.contains("--stdio"), "server requires --stdio");
@@ -53,8 +43,12 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     if args.is_empty() || args.iter().any(|x| x == "--help") {
+        let limits = server::Limits::numeric_flags()
+            .map(|flag| format!("[{flag} N]"))
+            .collect::<Vec<_>>()
+            .join(" ");
         println!(
-            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE [--max-workers N] [--max-idle-workers N] [--max-active N] [--max-pending N] [--capacity N] [--max-uses N] [--idle-ms N] [--wait-ms N] [--idle-rss-mib N] [--session-only]\nagent-kernel doctor --json --config FILE"
+            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE {limits} [--session-only]\nagent-kernel doctor --json --config FILE"
         );
         return Ok(());
     }

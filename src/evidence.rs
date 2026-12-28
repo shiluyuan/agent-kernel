@@ -36,6 +36,43 @@ pub enum EvidenceStatus {
     Unknown,
 }
 
+/// A single mapping for embedded Rust hosts and synchronous SDK checks.
+/// An unknown observation cannot grant a pass.
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Bucket {
+    Passed,
+    Pending,
+    Failed,
+}
+
+impl EvidenceStatus {
+    fn bucket(&self) -> Bucket {
+        match self {
+            Self::Pending | Self::Unknown => Bucket::Pending,
+            Self::Passed => Bucket::Passed,
+            Self::Failed => Bucket::Failed,
+        }
+    }
+}
+
+pub(crate) fn manifest() -> Value {
+    use EvidenceKind::*;
+    use EvidenceStatus::*;
+    let mut buckets = serde_json::json!({});
+    for status in [Pending, Passed, Failed, Unknown] {
+        let key = serde_json::json!(status);
+        buckets[key.as_str().unwrap()] = serde_json::json!(status.bucket());
+    }
+    serde_json::json!({
+        "schemaVersion": EVIDENCE_SCHEMA_VERSION,
+        "kinds": [Test, Lint, Review, Security, Diff, Model, Custom],
+        "buckets": buckets,
+        "maxId": MAX_ID, "maxSummary": MAX_SUMMARY,
+        "maxDetailsBytes": MAX_DETAILS_BYTES, "maxRequirements": MAX_GATE_REQUIREMENTS
+    })
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Evidence {
@@ -116,6 +153,10 @@ pub struct GateResult {
 impl EvidenceGate {
     pub fn evaluate(&self, evidence: &BTreeMap<String, Evidence>) -> Result<GateResult> {
         self.validate()?;
+        for (id, record) in evidence {
+            ensure!(id == &record.id, "evidence key does not match record id");
+            record.validate()?;
+        }
         let mut result = GateResult {
             gate_id: self.id.clone(),
             passed: true,
@@ -126,16 +167,11 @@ impl EvidenceGate {
         for evidence_id in &self.required_evidence {
             match evidence.get(evidence_id) {
                 None => result.missing.push(evidence_id.clone()),
-                Some(evidence) => {
-                    evidence.validate()?;
-                    match evidence.status {
-                        EvidenceStatus::Passed => {}
-                        EvidenceStatus::Pending | EvidenceStatus::Unknown => {
-                            result.pending.push(evidence_id.clone())
-                        }
-                        EvidenceStatus::Failed => result.failed.push(evidence_id.clone()),
-                    }
-                }
+                Some(evidence) => match evidence.status.bucket() {
+                    Bucket::Passed => {}
+                    Bucket::Pending => result.pending.push(evidence_id.clone()),
+                    Bucket::Failed => result.failed.push(evidence_id.clone()),
+                },
             }
         }
         result.passed =
@@ -168,6 +204,25 @@ mod tests {
             details: None,
             recorded_at_ms: 1,
         }
+    }
+
+    #[test]
+    fn evidence_cannot_be_substituted_under_another_id() {
+        let gate = EvidenceGate {
+            schema_version: EVIDENCE_SCHEMA_VERSION,
+            id: "release".into(),
+            required_evidence: vec!["security".into()],
+        };
+        let mut records = BTreeMap::from([(
+            "security".to_owned(),
+            evidence("lint", EvidenceStatus::Passed),
+        )]);
+        assert!(gate.evaluate(&records).is_err());
+        records.insert(
+            "security".into(),
+            evidence("security", EvidenceStatus::Unknown),
+        );
+        assert_eq!(gate.evaluate(&records).unwrap().pending, ["security"]);
     }
 
     #[test]

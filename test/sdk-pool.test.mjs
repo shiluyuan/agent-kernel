@@ -81,6 +81,7 @@ async function bridge(t, backend, origin) {
     send({
       op: "prepare",
       version: 1,
+      ...(backend === "dsh" ? { dshProjection: 1 } : {}),
       backend,
       cwd,
       nativeSessionId,
@@ -94,6 +95,16 @@ async function bridge(t, backend, origin) {
       send,
       get,
       frames,
+      async expectCompleted() {
+        const { outcome } = await get("end");
+        if (backend === "dsh") {
+          assert.deepEqual(outcome, { dshFinishReason: "completed" });
+          const notices = frames.filter((f) => f.op === "dsh.notice");
+          const { sessionId } = await get("ready");
+          assert.ok(notices.some((f) => f.type === "turn/start"));
+          assert.ok(notices.every((f) => f.sessionId === sessionId));
+        } else assert.equal(outcome, "succeeded");
+      },
       async start(input) {
         const { sessionId } = await get("ready");
         send({ op: "run", input });
@@ -188,12 +199,12 @@ for (const backend of ["dsh", "claude"]) {
       const open = await bridge(t, backend, model.origin);
       const first = open("first");
       const id = await first.start("marker-A");
-      assert.equal((await first.get("end")).outcome, "succeeded");
+      await first.expectCompleted();
       await first.release();
 
       const next = open("next", id);
       assert.equal(await next.start("follow-up"), id);
-      assert.equal((await next.get("end")).outcome, "succeeded");
+      await next.expectCompleted();
       assert.match(model.bodies.at(-1), /marker-A/);
       assert.equal(
         next.frames.find((f) => f.type === "message.completed").data.text,
@@ -212,7 +223,7 @@ for (const backend of ["dsh", "claude"]) {
       assert.equal(await hold.start("hold-open"), id);
       // Status and step events may precede the upstream HTTP request.
       // Exercise cancellation while the provider stream is actually open.
-      await Promise.all([model.connected, hold.get("event")]);
+      await Promise.all([model.connected, hold.get(backend === "dsh" ? "dsh.notice" : "event")]);
       const other = backend === "dsh" ? open("other") : null;
       const waiting = other?.start("marker-B");
       await hold.release(true);
@@ -221,7 +232,7 @@ for (const backend of ["dsh", "claude"]) {
 
       const recovery = open("recovery", id);
       assert.equal(await recovery.start("post-cancel"), id);
-      assert.equal((await recovery.get("end")).outcome, "succeeded");
+      await recovery.expectCompleted();
       const request = model.bodies.find((body) => body.includes("post-cancel"));
       assert.match(request, /marker-A/);
       assert.doesNotMatch(request, /marker-B/);
@@ -229,7 +240,7 @@ for (const backend of ["dsh", "claude"]) {
 
       const fresh = other ?? open("fresh");
       assert.notEqual(await (waiting ?? fresh.start("marker-B")), id);
-      assert.equal((await fresh.get("end")).outcome, "succeeded");
+      await fresh.expectCompleted();
       assert.equal(
         fresh.frames.find((f) => f.type === "message.completed").data.text,
         "B",
@@ -276,7 +287,7 @@ test(
       data: { status: "succeeded", output: "host-result-41" },
     });
     for (const [i, p] of pair.entries()) {
-      assert.equal((await p.get("end")).outcome, "succeeded");
+      await p.expectCompleted();
       assert.equal(
         p.frames.find((f) => f.type === "tool.completed").data.status,
         i ? "denied" : "succeeded",
@@ -301,7 +312,7 @@ test(
     assert.deepEqual(model.bodies, []);
     const live = open("ready");
     await live.start("marker-A");
-    assert.equal((await live.get("end")).outcome, "succeeded");
+    await live.expectCompleted();
     await live.release();
     assert.equal(model.bodies.length, 1);
   },

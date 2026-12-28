@@ -3,8 +3,8 @@ import { createPublicSummaryReader } from "./public-summary.mjs";
 
 // Same vocabulary as the v1 worker. A product filter is a tap on the
 // committed stream, never an instruction to drop frames before validation.
-import { events } from "./protocol.generated.mjs";
-export const runtimeEventTypes = Object.freeze(events);
+import { events, toolStatuses } from "./protocol.generated.mjs";
+export const runtimeEventTypes = events;
 
 export function runtimeEventFilter(selected) {
   if (
@@ -20,13 +20,7 @@ const valid = (id) => typeof id === "string" && id.trim() && id.length <= 512;
 function elapsed(a, b) {
   return a !== null && b !== null && b >= a ? b - a : null;
 }
-const results = new Set([
-  "succeeded",
-  "failed",
-  "denied",
-  "unknown",
-  "cancelled",
-]);
+
 
 /** One recorder per execution lease. Pass the original host observation times
  * on replay, or null. No prompt, arguments, output or summary text is stored
@@ -105,7 +99,7 @@ export function createProcessRecorder(source, { limit = 1024 } = {}) {
     };
     if (complete) {
       row.status = tool
-        ? results.has(data.status)
+        ? toolStatuses.includes(data.status)
           ? data.status
           : "unknown"
         : "complete";

@@ -120,3 +120,25 @@ test("a failed native result cannot become a success, and closed approvals are n
   log.record(event(4, "run.closed", { outcome: "interrupted", cleanup: "unconfirmed" }));
   assert.deepEqual(log.snapshot().pendingApprovals, []);
 });
+
+test("generated policy data cannot be mutated by other clients in the same process", async () => {
+  const rules = await import("../bindings/node/protocol.generated.mjs");
+  assert.equal(builtinDrivers, rules.drivers);
+  assert.throws(() => rules.drivers[0].capabilities.push("unsafe"), TypeError);
+  assert.throws(() => { rules.serverLimits.maxWorkers.max = 9999; }, TypeError);
+  assert.throws(() => { rules.transitions[0][2] = "closed"; }, TypeError);
+  assert.throws(() => rules.sessionKinds.push("run.closed"), TypeError);
+  assert.throws(() => rules.closeOutcomes.failed.push("succeeded"), TypeError);
+});
+
+test("explicit completion metadata agrees with Rust even without a native end", () => {
+  const log = createCanonicalEventLog(source);
+  log.record(event(1, "run.input_accepted"));
+  for (const data of [
+    { outcome: "succeeded", cleanup: "unconfirmed" },
+    { outcome: "failed", cleanup: "unconfirmed" },
+    { outcome: "invalid" }, { outcome: ["failed"] }, { cleanup: "invalid" },
+  ]) assert.throws(() => log.record(event(2, "run.closed", data)), /outcome_conflict/);
+  assert.equal(log.snapshot().through, "1");
+  assert.ok(log.record(event(2, "run.closed", { outcome: "interrupted", cleanup: "unconfirmed" })).accepted);
+});

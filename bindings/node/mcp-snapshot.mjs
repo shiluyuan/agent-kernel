@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hashCanonical } from "./canonical-json.mjs";
 
 const transports = new Set(["stdio", "http", "sse", "callback"]);
 const capabilities = new Set(["mcp", "callback-tools"]);
@@ -58,18 +58,6 @@ function safeValue(value, seen = new Set()) {
   }
   seen.delete(value);
   return result;
-}
-
-function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]),
-  );
-}
-
-function canonicalJson(value) {
-  return JSON.stringify(canonicalize(value));
 }
 
 function assertSnapshotKeys(snapshot) {
@@ -188,7 +176,7 @@ export function createMcpCapabilitySnapshot({
     tools: normalizedTools,
     permissions: normalizePermissions(permissions),
   };
-  const hash = createHash("sha256").update(canonicalJson(snapshot)).digest("hex");
+  const hash = hashCanonical(snapshot);
   return freezeDeep({ ...snapshot, hash });
 }
 

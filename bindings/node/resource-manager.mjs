@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hashCanonical } from "./canonical-json.mjs";
 import { isAbsolute, win32 } from "node:path";
 
 const kinds = new Set(["workspace", "repository", "file", "dataset", "sandbox"]);
@@ -60,24 +60,8 @@ function normalizeResources(resources) {
   return Object.freeze(normalized);
 }
 
-function canonicalize(value) {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [key, canonicalize(value[key])]),
-  );
-}
-
-function canonicalJson(value) {
-  return JSON.stringify(canonicalize(value));
-}
-
 function snapshot(revision, resources) {
-  const hash = createHash("sha256")
-    .update(canonicalJson({ revision, resources }))
-    .digest("hex");
+  const hash = hashCanonical({ revision, resources });
   return Object.freeze({
     kind: "agent-kernel.session-resource-snapshot",
     version: 1,

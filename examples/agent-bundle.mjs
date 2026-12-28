@@ -1,6 +1,6 @@
-// Pass a connected client and server-authorized identity. Catalog checks do
-// not start the DSH process or invoke a tool. Worker admission remains final.
-import { previewAgentBundle, resolveAgentBundle } from "../bindings/node/index.mjs";
+// Use a client connected to the target deployment before acquiring a pool
+// route. Only the host supplies the identity and the per-turn request.
+import { createRuntimeProfile, resolveAgentBundle } from "../bindings/node/index.mjs";
 
 export const reviewBundle = {
   kind: "agent-kernel.agent-bundle",
@@ -21,24 +21,25 @@ export const reviewBundle = {
   },
 };
 
-export async function assembleReview(client, identity, bundle = reviewBundle) {
-  const { backend, workspaceRef, policyRef } = bundle.profile;
-  const catalog = await client.catalog(policyRef, workspaceRef);
-  const engine = catalog.backends.find((entry) => entry.backend === backend && entry.available);
-  const capabilities = engine?.capabilities ?? [];
-  const preview = previewAgentBundle(bundle, {
-    availableBackends: engine ? [backend] : [],
-    availableCapabilities: capabilities,
-    availableTools: catalog.tools.filter((tool) =>
-      capabilities.includes(tool.requiredCapability) &&
-      bundle.capabilities.tools.some((selection) =>
-        selection.name === tool.name && selection.transport === tool.transport
-      )
-    ).map((tool) => tool.name),
-    availableSkills: capabilities.includes("skills")
-      ? catalog.skills.map((skill) => skill.name)
-      : [],
+// The original three-argument example checks a sample turn. Pass the actual
+// turn when its input, attachments, template parameters or history matter.
+export async function assembleReview(
+  client,
+  identity,
+  bundle = reviewBundle,
+  turn = { executionId: "preview", epoch: "1", runId: "preview", input: "Review changes." },
+) {
+  const assembly = resolveAgentBundle(bundle, identity);
+  const { ownerId, actorId, revision, runtimeSpec } = assembly.profile;
+  const preview = await client.preview({ ...turn, ...runtimeSpec });
+  if (!preview.valid) throw Error(preview.reason);
+  if (preview.extensionRevision === null) return assembly;
+
+  // Pin the checked revision before opening the execution route. A later
+  // registry change will be rejected by run.start instead of going unnoticed.
+  const profile = createRuntimeProfile({
+    ownerId, actorId, revision, ...runtimeSpec,
+    extensionRevision: preview.extensionRevision,
   });
-  if (!preview.valid) throw Error(preview.errors.join(", "));
-  return resolveAgentBundle(bundle, identity);
+  return Object.freeze({ ...assembly, profile });
 }

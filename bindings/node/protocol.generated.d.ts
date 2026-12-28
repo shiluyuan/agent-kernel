@@ -34,6 +34,9 @@ export type RuntimeEventType =
   | "diff.updated"
   | "terminal.output"
   | "run.options";
+export type DriverCapability = "approval" | "steer" | "skills" | "callback-tools" | "mcp" | "stream" | "cancel" | "resume";
+export type EvidenceKind = "test" | "lint" | "review" | "security" | "diff" | "model" | "custom";
+export type EvidenceStatus = "pending" | "passed" | "failed" | "unknown";
 export type DriverSessionStrategy = "shared" | "session" | "ephemeral";
 export type DriverResumeMode = "native" | "none" | "replay";
 export type ContextPlan = {

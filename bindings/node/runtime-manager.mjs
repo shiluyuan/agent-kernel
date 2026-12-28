@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createRuntimePool } from "./runtime-pool.mjs";
-import { runtimeProfileOptions } from "./runtime-profile.mjs";
+import { continuationSpec, runtimeProfileOptions } from "./runtime-profile.mjs";
 import { portableTranscriptToHistory } from "./portable-transcript.mjs";
 
 function managerError(code, message = code) {
@@ -78,7 +78,7 @@ function normalizeRoute(route, defaults) {
 
 function profileIdentity(profile) {
   const options = runtimeProfileOptions(profile);
-  const session = nonEmptyString(options.runtimeSpec.sessionId, "profile.sessionId");
+  const session = options.runtimeSpec.sessionId;
   // RuntimeProfile is frozen and normalized, so this serialisation is a
   // deterministic admission identity for owner, actor, revision and route.
   const identity = JSON.stringify([
@@ -257,9 +257,9 @@ export function createRuntimeManager({
       });
       const managed = Object.freeze({
         leaseId: entry.leaseId,
-        ownerId: profile.ownerId,
-        actorId: profile.actorId,
-        revision: profile.revision,
+        ownerId: normalized.runtimeOwnerId,
+        actorId: normalized.runtimeActorId,
+        revision: normalized.runtimeRevision,
         sessionId: session,
         profile,
         client: managedClient,
@@ -306,10 +306,11 @@ export function createRuntimeManager({
       throw new TypeError("RuntimeManager.continue expects an options object");
     const profile = options.profile;
     const next = profileIdentity(profile);
-    if (next.session !== previous.session || next.options.runtimeOwnerId !== managed.ownerId)
+    if (next.session !== previous.session || next.options.runtimeOwnerId !== managed.ownerId ||
+        next.options.runtimeActorId !== managed.actorId)
       throw managerError(
         "RUNTIME_CONTINUATION_SCOPE",
-        "continuation must keep the same logical owner and session",
+        "continuation must keep the same owner, actor and logical session",
       );
     if (options.history !== undefined && options.transcript !== undefined)
       throw new TypeError("pass either continuation history or transcript, not both");
@@ -341,34 +342,7 @@ export function createRuntimeManager({
     let managedNext;
     try {
       managedNext = await open(request);
-      const routeSpec = next.options.runtimeSpec;
-      const spec = {
-        ...start,
-        sessionId: routeSpec.sessionId,
-        backend: routeSpec.backend,
-        workspaceRef: routeSpec.workspaceRef,
-        policyRef: routeSpec.policyRef,
-        skills: routeSpec.skills,
-        extensions: routeSpec.extensions,
-        requiredCapabilities: routeSpec.requiredCapabilities,
-        history,
-      };
-      for (const key of [
-        "agentRef",
-        "credentialRef",
-        "model",
-        "modelRef",
-        "providerRef",
-        "reasoningEffort",
-        "modeId",
-        "botRef",
-        "extensionRevision",
-        "tools",
-      ]) {
-        if (Object.hasOwn(routeSpec, key)) spec[key] = routeSpec[key];
-        else delete spec[key];
-      }
-      await managedNext.client.start(spec);
+      await managedNext.client.start(continuationSpec(start, next.options.runtimeSpec, history));
       return managedNext;
     } catch (error) {
       await managedNext?.close().catch(() => {});

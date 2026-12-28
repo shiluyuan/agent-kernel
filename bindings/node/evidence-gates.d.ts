@@ -1,5 +1,5 @@
-export type EvidenceKind = "test" | "lint" | "review" | "security" | "diff" | "model" | "custom";
-export type EvidenceStatus = "pending" | "passed" | "failed" | "unknown";
+import type { EvidenceKind, EvidenceStatus } from "./protocol.generated.js";
+export type { EvidenceKind, EvidenceStatus } from "./protocol.generated.js";
 export interface Evidence {
   schemaVersion: 1;
   id: string;

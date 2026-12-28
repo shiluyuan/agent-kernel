@@ -378,3 +378,37 @@ test("continues with a portable transcript without replaying tool side effects",
   );
   await manager.close();
 });
+
+test("continuation rejects actor changes before switching or inheriting host callbacks", async () => {
+  const starts = [];
+  let opens = 0, closes = 0;
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(),
+    binary: "/kernel",
+    config: "/config",
+    createClient() {
+      opens++;
+      return {
+        async start(spec) { starts.push(spec); },
+        async close() { closes++; },
+      };
+    },
+  });
+  const first = await manager.open({ profile: profile("s"), commitEvent() {}, invokeTool() {} });
+  const options = {
+    history: [{ role: "user", content: "private" }],
+    start: { input: "go", agentRef: "stale", botRef: "old", tools: [{ name: "old", transport: "mcp" }] },
+  };
+  for (const actorId of [undefined, "actor-b"]) {
+    const next = createRuntimeProfile({ ownerId: "owner-a", actorId, ...first.profile.runtimeSpec });
+    await assert.rejects(manager.switch(first, { ...options, profile: next }),
+      { code: "RUNTIME_CONTINUATION_SCOPE" });
+  }
+  assert.equal(closes, 0);
+  assert.equal(opens, 1);
+  assert.deepEqual(starts, []);
+  await manager.continue(first, { ...options, profile: profile("s", "rev-2") });
+  assert.equal(starts.length, 1);
+  for (const key of ["agentRef", "botRef", "tools"]) assert.ok(!Object.hasOwn(starts[0], key));
+  await manager.close();
+});

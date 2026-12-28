@@ -78,7 +78,8 @@ pub(crate) struct Lease {
 // resolved policy inputs again here: an extension can change after admission.
 pub(crate) fn can_pool(c: &Launch) -> bool {
     c.relay.is_none()
-        && matches!(c.spec.backend.as_str(), "codex" | "claude" | "dsh")
+        && crate::protocol::driver(&c.spec.backend)
+            .is_some_and(|d| d.session_strategy != "ephemeral")
         && !(c.spec.backend == "dsh"
             && [
                 "AGENT_KERNEL_DSH_STEER_PORT",
@@ -93,7 +94,10 @@ pub(crate) fn can_pool(c: &Launch) -> bool {
 pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {
     let s = &c.spec;
     ensure!(
-        can_pool(c) && (!shared || s.backend != "claude"),
+        can_pool(c)
+            && (!shared
+                || crate::protocol::driver(&s.backend)
+                    .is_some_and(|d| d.session_strategy == "shared")),
         "unsupported pooled backend or per-execution credentials"
     );
     let tools = s

@@ -1,8 +1,8 @@
 import type {
-  Backend, Execution, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
+  Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
 } from "./protocol.generated.js";
 export type {
-  Backend, Execution, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
+  Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
   ContextPlan, ContextReport, RuntimeEventType,
 } from "./protocol.generated.js";
 export interface RuntimeEvent {
@@ -212,7 +212,7 @@ export interface KernelClient {
   ): Promise<{ accepted: true }>;
   close(): Promise<void>;
 }
-export type RuntimeMode = "ephemeral" | "session" | "shared";
+export type RuntimeMode = DriverSessionStrategy;
 export interface RuntimePoolOptions {
   modes?: {
     codex?: RuntimeMode;
@@ -286,7 +286,7 @@ export interface RuntimeManagerOpenOptions {
   closeTimeoutMs?: number;
 }
 export interface RuntimeContinuationOptions {
-  /** New immutable route. ownerId and sessionId must match the previous lease. */
+  /** New immutable route. ownerId, actorId and sessionId must match the previous lease. */
   profile: RuntimeProfile;
   /** Durable conversation messages replayed as user/assistant context. */
   history?: Array<{ role: "user" | "assistant"; content: string; agentId?: string }>;
@@ -371,48 +371,26 @@ export interface RuntimeManager {
   readonly runtimePool: RuntimePool;
 }
 export function createRuntimeManager(options?: RuntimeManagerOptions): RuntimeManager;
-export interface RuntimeProfileInput {
+type RouteFields = Pick<Execution,
+  "backend" | "sessionId" | "agentRef" | "workspaceRef" | "policyRef" |
+  "credentialRef" | "modelRef" | "providerRef" | "model" | "modeId" |
+  "botRef" | "extensionRevision" | "tools"
+>;
+interface RuntimeProfileFields extends RouteFields {
+  /** Provider-neutral thinking budget mapped by the selected model gateway. */
+  reasoningEffort?: string;
+  skills: string[];
+  extensions: string[];
+  requiredCapabilities: string[];
+}
+export interface RuntimeProfileInput extends RouteFields, Partial<Pick<RuntimeProfileFields,
+  "skills" | "extensions" | "requiredCapabilities" | "reasoningEffort"
+>> {
   ownerId: string;
   actorId?: string;
   revision?: string;
-  backend: Backend;
-  sessionId: string;
-  agentRef?: string;
-  workspaceRef: string;
-  policyRef: string;
-  credentialRef?: string;
-  modelRef?: string;
-  providerRef?: string;
-  model?: string;
-  /** Provider-neutral thinking budget mapped by the selected model gateway. */
-  reasoningEffort?: string;
-  modeId?: string;
-  skills?: string[];
-  botRef?: string;
-  extensions?: string[];
-  extensionRevision?: number;
-  requiredCapabilities?: string[];
-  tools?: { name: string; transport: "mcp" | "callback" }[];
 }
-export interface RuntimeProfileSpec {
-  backend: Backend;
-  sessionId: string;
-  agentRef?: string;
-  workspaceRef: string;
-  policyRef: string;
-  credentialRef?: string;
-  modelRef?: string;
-  providerRef?: string;
-  model?: string;
-  reasoningEffort?: string;
-  modeId?: string;
-  skills: string[];
-  botRef?: string;
-  extensions: string[];
-  extensionRevision?: number;
-  requiredCapabilities: string[];
-  tools?: { name: string; transport: "mcp" | "callback" }[];
-}
+export interface RuntimeProfileSpec extends RuntimeProfileFields {}
 export interface RuntimeProfile {
   readonly kind: "agent-kernel.runtime-profile";
   readonly version: 1;
@@ -637,15 +615,6 @@ export function hashMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): stri
 export function validateMcpCapabilitySnapshot(snapshot: McpCapabilitySnapshot): McpCapabilitySnapshot;
 
 export type DriverBackend = Backend;
-export type DriverCapability =
-  | "stream"
-  | "resume"
-  | "cancel"
-  | "approval"
-  | "mcp"
-  | "callback-tools"
-  | "skills"
-  | "steer";
 export interface DriverSpec {
   backend: DriverBackend;
   version: number;

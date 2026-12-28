@@ -29,7 +29,8 @@ pub struct Config {
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
 }
-fn default_timeout() -> u64 {
+pub(crate) const EXECUTION_SECONDS: std::ops::RangeInclusive<u64> = 1..=86_400;
+pub(crate) fn default_timeout() -> u64 {
     300
 }
 #[derive(Clone, Deserialize)]
@@ -306,7 +307,7 @@ impl Config {
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
         let c: Self = serde_json::from_reader(std::fs::File::open(path)?)?;
         ensure!(
-            c.timeout_seconds > 0 && c.timeout_seconds <= 86400,
+            EXECUTION_SECONDS.contains(&c.timeout_seconds),
             "invalid timeoutSeconds"
         );
         for policy in c.policies.values() {

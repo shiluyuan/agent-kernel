@@ -1,6 +1,7 @@
 //! One trusted, immutable configuration per server. The host authenticates the
 //! caller and owns durable receipts. Rust schedules *resolved* launches, never
 //! client-supplied pool keys, paths or credential values.
+mod limits;
 mod memory;
 mod scheduler;
 
@@ -9,7 +10,7 @@ use crate::{
     host::pooled,
     runtime::{self, Pool},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::{
@@ -18,57 +19,11 @@ use tokio::{
     time::Instant,
 };
 
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    pub max_workers: usize,
-    /// Cap retained idle engines independently of burst concurrency. None uses max_workers.
-    pub max_idle_workers: Option<usize>,
-    pub max_active: usize,
-    pub max_pending: usize,
-    pub max_per_runtime: usize,
-    pub max_uses: usize,
-    pub idle_ms: u64,
-    pub wait_ms: u64,
-    /// Zero disables the optional, soft resident-memory budget for idle engines.
-    pub idle_rss_mib: u64,
-    /// Disable cross-session sharing even for Codex and DSH.
-    pub session_only: bool,
-}
+pub use limits::Limits;
+pub(crate) use limits::limit_manifest;
 
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            max_workers: 8,
-            max_idle_workers: None,
-            max_active: 8,
-            max_pending: 64,
-            max_per_runtime: 4,
-            max_uses: 256,
-            idle_ms: 60_000,
-            wait_ms: 15_000,
-            idle_rss_mib: 0,
-            session_only: false,
-        }
-    }
-}
-
-impl Limits {
-    pub fn validate(&self) -> Result<()> {
-        ensure!(
-            (1..=256).contains(&self.max_workers)
-                && self.max_idle_workers.is_none_or(|n| n <= self.max_workers)
-                && (1..=1024).contains(&self.max_active)
-                && self.max_pending <= 4096
-                && (1..=32).contains(&self.max_per_runtime)
-                && (1..=4096).contains(&self.max_uses)
-                && (1..=86_400_000).contains(&self.idle_ms)
-                && (1..=3_600_000).contains(&self.wait_ms)
-                && self.idle_rss_mib <= 1_048_576,
-            "invalid server limits"
-        );
-        Ok(())
-    }
-}
+/// Short-lived control channels can open even at full execution capacity.
+pub(crate) const CHANNEL_RESERVE: usize = 8;
 
 pub async fn serve_until<R, W>(
     config: Config,
@@ -82,7 +37,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     limits.validate()?;
-    let capacity = limits.max_active + limits.max_pending + 8;
+    let capacity = limits.max_active + limits.max_pending + CHANNEL_RESERVE;
     let (tx, rx) = mpsc::channel(capacity);
     let retired = watch::channel(false).0;
     let scheduler = tokio::spawn(scheduler::run(limits, rx, retired.clone()));
@@ -139,8 +94,9 @@ struct Request {
 
 impl Manager {
     pub(crate) async fn acquire(&self, c: &Launch) -> Result<Permit> {
-        let shared =
-            !self.limits.session_only && matches!(c.spec.backend.as_str(), "dsh" | "codex");
+        let shared = !self.limits.session_only
+            && crate::protocol::driver(&c.spec.backend)
+                .is_some_and(|d| d.session_strategy == "shared");
         // Only stable profiles can own warm engines. The existing profile check
         // explicitly excludes per-execution relays and steering credentials.
         let key = if c.policy.extension_registry.is_none() && runtime::can_pool(c) {
