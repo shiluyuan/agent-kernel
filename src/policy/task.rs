@@ -138,8 +138,9 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn task_plan(required: bool, remaining: f64) -> i32 {
         BUFFER.with_borrow_mut(|buffer| {
-            let rows: Vec<_> = buffer
-                .chunks_exact(8)
+            let (rows, _) = buffer.as_chunks::<8>();
+            let rows: Vec<_> = rows
+                .iter()
                 .map(|v| Candidate {
                     kind: v[0] as usize,
                     priority: v[1],
@@ -168,9 +169,10 @@ mod wasm {
     #[unsafe(no_mangle)]
     pub extern "C" fn task_balance(max: usize) -> usize {
         BUFFER.with_borrow_mut(|buffer| {
-            let entries: Vec<_> = buffer
-                .chunks_exact(2)
-                .map(|v| (v[0] as usize, v[1] != 0.0))
+            let (entries, _) = buffer.as_chunks::<2>();
+            let entries: Vec<_> = entries
+                .iter()
+                .map(|&[kind, correction]| (kind as usize, correction != 0.0))
                 .collect();
             let selected = balance(&entries, max);
             for (value, &index) in buffer.iter_mut().zip(&selected) {
