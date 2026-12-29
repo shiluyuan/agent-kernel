@@ -108,6 +108,9 @@ JS
 npm ci --prefix bridges/sdk-node
 cargo test --locked --all-features
 cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
+node scripts/build-gateway.mjs
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 ```
 

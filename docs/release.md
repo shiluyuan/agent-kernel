@@ -76,6 +76,8 @@ cargo test --locked --all-features
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
 node scripts/build-policy.mjs
+node scripts/build-gateway.mjs
+node --test bindings/gateway/test.mjs
 npm ci --prefix bridges/sdk-node
 KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
 cargo package --locked
