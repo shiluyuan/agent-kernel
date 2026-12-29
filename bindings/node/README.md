@@ -1,5 +1,7 @@
 # Agent Kernel Node Client
 
+The optional `@shiluyuan/agent-kernel-client/managed` entry point exports `AgentApp` and `HostError`. It requires a separately installed managed Host v1 binary. Set `AGENT_KERNEL_HOST` to the absolute path or pass `binary` to `AgentApp.load`. The repository includes [TypeScript examples](https://github.com/shiluyuan/agent-kernel/tree/main/examples/typescript) and an [offline installer guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/managed-install.md).
+
 For a source checkout, run `rustup target add wasm32-unknown-unknown && node scripts/build-policy.mjs` in the repository root. Packages include the local Rust policy module and do not require Rust at installation.
 
 On main, [createKernelServer](https://github.com/shiluyuan/agent-kernel/blob/main/docs/kernel-server.md) delegates bounded engine scheduling and idle eviction to Rust. Use a matched source build and one server per trusted configuration.

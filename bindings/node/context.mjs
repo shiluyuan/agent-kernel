@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { policy } from "./rust-policy.mjs";
+import { checked } from "./runtime-connection.mjs";
 import { historyText as text } from "./history-text.mjs";
 import { historyLimits } from "./protocol.generated.mjs";
 import { interruptible } from "./host-callback.mjs";
@@ -8,23 +8,18 @@ import { openContextStore } from "./context-store.mjs";
 const contexts = new WeakMap();
 const size = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
 
-function limit(n, min, max, field) {
-  if (!Number.isSafeInteger(n) || n < min || n > max)
-    throw new RangeError("Invalid " + field);
-  return n;
-}
+const entries = memories => Array.from(memories, ([key, text]) => ({ key, text }));
+const title = "Earlier conversation summary\n";
+const saved = (key, text) => note("Saved context " + JSON.stringify(key) + "\n" + text);
 const id = (v) => text(v, "context identity", historyLimits.agentChars);
 
-function scopeOf(s) {
-  return {
-    tenantId: id(s.tenantId),
-    subjectId: id(s.subjectId),
-    sessionId: id(s.sessionId),
-    workspaceRef: id(s.workspaceRef),
-    policyRef: id(s.policyRef),
-    ...(s.botRef !== undefined && { botRef: id(s.botRef) }),
-    ...(s.agentRef !== undefined && { agentRef: id(s.agentRef) }),
-  };
+const bindings = ["sessionId", "workspaceRef", "policyRef", "botRef", "agentRef"];
+
+function scopeOf(scope) {
+  const result = { tenantId: id(scope.tenantId), subjectId: id(scope.subjectId) };
+  for (const key of bindings)
+    if (scope[key] !== undefined || (key !== "botRef" && key !== "agentRef")) result[key] = id(scope[key]);
+  return result;
 }
 
 function note(content) {
@@ -37,32 +32,20 @@ function messages(t) {
   return [{ role: "user", content: t.user }, assistant];
 }
 
-// Serialize only the notes and the candidate suffix. Rust joins the JSON
-// lengths, including separators, and admits or rejects each group as a unit.
-function select(turns, notes, budget, count) {
-  const { context_append: append } = policy();
-  let bytes = append(budget, count, 0, 0, size(notes), notes.length);
-  if (!bytes) throw new RangeError("Selected context exceeds history budget");
-  const groups = [];
-  let start = turns.length;
-  let length = notes.length;
-  while (start) {
-    const pair = messages(turns[start - 1]);
-    const next = append(budget, count, bytes, length, size(pair), pair.length);
-    if (!next) break;
-    groups.push(pair);
-    bytes = next;
-    length += pair.length;
-    start--;
-  }
-  return { start, history: [...notes, ...groups.reverse().flat()] };
-}
-
 function validateSummary(value, maxBytes) {
   text(value, "summary");
   if (size(value) > maxBytes) throw new RangeError("Summary exceeds history budget");
-  note("Earlier conversation summary\n" + value);
+  note(title + value);
   return value;
+}
+
+function normalizeTurn(turn) {
+  return Object.freeze({
+    id: id(turn.id),
+    user: text(turn.user, "user message"),
+    assistant: text(turn.assistant, "assistant message"),
+    ...(turn.agentId !== undefined && { agentId: id(turn.agentId) }),
+  });
 }
 
 /** History and memory are committed host data, never native session credentials. */
@@ -73,19 +56,14 @@ export function createSessionContext(identity, snapshot) {
     memories = new Map();
   let version = 0;
   function append(turn) {
-    const value = Object.freeze({
-      id: id(turn.id),
-      user: text(turn.user, "user message"),
-      assistant: text(turn.assistant, "assistant message"),
-      ...(turn.agentId !== undefined && { agentId: id(turn.agentId) }),
-    });
-    const old = turns.get(value.id);
-    if (old) {
-      if (JSON.stringify(value) !== JSON.stringify(old))
+    const value = normalizeTurn(turn);
+    const index = turns.get(value.id);
+    if (index !== undefined) {
+      if (JSON.stringify(value) !== JSON.stringify(ordered[index]))
         throw Error("Turn identity conflict");
       return false;
     }
-    turns.set(value.id, value);
+    turns.set(value.id, ordered.length);
     ordered.push(value);
     version++;
     return true;
@@ -93,7 +71,7 @@ export function createSessionContext(identity, snapshot) {
   function remember(key, value) {
     id(key);
     text(value, "memory");
-    note("Saved context " + JSON.stringify(key) + "\n" + value);
+    saved(key, value);
     memories.set(key, value);
     version++;
   }
@@ -119,101 +97,63 @@ export function createSessionContext(identity, snapshot) {
       throw Error("Branch needs a new session");
     if (throughTurnId != null && !turns.has(throughTurnId))
       throw Error("Unknown branch point");
-    const branch = createSessionContext({ ...scope, sessionId });
-    if (throughTurnId !== null)
-      for (const turn of turns.values()) {
-        branch.append(turn);
-        if (turn.id === throughTurnId) break;
-      }
-    if (copyMemory === true)
-      for (const [key, value] of memories) branch.remember(key, value);
-    return branch;
+    const branch = { ...scope, sessionId };
+    const end = throughTurnId === null ? 0 : throughTurnId === undefined
+      ? ordered.length : turns.get(throughTurnId) + 1;
+    return createSessionContext(branch, {
+      version: 1, scope: branch, turns: ordered.slice(0, end),
+      memories: copyMemory === true ? entries(memories) : [],
+    });
   }
 
   async function prepareWindow(spec, options = {}, offset = 0, summarizePrefix) {
-    const rules = policy();
-    const { maxBytes: MAX_BYTES, maxMessages: MAX_MESSAGES } = historyLimits;
-    const {
-      maxBytes = MAX_BYTES,
-      maxMessages = MAX_MESSAGES,
-      memoryKeys = [],
-      summarize,
-      summaryBytes = rules.context_summary_bytes(maxBytes),
-      signal,
-    } = options;
+    const { maxBytes = historyLimits.maxBytes, maxMessages = historyLimits.maxMessages,
+      memoryKeys = [], summarize, signal } = options;
     signal?.throwIfAborted();
     const execution = structuredClone(spec);
-    if (
-      ["sessionId", "workspaceRef", "policyRef", "botRef", "agentRef"].some(
-        (k) => execution[k] !== scope[k],
-      )
-    )
-      throw Error("Execution outside context scope");
-    if (
-      execution.nativeSessionId !== undefined ||
-      execution.history !== undefined ||
-      execution.contextPlan !== undefined
-    )
-      throw Error(
-        "Context requires a fresh execution without supplied history or contextPlan",
-      );
-    limit(maxBytes, 2, MAX_BYTES, "maxBytes");
-    limit(maxMessages, 0, MAX_MESSAGES, "maxMessages");
-    if (
-      !Array.isArray(memoryKeys) ||
-      memoryKeys.length > maxMessages ||
-      new Set(memoryKeys).size !== memoryKeys.length
-    )
-      throw Error("Invalid memory selection");
-    const notes = memoryKeys.map((key) => {
+    const count = Array.isArray(memoryKeys) ? memoryKeys.length : null;
+    const input = checked("contextInput", {
+      inScope: bindings.every(key => execution[key] === scope[key]),
+      fresh: ["nativeSessionId", "history", "contextPlan"].every(key => execution[key] === undefined),
+      bytes: Number.isSafeInteger(maxBytes) ? maxBytes : null,
+      messages: Number.isSafeInteger(maxMessages) ? maxMessages : null,
+      memories: Number.isSafeInteger(count) ? count : null,
+    }, Error);
+    // Only inspect a bounded selection after the execution scope is authorized.
+    const keys = Array.from({ length: count }, (_, i) =>
+      Object.getOwnPropertyDescriptor(memoryKeys, i)?.value);
+    if (new Set(keys).size !== keys.length) throw Error("Invalid memory selection");
+    const { summaryBytes = input.summaryBytes } = options;
+    const notes = keys.map(key => {
       if (!memories.has(id(key))) throw Error("Unknown memory key");
-      return note(
-        "Saved context " + JSON.stringify(key) + "\n" + memories.get(key),
-      );
+      return saved(key, memories.get(key));
     });
-    const prior = ordered;
-    let page = select(prior, notes, maxBytes, maxMessages);
-    let summarizedTurns = 0;
-    if ((summarizePrefix || summarize !== undefined) && offset + page.start > 0) {
-      if (!summarizePrefix && typeof summarize !== "function")
-        throw new TypeError("Invalid summarizer");
-      limit(summaryBytes, 3, maxBytes, "summaryBytes");
-      // Reserve exactly one user-level note. Count JSON string escaping.
-      const reserved = [...notes, note("Earlier conversation summary\n")];
-      page = select(
-        prior,
-        reserved,
-        rules.context_reserve_summary(maxBytes, summaryBytes),
-        maxMessages,
-      );
+    const pairs = [];
+    // Bound serialization even with a multi-year history of oversized turns.
+    let remaining = maxBytes;
+    for (let i = ordered.length; i && remaining > 0 && pairs.length < input.tail;) {
+      const cost = size(messages(ordered[--i]));
+      pairs.push(cost);
+      remaining -= cost - 1;
+    }
+    const stats = checked("window", {
+      maxBytes, maxMessages, pairs, prior: offset + ordered.length,
+      noteBytes: size(notes), memories: notes.length, titleBytes: size(note(title)),
+      summarize: summarizePrefix ? true : summarize === undefined ? null : typeof summarize === "function",
+      summaryBytes: Number.isSafeInteger(summaryBytes) && summaryBytes >= 0 ? summaryBytes : null,
+    });
+    const start = ordered.length - stats.keptTurns;
+    if (stats.summarizedTurns) {
       const current = version;
-      summarizedTurns = offset + page.start;
-      const value = await interruptible(signal, () =>
-        summarizePrefix
-          ? summarizePrefix(summarizedTurns, summaryBytes, signal)
-          : summarize({ turns: prior.slice(0, page.start), maxBytes: summaryBytes, signal }),
-      );
+      const value = await interruptible(signal, () => summarizePrefix
+        ? summarizePrefix(stats.summarizedTurns, summaryBytes, signal)
+        : summarize({ turns: ordered.slice(0, start), maxBytes: summaryBytes, signal }));
       signal?.throwIfAborted();
       if (version !== current) throw Error("Context changed while summarizing");
-      page.history[notes.length] = note("Earlier conversation summary\n" + validateSummary(value, summaryBytes));
+      notes.push(note(title + validateSummary(value, summaryBytes)));
     }
-    execution.history = page.history;
-    const bytes = size(execution.history);
-    if (
-      !rules.context_append(maxBytes, maxMessages, 0, 0, bytes, execution.history.length)
-    )
-      throw new RangeError("History budget exceeded");
-    return {
-      execution,
-      stats: {
-        bytes,
-        messages: execution.history.length,
-        keptTurns: prior.length - page.start,
-        omittedTurns: offset + page.start - summarizedTurns,
-        summarizedTurns,
-        memories: notes.length,
-      },
-    };
+    execution.history = notes.concat(ordered.slice(start).flatMap(messages));
+    return { execution, stats: { bytes: size(execution.history), ...stats } };
   }
 
   const context = Object.freeze({
@@ -232,7 +172,7 @@ export function createSessionContext(identity, snapshot) {
         version: 1,
         scope: { ...scope },
         turns: ordered.map((t) => ({ ...t })),
-        memories: [...memories].map(([key, text]) => ({ key, text })),
+        memories: entries(memories),
       };
     },
   });
@@ -244,6 +184,6 @@ export function createSessionContext(identity, snapshot) {
 // in the same SQLite transaction as its execution ledger and final reply.
 export function createContextStore(db) {
   return openContextStore(db, {
-    contexts, createSessionContext, scopeOf, limit, id, validateSummary,
+    contexts, createSessionContext, scopeOf, id, validateSummary, normalizeTurn, entries,
   });
 }

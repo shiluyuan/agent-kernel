@@ -1,0 +1,21 @@
+{
+  "kind": "agent-kernel.agent-bundle",
+  "schemaVersion": "agent.bundle/v1",
+  "id": "review-demo",
+  "version": "1.0.0",
+  "displayName": "Review demo",
+  "profile": {
+    "backend": "acp-v1",
+    "agentRef": "fixture",
+    "workspaceRef": "demo",
+    "policyRef": "read",
+    "requiredCapabilities": [
+      "stream"
+    ]
+  },
+  "capabilities": {
+    "tools": [],
+    "skills": [],
+    "extensions": []
+  }
+}

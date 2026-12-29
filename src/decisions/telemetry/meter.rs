@@ -5,7 +5,7 @@ use num_bigint::BigUint;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const FIELDS: [&str; 5] = ["input", "output", "cacheRead", "cacheWrite", "reasoning"];
+pub(super) const FIELDS: [&str; 5] = ["input", "output", "cacheRead", "cacheWrite", "reasoning"];
 type Counts = [Option<BigUint>; FIELDS.len()];
 
 fn digits(s: &str, max: usize) -> bool {

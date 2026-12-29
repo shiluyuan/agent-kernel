@@ -1,0 +1,34 @@
+apiVersion: agent.app/v1
+id: gewu
+version: 1.0.0
+profileRef: analytics-readonly
+requires: [stream, system-prompt, callback-tools, mcp]
+prefers: [native-resume]
+tools: [query_metrics, lookup_definition]
+mcpRefs: [metrics-catalog]
+skills:
+  - id: attribution
+    delivery: instructions-only
+    requiredTools: [query_metrics]
+hooks:
+  - event: PreToolUse
+    handlerRef: confirm_scope
+    timeoutMs: 1000
+delegation:
+  mode: managed
+  limits:
+    maxDepth: 1
+    maxChildren: 2
+    maxParallel: 2
+    timeoutMs: 60000
+    tokenBudget: 12000
+    budgetMode: admission
+  children:
+    - id: analyst
+      description: 查询授权范围内的聚合指标和变化幅度
+      tools: [query_metrics]
+      skills: [attribution]
+    - id: reviewer
+      description: 独立核对指标定义、日期口径和缺失证据
+      tools: [lookup_definition]
+      skills: []

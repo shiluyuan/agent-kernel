@@ -21,7 +21,7 @@ mod native;
 mod plan;
 pub mod policy;
 pub mod process;
-mod prompt;
+pub mod prompt;
 mod prompt_injection;
 pub mod protocol;
 pub mod recovery;
@@ -32,6 +32,7 @@ mod steering;
 mod wire;
 mod workspace;
 
+pub mod driver;
 mod extension_catalog;
 mod extension_store;
 mod extensions;

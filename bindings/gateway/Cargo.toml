@@ -9,6 +9,10 @@ publish = false
 path = "wasm.rs"
 crate-type = ["cdylib"]
 
+[features]
+default = ["gateway"]
+gateway = []
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

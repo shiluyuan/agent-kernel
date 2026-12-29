@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Kernel Host capability report",
+  "description": "Read-only per-turn diagnostic. Evaluate again before dispatch. Never an execution grant or a Worker v1 message.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profileRef", "backend", "revisions", "items", "decision", "canSendBusinessInput"],
+  "properties": {
+    "profileRef": {"$ref": "#/$defs/ref"},
+    "backend": {"enum": ["codex", "claude", "dsh", "acp-v1", "acp-v2", "bridge-v1"]},
+    "revisions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["definition", "profile", "binding", "extension", "driver", "probe", "policy", "credential", "fingerprint"],
+      "properties": {
+        "definition": {"$ref": "#/$defs/ref"},
+        "profile": {"$ref": "#/$defs/ref"},
+        "binding": {"$ref": "#/$defs/ref"},
+        "extension": {"$ref": "#/$defs/ref"},
+        "driver": {"$ref": "#/$defs/ref"},
+        "probe": {"$ref": "#/$defs/ref"},
+        "policy": {"$ref": "#/$defs/ref"},
+        "credential": {"$ref": "#/$defs/ref"},
+        "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+    "decision": {"$ref": "#/$defs/decision"},
+    "canSendBusinessInput": {"type": "boolean"}
+  },
+  "allOf": [{"$ref": "#/$defs/admissible"}],
+  "$defs": {
+    "ref": {"type": "string", "minLength": 1, "maxLength": 512},
+    "decision": {"enum": ["ok", "degraded", "probe_required", "unsupported_capability", "policy_denied", "revision_changed"]},
+    "admissible": {
+      "if": {"properties": {"decision": {"enum": ["ok", "degraded"]}}},
+      "then": {"properties": {"canSendBusinessInput": {"const": true}}},
+      "else": {"properties": {"canSendBusinessInput": {"const": false}}}
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["feature", "need", "route", "proof", "policy", "decision", "selectedRoute", "reason", "remediation", "canSendBusinessInput"],
+      "properties": {
+        "feature": {"$ref": "#/$defs/ref"},
+        "need": {"enum": ["required", "preferred"]},
+        "route": {"enum": ["native", "host-mcp", "managed", "instructions-only", "observed", "terminal", "unavailable", "none"]},
+        "proof": {"enum": ["yes", "no", "unknown"]},
+        "policy": {"enum": ["allow", "deny"]},
+        "decision": {"$ref": "#/$defs/decision"},
+        "selectedRoute": {"enum": ["native", "host-mcp", "managed", "instructions-only", "none"]},
+        "reason": {"$ref": "#/$defs/ref"},
+        "remediation": {"$ref": "#/$defs/ref"},
+        "canSendBusinessInput": {"type": "boolean"}
+      },
+      "allOf": [{"$ref": "#/$defs/admissible"}, {
+        "if": {"properties": {"decision": {"const": "ok"}}},
+        "then": {"properties": {"proof": {"const": "yes"}, "policy": {"const": "allow"}, "selectedRoute": {"not": {"const": "none"}}}},
+        "else": {"properties": {"selectedRoute": {"const": "none"}}}
+      }]
+    }
+  }
+}

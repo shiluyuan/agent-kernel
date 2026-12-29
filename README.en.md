@@ -4,6 +4,8 @@
 
 [中文](README.md) · [Node Client](bindings/node/README.md) · [Host SDK](bindings/host/README.md) · [React and Vue templates](docs/product-quickstart.md) · [MIT](LICENSE)
 
+**Optional Rust Host preview** · [Install the offline package](docs/managed-install.md) · [Build an agent](docs/applications/quickstart.md) · [Driver compatibility](docs/drivers/README.md) · [Validation scope](docs/compat/coverage.md). The standalone Host embeds the Rust Worker, persists events in SQLite and serves Rust, TypeScript, Python and authenticated loopback HTTP clients. Existing v1 consumers can continue using the Worker independently.
+
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
 **[Source candidate v0.8.0-rc.5](docs/releases/v0.8.0-rc.5.md)** · Worker and Client 0.8.0-rc.5 with Host 0.6.0-rc.5 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.

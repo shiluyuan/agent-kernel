@@ -1,6 +1,11 @@
-//! A deterministic DAG scheduler. The host validates and hashes its own IDs,
-//! expands bounded repeats, and persists every admission before dispatch.
-//! This core sees integer node indices, costs and decisions only.
+//! Deterministic finite workflow compilation, scheduling and checkpoint recovery.
+//! Adapters own only opaque identifiers, durable storage and callback handles.
+#[path = "workflow/execution.rs"]
+mod execution;
+#[path = "workflow/plan.rs"]
+mod plan;
+pub use execution::{Action, Checkpoint, Execution, Row, Stop};
+pub use plan::{Limits, Plan, Step};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -351,3 +356,7 @@ mod tests;
 #[cfg(target_arch = "wasm32")]
 #[path = "workflow/wasm.rs"]
 mod wasm;
+
+#[cfg(test)]
+#[path = "workflow/execution_tests.rs"]
+mod execution_tests;

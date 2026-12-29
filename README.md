@@ -4,6 +4,8 @@
 
 [English](README.en.md) · [本地运行](#先跑通一次对话) · [接入 Node 服务](docs/host-sdk.md) · [创建 React 或 Vue 应用](docs/product-quickstart.md) · [文档索引](docs/README.md) · [MIT](LICENSE)
 
+**在自己的产品中运行 Agent**　[两文件快速开始](docs/applications/quickstart.md) · [Rust Host 离线安装](docs/managed-install.md) · [多引擎和能力预检](docs/drivers/README.md) · [本轮实测与限制](docs/compat/coverage.md)。这个可选入口使用独立的 Rust Host 和 SQLite，支持内嵌、TypeScript、Python 与本机 HTTP。已有 Worker v1 和 Node Host 仍可独立使用。
+
 [分组会话、回执与单轮分享](docs/workspace-service.md) · [上下文和个人记忆](docs/workspace-context.md) · [版本与分支](docs/answer-versions.md) · [工具对账与交付验收](docs/workspace-supervisor.md)
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。

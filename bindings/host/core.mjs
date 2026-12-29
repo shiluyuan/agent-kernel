@@ -1,7 +1,8 @@
+import { envelope } from "./store-values.mjs";
 import { workspaceAccess } from "./workspace-access.mjs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { recordDecision, resolveDecision } from "./decisions.mjs";
+import { observe, recordDecision, resolveDecision } from "./decisions.mjs";
 import { createToolHandler } from "./tools.mjs";
 import { bindRuntime } from "./native-resume.mjs";
 export { createToolHandler };
@@ -18,34 +19,9 @@ const entry = (runId, type, data) => ({
 const terminal = (runId, status, code) =>
   entry(runId, "run.status", { status, ...(code ? { code } : {}) });
 function projectMessage(fact) {
-  const { messageId, role, text, phase } = fact.data;
-  if (
-    !["message.delta", "message.completed"].includes(fact.type) ||
-    role !== "assistant" ||
-    phase === "commentary" ||
-    typeof text !== "string"
-  )
-    return [];
+  if (!observe(fact).publish) return [];
+  const { messageId, role, text } = fact.data;
   return [{ type: fact.type, data: { messageId, role, text } }];
-}
-function envelope(scope, e) {
-  return {
-    version: 1,
-    id: scope.sessionId + "." + e.sequence,
-    sessionId: scope.sessionId,
-    sequence: e.sequence,
-    runId: e.runId,
-    createdAt: e.createdAt,
-    type: e.type,
-    data: e.data,
-  };
-}
-function outcome(event) {
-  const { outcome, cleanup } = event.data;
-  if (cleanup !== "confirmed") return "interrupted";
-  return ["succeeded", "cancelled", "failed", "interrupted"].includes(outcome)
-    ? outcome
-    : "failed";
 }
 
 // The caller authenticates the owner. Policy and executable selection stay on
@@ -124,6 +100,7 @@ export async function createAgentHost({
   async function execute(t, input, previous, settings) {
     const { lease } = t;
     const { sessionId, runId, executionId, epoch } = lease;
+    let writes = Promise.resolve();
     let status = "interrupted",
       bound;
     try {
@@ -137,42 +114,48 @@ export async function createAgentHost({
           ? { runtimeOwnerId: lease.ownerId, runtimeSignal: t.admission.signal }
           : {}),
         invokeTool: createToolHandler(store, lease, invokeTool),
-        async commitEvent(fact) {
-          // Projection must be pure. Only the store can publish, and only a
-          // fresh source key can append public events.
-          if (
-            fact.type === "diagnostic" &&
-            /^answer\.incomplete\.(length|budget|context|turns)$/.test(fact.data.code)
-          )
-            t.incomplete = fact.data.code;
-          if (fact.type === "run.closed") {
-            const status =
-              t.incomplete && outcome(fact) === "succeeded" ? "interrupted" : outcome(fact);
-            await store.commit(lease, fact, [terminal(runId, status, t.incomplete)], {
-              status,
-              // Only this turn's binding is evidence for a successful resume.
-              nativeSessionId: settings.resume ? (bound ?? null) : null,
-            });
-            t.settled = true;
-            return;
-          }
-          const frames =
-            fact.scope !== "run"
-              ? []
-              : project(fact, lease).map((e) => entry(runId, e.type, e.data));
-          const fresh = await store.commit(lease, fact, frames);
-          if (fresh) recordDecision(t, fact, frames);
-          if (fresh && fact.type === "run.input_accepted")
-            t.nativeTurnId = fact.data.nativeTurnId;
-          if (fresh && fact.type === "capabilities.updated")
-            t.features = new Set(fact.data.enabled);
-          if (fresh && fact.type === "runtime.session_bound") {
-            const expected = previous ?? bound;
-            if (settings.resume && expected && expected !== fact.data.nativeSessionId) fail("CONFLICT");
-            bound = fact.data.nativeSessionId;
-          }
+        commitEvent(fact) {
+          // A custom client can overlap callbacks. Observe the previous
+          // durable diagnostic before interpreting a later close frame.
+          const frame = structuredClone(fact);
+          const receipt = writes.then(() => commit(frame));
+          writes = receipt.catch(() => {}); // The caller owns this error and may retry.
+          return receipt;
         },
       };
+      async function commit(fact) {
+        // Projection must be pure. Only the store can publish, and only a
+        // fresh source key can append public events.
+        if (fact.type === "run.closed") {
+          const { status } = observe(fact, t.incomplete);
+          await store.commit(lease, fact, [terminal(runId, status, t.incomplete)], {
+            status,
+            // Only this turn's binding is evidence for a successful resume.
+            nativeSessionId: settings.resume ? (bound ?? null) : null,
+          });
+          t.settled = true;
+          return;
+        }
+        const frames =
+          fact.scope !== "run"
+            ? []
+            : project(fact, lease).map((e) => entry(runId, e.type, e.data));
+        const fresh = await store.commit(lease, fact, frames);
+        if (!fresh) return;
+        recordDecision(t, fact, frames);
+        // A session notice cannot downgrade a run. Only explicitly
+        // unversioned v1 integrations may omit the run scope.
+        const legacy = !Object.hasOwn(fact, "scope") && !Object.hasOwn(fact, "eventVersion");
+        if (fact.type === "diagnostic" && (fact.scope === "run" || legacy))
+          t.incomplete = observe(fact, t.incomplete).failure;
+        if (fact.type === "run.input_accepted") t.nativeTurnId = fact.data.nativeTurnId;
+        if (fact.type === "capabilities.updated") t.features = new Set(fact.data.enabled);
+        if (fact.type === "runtime.session_bound") {
+          const expected = previous ?? bound;
+          if (settings.resume && expected && expected !== fact.data.nativeSessionId) fail("CONFLICT");
+          bound = fact.data.nativeSessionId;
+        }
+      }
       t.backend = settings.execution.backend;
       t.client = await createClient(
         supervisor ? supervisor.clientOptions(lease, settings, clientOptions) : clientOptions,
@@ -197,7 +180,7 @@ export async function createAgentHost({
       });
       t.started = true;
       if (t.stopping) await stop(t);
-      status = outcome(await client.completion);
+      status = observe(await client.completion, t.incomplete).status;
     } catch (err) {
       if (t.stopping && !t.started) status = "cancelled";
       else {
@@ -215,6 +198,7 @@ export async function createAgentHost({
         status = "interrupted";
         onError(err);
       }
+      await writes;
       if (!t.settled)
         await store.finish(
           lease,
@@ -226,7 +210,7 @@ export async function createAgentHost({
     }
   }
 
-  async function admit({ ownerId, sessionId }, { input, clientRequestId }, trusted) {
+  async function open({ ownerId, sessionId }, { input, clientRequestId }, trusted) {
     if (closed || draining) fail("CLOSED");
     if (
       typeof input !== "string" ||
@@ -258,9 +242,9 @@ export async function createAgentHost({
             actorId: trusted.actorId,
             questionId: trusted.submission.receipt.questionId,
             submission: trusted.submission,
+            title: trusted.text,
           }
         : {}),
-      ...(trusted ? { title: trusted.text } : {}),
       events: [
         entry(runId, "run.started", { engine: settings.execution.backend }),
         entry(runId, "message.completed", {
@@ -289,10 +273,22 @@ export async function createAgentHost({
       created: admission.created,
     };
   }
+  async function admit(scope, request, trusted) {
+    const job = open(scope, request, trusted);
+    starting.add(job);
+    try {
+      return await job;
+    } finally {
+      starting.delete(job);
+    }
+  }
+  async function check(task) {
+    if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+  }
   async function history(scope, options) {
     const { events, cursor, active, latest } = await store.history(scope, options);
     return {
-      events: events.map((e) => envelope(scope, e)),
+      events: events.map((e) => envelope(scope.sessionId, e.runId, e.sequence, e)),
       cursor,
       nextCursor: String(cursor),
       hasMore: cursor < latest,
@@ -318,15 +314,7 @@ export async function createAgentHost({
           .map((t) => t.lease);
       },
       local,
-      async admit(scope, req, trusted) {
-        const job = admit(scope, req, trusted);
-        starting.add(job);
-        try {
-          return await job;
-        } finally {
-          starting.delete(job);
-        }
-      },
+      admit,
     },
     async sessions(ownerId) {
       return (await store.sessions(ownerId)).map(({ sessionId, title, cursor, active }) => ({
@@ -353,30 +341,22 @@ export async function createAgentHost({
         }
       }
     },
-    async start(scope, request) {
-      const job = admit(scope, request);
-      starting.add(job);
-      try {
-        return await job;
-      } finally {
-        starting.delete(job);
-      }
-    },
+    start: (scope, request) => admit(scope, request),
     async injectPrompt(scope, { runId, input, clientRequestId = randomUUID() }) {
       const task = local(scope, runId);
       if (typeof task.client?.injectPrompt !== "function") fail("UNSUPPORTED");
-      if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+      await check(task);
       return task.client.injectPrompt(input, clientRequestId);
     },
     async cancel(scope, runId) {
       const task = local(scope, runId);
-      if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+      await check(task);
       await stop(task);
       return { requested: true };
     },
     async resolve(scope, request) {
       const task = local(scope, request.runId);
-      if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+      await check(task);
       return resolveDecision(task, request);
     },
     close() {

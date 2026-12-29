@@ -1,9 +1,7 @@
 import { fail, id, scope } from "./store-values.mjs";
 
-export const table = "ak_host_v1_operations";
-export const where = " WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=?";
 export const args = (s, r) => [...scope(s), id(s.actorId), id(r.clientRequestId)];
-export const find = async (q, s, r) => (await q("SELECT * FROM " + table + where, ...args(s, r)))[0];
+export const find = (q, s, r) => q.one("op.find", ...args(s, r));
 export function read(row, signature) {
   if (!row) return null;
   if (signature && row.signature !== signature) fail("CONFLICT");
@@ -13,4 +11,16 @@ export function read(row, signature) {
   const deferred = row.kind === "injection" &&
     (row.state === "deferred" || (row.state === "submitted" && receipt.state === "unconfirmed"));
   return { ...receipt, state: deferred ? receipt.state : row.state };
+}
+
+export function inboxItem(row, context) {
+  const receipt = read(row);
+  const body = row.body && JSON.parse(row.body);
+  const { runId } = context;
+  if (runId && (body?.runId !== runId || receipt.runId !== runId)) fail("CONFLICT");
+  const input = runId ? body : body?.input;
+  return {
+    ...context, clientRequestId: receipt.clientRequestId, receipt,
+    text: typeof input?.text === "string" ? input.text : "", createdAt: Number(row.created),
+  };
 }

@@ -54,7 +54,8 @@ pub extern "C" fn queue_move(current: bool, len: i32, from: i32, anchor: i32, af
 
 /// Ordered like the host's storage phase table. A deferred transport and a
 /// deferred adapter are different: only the latter still has readable text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[repr(u32)]
 pub enum Injection {
     Submitted,

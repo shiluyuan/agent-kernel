@@ -142,3 +142,58 @@ test("explicit completion metadata agrees with Rust even without a native end", 
   assert.equal(log.snapshot().through, "1");
   assert.ok(log.record(event(2, "run.closed", { outcome: "interrupted", cleanup: "unconfirmed" })).accepted);
 });
+
+test("driver declarations use the generated host inventory independently of deployment", () => {
+  assert.deepEqual(createDriverRegistry().list(), builtinDrivers);
+  const custom = {
+    backend: "acp-v2", resume: "replay", sessionStrategy: "shared",
+    capabilities: ["resume", "stream", "callback-tools"],
+  };
+  const registry = createDriverRegistry({ drivers: [custom] });
+  const driver = registry.get("acp-v2");
+  assert.deepEqual(driver, { ...custom, version: 1 });
+  assert.deepEqual(Object.keys(driver), ["backend", "version", "sessionStrategy", "resume", "capabilities"]);
+  assert.equal(createCanonicalEventLog(source, { driver: custom }).snapshot().driverVersion, 1);
+  custom.capabilities.length = 0;
+  assert.equal(registry.supports("acp-v2", "resume"), true);
+  for (const entry of [registry.list(), driver, driver.capabilities])
+    assert.equal(Object.isFrozen(entry), true);
+  assert.equal(createCanonicalEventLog(source, {
+    driver: { ...custom, version: Number.MAX_SAFE_INTEGER },
+  }).snapshot().driverVersion, Number.MAX_SAFE_INTEGER);
+});
+
+test("registry and canonical log share fail-closed descriptor validation", () => {
+  const valid = builtinDrivers[0];
+  for (const [override, message] of [
+    [{ command: "/never" }, "Unknown driver field command"],
+    [{ backend: " " }, "Invalid driver backend"],
+    [{ backend: "other" }, "Unsupported driver backend"],
+    [{ version: null }, "Invalid driver version"],
+    [{ version: 0 }, "Invalid driver version"],
+    [{ version: 1.5 }, "Invalid driver version"],
+    [{ version: Number.MAX_SAFE_INTEGER + 1 }, "Invalid driver version"],
+    [{ sessionStrategy: "invalid" }, "Unsupported session strategy"],
+    [{ resume: "other" }, "Unsupported driver resume mode"],
+    [{ capabilities: undefined }, "Invalid driver capabilities"],
+    [{ capabilities: Array(1) }, "Invalid driver capabilities"],
+    [{ capabilities: Array(33).fill("stream") }, "Invalid driver capabilities"],
+    [{ capabilities: ["🚀".repeat(33)] }, "Invalid driver capabilities"],
+    [{ capabilities: ["stream", "stream"] }, "Duplicate driver capabilities"],
+    [{ capabilities: ["custom"] }, "Unsupported driver capability"],
+    [{ capabilities: [{ slot: 0, units: 6 }] }, "Invalid driver capabilities"],
+  ]) {
+    const driver = { ...valid, ...override };
+    for (const invoke of [
+      () => createDriverRegistry({ drivers: [driver] }),
+      () => createCanonicalEventLog(source, { driver }),
+    ]) assert.throws(invoke, { name: "TypeError", message });
+  }
+  assert.throws(() => createDriverRegistry({ drivers: [valid, valid] }), /Duplicate driver backend/);
+  assert.throws(() => createDriverRegistry({ drivers: [...builtinDrivers, valid] }), /Invalid driver registry/);
+  assert.throws(() => createDriverRegistry({ drivers: [null] }), /Invalid driver definition/);
+  let reads = 0;
+  const driver = { ...valid, get backend() { reads++; return "codex"; } };
+  assert.throws(() => createDriverRegistry({ drivers: [driver] }), TypeError);
+  assert.equal(reads, 0);
+});

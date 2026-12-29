@@ -1,0 +1,88 @@
+{
+  "source": "bindings/node/portable-transcript.mjs; first five segments from test/runtime-manager.test.mjs",
+  "transcript": [
+    {
+      "kind": "message",
+      "role": "user",
+      "content": "Inspect the volume"
+    },
+    {
+      "kind": "tool-call",
+      "callId": "read-1",
+      "name": "read_volume",
+      "input": {
+        "id": "case-1"
+      }
+    },
+    {
+      "kind": "tool-result",
+      "callId": "read-1",
+      "status": "succeeded",
+      "output": {
+        "voxels": 42
+      }
+    },
+    {
+      "kind": "file-diff",
+      "path": "report.md",
+      "status": "applied",
+      "summary": "Added volume summary"
+    },
+    {
+      "kind": "artifact",
+      "ref": "artifact://report-1",
+      "label": "Report"
+    },
+    {
+      "kind": "prompt-injection",
+      "content": "请汇总"
+    },
+    {
+      "kind": "approval",
+      "requestId": "request-1",
+      "status": "accepted",
+      "summary": "once"
+    },
+    {
+      "kind": "message",
+      "role": "assistant",
+      "agentId": "a",
+      "content": "已完成"
+    }
+  ],
+  "history": [
+    {
+      "role": "user",
+      "content": "Inspect the volume"
+    },
+    {
+      "role": "assistant",
+      "content": "[工具调用]\n名称: read_volume\n调用 ID: read-1\n参数:\n{\"id\":\"case-1\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "[工具结果]\n调用 ID: read-1\n状态: succeeded\n结果:\n{\"voxels\":42}"
+    },
+    {
+      "role": "assistant",
+      "content": "[文件变更]\n路径: report.md\n状态: applied\n摘要: Added volume summary"
+    },
+    {
+      "role": "assistant",
+      "content": "[产物引用]\n引用: artifact://report-1\n名称: Report"
+    },
+    {
+      "role": "user",
+      "content": "[用户即时补充]\n请汇总"
+    },
+    {
+      "role": "assistant",
+      "content": "[审批记录]\n请求 ID: request-1\n状态: accepted\n说明: once"
+    },
+    {
+      "role": "assistant",
+      "content": "已完成",
+      "agentId": "a"
+    }
+  ]
+}

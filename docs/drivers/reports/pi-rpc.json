@@ -1,0 +1,18 @@
+{
+  "target": "pi-rpc",
+  "backend": "bridge-v1",
+  "certification": "unassessed",
+  "evidence": [],
+  "requiredScenarios": [
+    "handled",
+    "retry",
+    "follow-up",
+    "settled",
+    "partial-eof",
+    "late-events"
+  ],
+  "limitations": [
+    "没有获准的实机模型验收记录。",
+    "1.12.0 仅为接口锁定候选。仅离线协议测试，未开放工具、原生续接或插入。"
+  ]
+}

@@ -1,0 +1,351 @@
+{
+  "version": "1.4",
+  "kernel": "5d3962e78bea16a27ead0379f0617a16d6df226b",
+  "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域与模型路由独立落账。当前各行均未在本轮做引擎实机认证。",
+  "requiredEvidence": [
+    "kernelCommit",
+    "driverVersion",
+    "engineVersion",
+    "platform",
+    "routeId",
+    "profileRevision",
+    "scopeClass",
+    "checkId",
+    "capability",
+    "actualRoute",
+    "evidenceLevel",
+    "result",
+    "artifactRef",
+    "observedAt",
+    "limitations"
+  ],
+  "evidenceLevels": [
+    "declaration",
+    "fixture",
+    "real-process",
+    "real-model",
+    "product"
+  ],
+  "certificationStates": [
+    "unassessed",
+    "passed",
+    "failed",
+    "limited",
+    "unsupported"
+  ],
+  "checks": [
+    {
+      "id": "HT01",
+      "name": "发现和身份",
+      "stimulus": "换版本、缺可执行程序、未登录、探针超时、相同名称不同账号",
+      "oracle": "诊断可区分，公开侧无环境或凭据。缓存不串域"
+    },
+    {
+      "id": "HT02",
+      "name": "协议和握手",
+      "stimulus": "不支持的版本、未知能力、协商收窄、会话配置失配",
+      "oracle": "缺少硬能力时没有用户输入，报告到具体阶段"
+    },
+    {
+      "id": "HT03",
+      "name": "请求和结案",
+      "stimulus": "两次运行，响应乱序、重复、迟到、空输出及命令确认",
+      "oracle": "对话归属正确，每次至多一个关闭，未完成不可报成功"
+    },
+    {
+      "id": "HT04",
+      "name": "工具与审批",
+      "stimulus": "同名工具并行、批准和拒绝、参数篡改、超时失联",
+      "oracle": "操作号与回执配对。拒绝无写入，结果未知不重发"
+    },
+    {
+      "id": "HT05",
+      "name": "中断和回收",
+      "stimulus": "排队与执行中取消、强停、对端挂起、子进程已退出",
+      "oracle": "停止请求与实际停止可区分。无权终止的外部进程不得被杀"
+    },
+    {
+      "id": "HT06",
+      "name": "恢复与切换",
+      "stimulus": "重放旧帧、连接断开、选择另一引擎、旧审批到达",
+      "oracle": "不串话，不复用其他引擎私有 ID。不能续接时明确拒绝"
+    },
+    {
+      "id": "HT07",
+      "name": "输入输出边界",
+      "stimulus": "多字节截断、超限帧、stderr 混入、慢消费者和活动洪峰",
+      "oracle": "内存受限，协议错误明确，控制和其他会话能前进"
+    },
+    {
+      "id": "HT08",
+      "name": "工具与内容装配",
+      "stimulus": "技能含脚本、MCP 工具越权、系统提示词与用户模板、图片",
+      "oracle": "说明与原生能力分离，拒绝项没有执行证据或业务输入"
+    },
+    {
+      "id": "HT09",
+      "name": "隔离与版本",
+      "stimulus": "两主体同名会话、不同工作区、凭据轮换、并行关闭与升级失败",
+      "oracle": "身份、文件和事件不串域，升级失败旧版本可用"
+    },
+    {
+      "id": "HT10",
+      "name": "Pi 终态",
+      "stimulus": "handled、agent_end 后重试、追加、agent_settled、请求中断",
+      "oracle": "不等待不存在的运行，低层结束不提前交付，悬而未决的写入对账"
+    },
+    {
+      "id": "HT11",
+      "name": "远程代理",
+      "stimulus": "SSE 断线、创建回执丢失、远端取消未确认、权限变化",
+      "oracle": "通过远端任务引用恢复。无去重保证时不重新创建"
+    },
+    {
+      "id": "HT12",
+      "name": "终端边界",
+      "stimulus": "输出模拟批准或成功、二进制控制符、退出码为零",
+      "oracle": "不产生伪工具、审批或任务成功证据，终端数据不驱动结构化控制"
+    }
+  ],
+  "targets": [
+    {
+      "id": "codex",
+      "backendOrTransport": "codex",
+      "entryHint": "Codex app-server",
+      "owner": "K03",
+      "implementation": "existing",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "claude",
+      "backendOrTransport": "claude",
+      "entryHint": "Claude SDK bridge",
+      "owner": "K02",
+      "implementation": "existing",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "dsh",
+      "backendOrTransport": "dsh",
+      "entryHint": "DSH SDK bridge",
+      "owner": "K02",
+      "implementation": "existing",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "hermes",
+      "backendOrTransport": "acp-v1",
+      "entryHint": "hermes acp",
+      "owner": "K08",
+      "implementation": "candidate",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "opencode",
+      "backendOrTransport": "acp-v1",
+      "entryHint": "opencode acp",
+      "owner": "K08",
+      "implementation": "candidate",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "kimi-code",
+      "backendOrTransport": "acp-v1",
+      "entryHint": "kimi acp",
+      "owner": "K08",
+      "implementation": "candidate",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "qwen-code",
+      "backendOrTransport": "acp-v1",
+      "entryHint": "qwen --acp",
+      "owner": "K08",
+      "implementation": "candidate",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "pi-rpc",
+      "backendOrTransport": "bridge-v1",
+      "entryHint": "pi --mode rpc",
+      "owner": "H03",
+      "implementation": "candidate",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09",
+        "HT10"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "pi-acp",
+      "backendOrTransport": "acp-v1",
+      "entryHint": "pi-acp",
+      "owner": "K18",
+      "implementation": "optional",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "remote-a2a",
+      "backendOrTransport": "remote",
+      "entryHint": "A2A",
+      "owner": "H05",
+      "implementation": "planned",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09",
+        "HT11"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "remote-http",
+      "backendOrTransport": "remote",
+      "entryHint": "service-specific HTTP/SSE",
+      "owner": "H05",
+      "implementation": "planned",
+      "applicableChecks": [
+        "HT01",
+        "HT02",
+        "HT03",
+        "HT04",
+        "HT05",
+        "HT06",
+        "HT07",
+        "HT08",
+        "HT09",
+        "HT11"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    },
+    {
+      "id": "terminal",
+      "backendOrTransport": "pty",
+      "entryHint": "PTY",
+      "owner": "H06",
+      "implementation": "planned",
+      "applicableChecks": [
+        "HT01",
+        "HT05",
+        "HT07",
+        "HT09",
+        "HT12"
+      ],
+      "certification": "unassessed",
+      "evidence": []
+    }
+  ]
+}

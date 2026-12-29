@@ -371,3 +371,33 @@ test("continuation checks capacity without releasing a zero-backlog lease", asyn
     await manager.close();
   }
 });
+
+test("a failed abort listener handoff withdraws just its own Rust reservation", async (t) => {
+  const { client, pool } = await fixture(t, { maxWorkers: 1, maxActive: 1, maxPending: 1 });
+  const first = await client("resident");
+  const before = pool.stats();
+  const { signal } = new AbortController();
+  const registrationError = Error("host failed to register cancellation");
+  t.mock.method(signal, "addEventListener", () => { throw registrationError; });
+  await assert.rejects(
+    client("next", "owner", "dsh", { runtimeSignal: signal }),
+    error => error === registrationError,
+  );
+  assert.deepEqual(pool.stats(), before);
+
+  const next = client("next");
+  await until(() => pool.stats().pending === 1);
+  await first.close();
+  const replacement = await next;
+  assert.equal(replacement.pid, first.pid);
+  await replacement.run("handoff");
+  assert.equal((await replacement.completion).data.outcome, "succeeded");
+  await replacement.close();
+  const stats = pool.stats();
+  assert.equal(stats.active, 0);
+  assert.equal(stats.pending, 0);
+  assert.equal(stats.launched, 1);
+  assert.equal(stats.reused, 1);
+  assert.equal(stats.queue.waited, 1);
+  assert.equal(stats.queue.overflows, 0);
+});

@@ -239,3 +239,72 @@ fn fixed_skill_dependency_uses_the_same_admission_policy_as_start() {
     assert_eq!(preview["extensions"][0]["route"], "native-skill");
     assert_eq!(config.prepare(spec).unwrap().skills.len(), 1);
 }
+
+#[test]
+fn fixed_callbacks_use_only_explicitly_approved_claude_relay() {
+    let (mut config, base, _) = test_session(1);
+    let mut spec = base.launch().spec.clone();
+    spec.backend = "claude".into();
+    config
+        .backends
+        .insert("claude".into(), config.backends["codex"].clone());
+    let policy = config.policies.get_mut("p").unwrap();
+    policy.backends.push("claude".into());
+    policy
+        .capabilities
+        .extend(["callback-tools".into(), "mcp".into()]);
+    policy.tool_timeout_ms = Some(75);
+    policy.tools = serde_json::from_value(json!({
+        "lookup":{"description":"private","inputSchema":{"type":"object"}},
+        "hidden":{"description":"private","inputSchema":{"type":"object"}},
+        "external":{"description":"private","inputSchema":{"type":"object"},"mcpServer":"other"}
+    }))
+    .unwrap();
+    spec.tools = serde_json::from_value(json!([{"name":"lookup","transport":"callback"}])).unwrap();
+    spec.required_capabilities = vec!["mcp".into()];
+    denied(&config, &spec, "tool_transport_mismatch");
+    spec.required_capabilities.push("approval".into());
+    let preview = config.preview(spec.clone());
+    assert!(wire::result("run.preview", &preview));
+    assert_eq!(
+        preview["tools"],
+        json!([{"name":"lookup","transport":"mcp","timeoutMs":75}])
+    );
+    let (draft, plan) = config.admit(spec.clone()).unwrap();
+    assert_eq!(plan.relay, ["lookup"]);
+    assert!(draft.relay.is_none());
+    assert!(draft.policy.mcp_servers["kernel_host"].get("env").is_none());
+    assert!(config.prepare(spec.clone()).unwrap().relay.is_some());
+    assert!(config.policies["p"].tools["lookup"].mcp_server.is_none());
+    for cap in ["approval", "mcp", "callback-tools"] {
+        let mut limited = config.clone();
+        limited
+            .policies
+            .get_mut("p")
+            .unwrap()
+            .capabilities
+            .retain(|s| s != cap);
+        denied(
+            &limited,
+            &spec,
+            if cap == "callback-tools" {
+                "tool_transport_mismatch"
+            } else {
+                "unsupported_capability"
+            },
+        );
+    }
+    let mut external = spec.clone();
+    external.tools[0].name = "external".into();
+    denied(&config, &external, "tool_transport_mismatch");
+    let policy = config.policies.get_mut("p").unwrap();
+    policy.tool_descriptors = serde_json::from_value(json!({"lookup":{"policy":"deny"}})).unwrap();
+    denied(&config, &spec, "tool_denied");
+    let policy = config.policies.get_mut("p").unwrap();
+    policy.tool_descriptors.clear();
+    policy.mcp_servers.insert(
+        "kernel_host".into(),
+        json!({"type":"http","url":"https://private.invalid"}),
+    );
+    denied(&config, &spec, "tool_transport_mismatch");
+}

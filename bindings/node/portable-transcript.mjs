@@ -1,105 +1,58 @@
 import { historyLimits } from "./protocol.generated.mjs";
-const MAX_SEGMENTS = 4096;
-const MAX_SEGMENT_BYTES = 64 * 1024;
-const MAX_HISTORY_BYTES = historyLimits.maxBytes;
+import { decide } from "./rust-policy.mjs";
 
-function object(value, name) {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new TypeError(`${name} must be an object`);
-  return value;
+export const portableTranscriptLimits = Object.freeze({
+  maxSegments: 4096, maxSegmentBytes: 64 * 1024, maxHistoryBytes: historyLimits.maxBytes,
+});
+
+let schema;
+function encode(value, name) {
+  let text;
+  try { text = JSON.stringify(value); }
+  catch { throw new TypeError(name + " must be JSON serializable"); }
+  if (text === undefined || Buffer.byteLength(text) > portableTranscriptLimits.maxSegmentBytes)
+    throw new TypeError(name + " is too large or not JSON serializable");
+  return text;
 }
 
-function text(value, name, max = 4096) {
-  if (typeof value !== "string" || value.length > max)
-    throw new TypeError(`${name} must be a string of at most ${max} characters`);
-  return value;
-}
-
-function id(value, name) {
-  text(value, name, 256);
-  if (!value.trim()) throw new TypeError(`${name} must not be empty`);
-  return value;
-}
-
-function encoded(value, name, max = MAX_SEGMENT_BYTES) {
-  let output;
-  try {
-    output = JSON.stringify(value);
-  } catch {
-    throw new TypeError(`${name} must be JSON serializable`);
-  }
-  if (output === undefined || Buffer.byteLength(output, "utf8") > max)
-    throw new TypeError(`${name} is too large or not JSON serializable`);
-  return output;
-}
-
-function renderSegment(segment) {
-  const { kind } = segment;
-  const field = (key) => id(segment[key], kind + "." + key);
-  const body = (key, max) => text(segment[key], kind + "." + key, max);
-  const lines = [];
-  function optional(key, label, max) {
-    if (segment[key] !== undefined) lines.push(label + ": " + body(key, max));
-  }
-  switch (kind) {
-    case "message": {
-      const { role, agentId } = segment;
-      if (role !== "user" && role !== "assistant")
-        throw new TypeError("message.role must be user or assistant");
-      return { role, content: body("content", MAX_SEGMENT_BYTES),
-        ...(agentId !== undefined && { agentId: id(agentId, "message.agentId") }) };
-    }
-    case "prompt-injection":
-      return { role: "user", content: "[用户即时补充]\n" + body("content", MAX_SEGMENT_BYTES) };
-    case "tool-call":
-      lines.push("[工具调用]", "名称: " + field("name"), "调用 ID: " + field("callId"),
-        "参数:", encoded(segment.input ?? {}, "tool-call.input"));
-      break;
-    case "tool-result":
-      lines.push("[工具结果]", "调用 ID: " + field("callId"), "状态: " + field("status"),
-        "结果:", encoded(segment.output ?? null, "tool-result.output"));
-      break;
-    case "approval":
-      lines.push("[审批记录]", "请求 ID: " + field("requestId"), "状态: " + field("status"));
-      optional("summary", "说明");
-      break;
-    case "file-diff":
-      lines.push("[文件变更]", "路径: " + field("path"));
-      if (segment.status !== undefined) lines.push("状态: " + field("status"));
-      optional("summary", "摘要");
-      if (segment.diff !== undefined) lines.push("差异:", body("diff", MAX_SEGMENT_BYTES));
-      break;
-    case "artifact":
-      lines.push("[产物引用]", "引用: " + field("ref"));
-      optional("label", "名称");
-      optional("mediaType", "类型", 256);
-      break;
-    default:
-      throw new TypeError("unsupported transcript segment kind: " + kind);
-  }
-  return { role: "assistant", content: lines.join("\n") };
-}
-
-/**
- * Convert a trusted, typed conversation transcript into the portable
- * user/assistant history accepted by every Kernel harness. Tool facts are
- * rendered as explicit assistant records so a model switch retains what
- * happened without re-executing a side effect.
- */
+// Render the Rust plan locally. Tool payloads remain inert historical text,
+// never tool dispatches or inputs to the Wasm decision boundary.
 export function portableTranscriptToHistory(transcript) {
-  if (!Array.isArray(transcript) || transcript.length > MAX_SEGMENTS)
-    throw new TypeError(`transcript must contain at most ${MAX_SEGMENTS} segments`);
-  const history = transcript.map((segment) => {
-    object(segment, "transcript segment");
-    return renderSegment(segment);
+  const { maxSegments, maxHistoryBytes } = portableTranscriptLimits;
+  if (!Array.isArray(transcript) || transcript.length > maxSegments)
+    throw new TypeError(`transcript must contain at most ${maxSegments} segments`);
+  schema ??= decide("transcript", "schema", null);
+  const values = [];
+  let bytes = 2;
+  // Freeze the input extent before any value can invoke toJSON.
+  const rows = Array.from({ length: transcript.length }, (_, i) => {
+    const segment = transcript[i];
+    if (!segment || typeof segment !== "object" || Array.isArray(segment))
+      throw new TypeError("transcript segment must be an object");
+    const { kind } = segment;
+    if (typeof kind !== "string" || !Object.hasOwn(schema, kind))
+      throw new TypeError("unsupported transcript segment kind: " + kind);
+    const row = {}, facts = {};
+    for (const [key, type] of Object.entries(schema[kind])) {
+      let value = segment[key];
+      if (type === "json") value = encode(value ?? (key === "input" ? {} : null), kind + "." + key);
+      if (value === undefined) continue;
+      row[key] = value;
+      facts[key] = typeof value !== "string" ? null : type === "id" && !value.trim() ? 0 : value.length;
+      if (typeof value === "string") bytes += Buffer.byteLength(value);
+    }
+    if (bytes > maxHistoryBytes) throw new TypeError("portable transcript exceeds 256 KiB");
+    values.push(row);
+    const role = kind === "message" ? segment.role : null;
+    return { kind, facts, role: role === "user" || role === "assistant" ? role : null };
   });
-  if (Buffer.byteLength(JSON.stringify(history), "utf8") > MAX_HISTORY_BYTES)
+  const plan = decide("transcript", "plan", rows);
+  if (plan.error) throw new TypeError(plan.error);
+  const history = plan.map(({ role, parts, agent }, i) => ({
+    role, content: parts.map(([prefix, key]) => prefix + values[i][key]).join(""),
+    ...(agent && { agentId: values[i].agentId }),
+  }));
+  if (Buffer.byteLength(JSON.stringify(history)) > maxHistoryBytes)
     throw new TypeError("portable transcript exceeds 256 KiB");
   return history;
 }
-
-export const portableTranscriptLimits = Object.freeze({
-  maxSegments: MAX_SEGMENTS,
-  maxSegmentBytes: MAX_SEGMENT_BYTES,
-  maxHistoryBytes: MAX_HISTORY_BYTES,
-});

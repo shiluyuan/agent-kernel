@@ -93,3 +93,20 @@ test("public surfaces skip getters and do not serialize unrelated private payloa
   );
   assert.equal(trace.snapshot().tools.succeeded, 1);
 });
+
+test("invalid host start times reject telemetry before reading price details", () => {
+  let reads = 0;
+  const price = {
+    get model() {
+      reads++;
+      return "private model";
+    },
+  };
+  for (const startedAtMs of [-1, NaN, Infinity, 1n, null]) {
+    assert.throws(() => createKernelTelemetry({ startedAtMs, price }), {
+      name: "TypeError",
+      message: "Invalid host start time",
+    });
+  }
+  assert.equal(reads, 0);
+});

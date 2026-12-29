@@ -32,6 +32,6 @@ export function startServer({ binary, config, env }) {
 
 ## 编译与测量
 
-执行 `node scripts/build-policy.mjs` 生成各模块。Node Client 内的基础规则、工作流、Provider、任务上下文各有一份 Wasm。Host 独立提供基础规则与记忆打分模块。只有首次调用相关能力才加载对应模块。规则没有 WASI 导入。工作流和熔断实例不共享可变状态。
+执行 `node scripts/build-policy.mjs` 生成各模块。Node Client 的核心模块包含任务上下文，工作流和 Provider 各用独立模块。Host 的核心模块包含网关，记忆打分模块按需加载。Host 根入口为导出监督方法表而加载核心，单独导入 Host core 和 Node Client 无须立即加载。两个包的核心模块来自同一份 Rust 源码，按各自使用的接口分别编译。规则没有 WASI 导入。工作流和熔断实例不共享可变状态。
 
 在仓库根目录执行 `node scripts/bench-imports.mjs 30`。每组预热两次，随后按轮交替启动新 Node 进程。耗时从动态导入开始，RSS 增量在模块加载前后取样。结果不包含进程启动、Worker、数据库、推理与首次业务调用。不同机器之间不设统一毫秒阈值。CI 通过 `test/sdk-entrypoints.test.mjs` 检查依赖范围与函数身份。

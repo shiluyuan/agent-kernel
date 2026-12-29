@@ -806,3 +806,4 @@ export * from "./telemetry.js";
 export * from "./provider.js";
 export * from "./public-summary.js";
 export * from "./process-recorder.js";
+export { AgentApp, HostError } from "./managed/index.js";

@@ -1,22 +1,10 @@
+import { controller as policyController, identifier, wire } from "./runtime-connection.mjs";
 import { interruptible } from "./host-callback.mjs";
-import { canonicalJson } from "./canonical-json.mjs";
+import { hashCanonical } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
-import { runtimeProfileOptions } from "./runtime-profile.mjs";
+import { profileInfo } from "./runtime-profile.mjs";
 
-const contextKind = "agent-kernel.runtime-route-context";
-const maxText = 512;
-
-function text(value, name) {
-  if (typeof value !== "string" || !value.trim() || value.length > maxText)
-    throw new TypeError(`Invalid runtime route ${name}`);
-  return value;
-}
-
-function positiveInteger(value, name, maximum) {
-  if (!Number.isSafeInteger(value) || value < 1 || value > maximum)
-    throw new RangeError(`Invalid runtime route ${name}`);
-  return value;
-}
+const text = (value, key) => identifier(value, "Invalid runtime route " + key);
 
 /** Errors from admission, lease validation, and route lifecycle checks. */
 export class RuntimeRouteError extends Error {
@@ -27,66 +15,28 @@ export class RuntimeRouteError extends Error {
   }
 }
 
-function routeError(code, message = code) {
-  return new RuntimeRouteError(code, message);
+function describe(profile, opaque) {
+  const info = profileInfo(profile);
+  const { sessionId, ...route } = info.profile.runtimeSpec;
+  const { ownerId, actorId } = info.identity;
+  return { ...info, binding: [opaque([ownerId, actorId]), opaque([info.identity, route])] };
 }
 
-function profileInfo(profile) {
-  const options = runtimeProfileOptions(profile);
-  const spec = { ...options.runtimeSpec };
-  // A session is lane affinity. It must not make identical route revisions
-  // incompatible with another session.
-  delete spec.sessionId;
-  const routeKey = canonicalJson({
-    ownerId: options.runtimeOwnerId,
-    actorId: options.runtimeActorId,
-    revision: options.runtimeRevision,
-    runtimeSpec: spec,
-  });
-  return Object.freeze({
-    profile,
-    options,
-    routeKey,
-    sessionId: profile.runtimeSpec.sessionId,
-  });
-}
-
-function samePrincipal(a, b) {
-  return (
-    a.options.runtimeOwnerId === b.options.runtimeOwnerId &&
-    a.options.runtimeActorId === b.options.runtimeActorId
-  );
-}
-
-function freezeLease(info, input) {
-  return Object.freeze({
-    ownerId: info.options.runtimeOwnerId,
-    ...(info.options.runtimeActorId === undefined
-      ? {}
-      : { actorId: info.options.runtimeActorId }),
-    ...(info.options.runtimeRevision === undefined
-      ? {}
-      : { revision: info.options.runtimeRevision }),
-    sessionId: info.sessionId,
-    executionId: text(input.executionId ?? randomUUID(), "executionId"),
-    runId: text(input.runId ?? randomUUID(), "runId"),
-    epoch: text(input.epoch ?? "0", "epoch"),
-  });
+function freezeLease({ identity, sessionId }, input) {
+  const lease = { ...identity, sessionId };
+  for (const field of ["executionId", "runId", "epoch"])
+    lease[field] = text(input[field] ?? (field === "epoch" ? "0" : randomUUID()), field);
+  return Object.freeze(lease);
 }
 
 function routeCallback(route, names, code) {
   for (const name of names)
     if (typeof route?.[name] === "function") return route[name].bind(route);
-  return () => Promise.reject(routeError(code, `Route does not provide ${names[0]}`));
+  return () => Promise.reject(new RuntimeRouteError(code, `Route does not provide ${names[0]}`));
 }
 
-/**
- * Create a trusted in-process multiplexer for model and host-tool routes.
- *
- * This module does not proxy HTTP and does not choose credentials. The caller
- * supplies createRoute. Its callbacks receive an isolated lease context and
- * must honor context.signal before performing external side effects.
- */
+/** Host callbacks receive an isolated lease and must honor context.signal
+ * before performing side effects. Credentials stay with the route factory. */
 export function createRouteMultiplexer({
   profile,
   createRoute,
@@ -96,259 +46,157 @@ export function createRouteMultiplexer({
 } = {}) {
   if (typeof createRoute !== "function")
     throw new TypeError("createRoute must be a function");
-  let current = profileInfo(profile);
-  positiveInteger(maxLanes, "maxLanes", 4096);
-  positiveInteger(maxPerSession, "maxPerSession", maxLanes);
+  const salt = randomUUID();
+  const opaque = value => hashCanonical([salt, value]);
+  let current = describe(profile, opaque);
+  const contract = wire().route;
 
-  const lanes = new Map();
-  const sessions = new Map();
-  const executions = new Map();
-  const draining = new Set();
-  let closed = false;
+  const step = policyController("lanes", "", (code, message) => new RuntimeRouteError(code, message));
+  step("init", [maxLanes, maxPerSession].map(n => Number.isSafeInteger(n) ? n : null));
+  let { generation } = step("bind", current.binding);
+  const lanes = new Map(), draining = new Set();
   let closing;
 
-  function ensureOpen() {
-    if (closed) throw routeError("RUNTIME_CLOSED", "Route multiplexer is closed");
-  }
   function ensureCurrent(lane, operation) {
-    if (lane.state === "stale")
-      throw routeError("RUNTIME_PROFILE_STALE", `Runtime profile is stale for ${operation}`);
-    if (lane.state === "cancelled")
-      throw routeError("RUNTIME_CANCELLED", `Lane was cancelled before ${operation}`);
-    if (lane.state !== "open")
-      throw routeError("RUNTIME_ROUTE_CLOSED", `Lane is closed before ${operation}`);
-    if (lane.routeKey !== current.routeKey)
-      throw routeError("RUNTIME_PROFILE_STALE", `Runtime profile is stale for ${operation}`);
+    if (lane.state === "open") return;
+    const [code, message] = contract.states[lane.state];
+    throw new RuntimeRouteError(code, message + operation);
   }
-  function remove(lane) {
-    lanes.delete(lane.id);
-    const sessionLanes = sessions.get(lane.sessionId);
-    if (sessionLanes) {
-      sessionLanes.delete(lane);
-      if (!sessionLanes.size) sessions.delete(lane.sessionId);
-    }
-    if (executions.get(lane.lease.executionId) === lane || executions.get(lane.lease.executionId) === lane.api)
-      executions.delete(lane.lease.executionId);
-  }
-  function operationContext(lane, operation, operationId) {
-    return Object.freeze({
-      kind: contextKind,
-      version: 1,
-      laneId: lane.id,
-      operation,
-      operationId,
-      lease: lane.lease,
-      profile: lane.profile,
-      signal: lane.controller.signal,
-      assertActive() {
-        ensureCurrent(lane, `${operation} callback`);
-      },
-    });
-  }
+
   async function invoke(lane, operation, callback, input) {
     ensureCurrent(lane, operation);
-    const operationId = randomUUID();
-    const context = operationContext(lane, operation, operationId);
-    const { signal } = context;
-    lane.operations.add(operationId);
+    const context = Object.freeze({
+      ...lane.context,
+      operation,
+      operationId: randomUUID(),
+      assertActive: () => ensureCurrent(lane, operation + " callback"),
+    });
+    step("begin", lane.token);
     try {
-      return await interruptible(signal, () => callback(input, context), () =>
-        signal.reason instanceof Error ? signal.reason : routeError("RUNTIME_CANCELLED"),
-      );
+      return await interruptible(context.signal, () => callback(input, context));
     } finally {
-      lane.operations.delete(operationId);
+      step("end", lane.token);
     }
   }
-  function closeRoute(lane, reason) {
-    if (lane.routeClosed) return lane.routeClosed;
-    if (!lane.route) {
-      // Route setup may still be awaiting a provider. Mark the close now and
-      // let open() dispose the provider as soon as the factory resolves.
-      lane.closeRequested = reason;
-      remove(lane);
-      lane.routeClosed = Promise.resolve();
-      return lane.routeClosed;
+
+  // Detach the whole generation before any synchronous abort listener can
+  // re-enter open(), close() or rotate(). Never wait on a stalled factory.
+  function detach(batch, state, cause) {
+    for (const lane of batch) {
+      lanes.delete(lane.id);
+      lane.state = state;
+      lane.cause = cause;
+      if (!lane.route) continue;
+      const notify = key => Promise.resolve()
+        .then(() => lane.route[key]?.(cause, lane.context))
+        .catch(() => {});
+      if (state === "cancelled") void notify("cancel");
+      const cleanup = notify("close");
+      lane.cleanup = cleanup;
+      draining.add(cleanup);
+      cleanup.then(() => draining.delete(cleanup));
     }
-    const cleanup = Promise.resolve()
-      .then(() => lane.route?.close?.(reason, lane.context))
-      .catch(() => {});
-    // Release admission immediately. The provider cleanup may be slow, but a
-    // stale/cancelled lane must not block an unrelated session or revision.
-    remove(lane);
-    lane.routeClosed = cleanup;
-    draining.add(cleanup);
-    cleanup.then(
-      () => draining.delete(cleanup),
-      () => draining.delete(cleanup),
-    );
-    return lane.routeClosed;
+    for (const lane of batch) lane.controller.abort(cause);
   }
-  function invalidate(lane, state, cause) {
-    if (lane.state === "closed" || lane.state === "cancelled" || lane.state === "stale")
-      return (void closeRoute(lane, cause), Promise.resolve());
-    lane.state = state;
-    lane.controller.abort(cause);
-    void closeRoute(lane, cause);
-    return Promise.resolve();
+
+  function release(lane, state, reason) {
+    if (lane.state === "open") {
+      const [code] = contract.states[state];
+      const cause = reason instanceof Error ? reason : new RuntimeRouteError(code, String(reason));
+      if (step("release", lane.token)) detach([lane], state, cause);
+    }
+    return lane.cleanup ?? Promise.resolve();
   }
 
   async function open(input = {}) {
-    ensureOpen();
+    if (closing) throw new RuntimeRouteError(...contract.closed);
     if (!input || typeof input !== "object") throw new TypeError("Invalid route lane");
+    const epoch = generation;
+    const { profile, sessionId } = input;
     let info = current;
-    if (input.profile !== undefined) {
-      info = profileInfo(input.profile);
-      if (info.routeKey !== current.routeKey)
-        throw routeError("RUNTIME_PROFILE_STALE", "Lane profile does not match the active route revision");
-      if (input.sessionId !== undefined && input.sessionId !== info.sessionId)
-        throw routeError("RUNTIME_SCOPE_MISMATCH", "Lane session does not match its profile");
-    } else if (input.sessionId !== undefined && input.sessionId !== current.sessionId) {
-      info = profileInfo(current.profile.forSession(text(input.sessionId, "sessionId")));
-    }
-    const sessionId = info.sessionId;
-    text(sessionId, "sessionId");
-    if (lanes.size >= maxLanes) throw routeError("RUNTIME_BUSY", "Route multiplexer lane limit reached");
-    const inSession = sessions.get(sessionId);
-    if (inSession && inSession.size >= maxPerSession)
-      throw routeError("RUNTIME_SESSION_BUSY", "A lane already owns this session");
+    if (profile !== undefined) info = describe(profile, opaque);
+    else if (sessionId !== undefined && sessionId !== current.sessionId)
+      info = describe(current.profile.forSession(text(sessionId, "sessionId")), opaque);
     const lease = freezeLease(info, input);
-    if (executions.has(lease.executionId))
-      throw routeError("RUNTIME_EXECUTION_EXISTS", "Execution lease already exists");
-    const lane = {
-      id: randomUUID(),
-      routeKey: info.routeKey,
-      profile: info.profile,
-      sessionId,
-      lease,
-      state: "open",
-      operations: new Set(),
-      controller: new AbortController(),
-      route: null,
-      context: null,
-      routeClosed: null,
-      closeRequested: null,
-      api: null,
+    const id = randomUUID(), controller = new AbortController();
+    const lane = { id, lease, controller, token: [id, epoch], state: "open" };
+    const setup = {
+      laneId: id, lease, profile: info.profile, signal: controller.signal,
     };
     lane.context = Object.freeze({
-      kind: contextKind,
-      version: 1,
-      laneId: lane.id,
-      lease,
-      profile: lane.profile,
-      signal: lane.controller.signal,
-      assertActive() {
-        ensureCurrent(lane, "route setup");
-      },
+      ...contract.context, ...setup,
+      assertActive: () => ensureCurrent(lane, "route setup"),
     });
-    lanes.set(lane.id, lane);
-    executions.set(lease.executionId, lane);
-    if (!inSession) sessions.set(sessionId, new Set([lane]));
-    else inSession.add(lane);
+    step("reserve", [
+      epoch, info.binding[1],
+      sessionId === undefined || sessionId === info.sessionId,
+      { id, session: opaque(info.sessionId), execution: opaque(lease.executionId) },
+    ]);
+    lanes.set(id, lane);
     try {
-      await interruptible(lane.controller.signal, async () => {
-        lane.route = await createRoute({
-          laneId: lane.id,
-          lease,
-          profile: lane.profile,
-          signal: lane.controller.signal,
-          context: lane.context,
-        });
-        if (!lane.route || typeof lane.route !== "object")
+      await interruptible(controller.signal, async () => {
+        const route = await createRoute({ ...setup, context: lane.context });
+        if (!route || typeof route !== "object")
           throw new TypeError("createRoute must return a route object");
-        // A provider may finish after rotation or shutdown has detached open().
-        // Dispose it here without waiting for that provider to unblock a new lane.
-        if (lane.closeRequested)
-          await lane.route.close?.(lane.closeRequested, lane.context);
+        if (lane.state === "open") lane.route = route;
+        else await route.close?.(lane.cause, lane.context);
       });
       ensureCurrent(lane, "route setup");
-    } catch (e) {
-      lane.state = "closed";
-      lane.controller.abort(e);
-      remove(lane);
-      throw e;
+      const methods = {}, dispatch = new Map();
+      for (const [kind, names, code] of contract.operations) {
+        const callback = routeCallback(lane.route, names, code);
+        const call = input => invoke(lane, kind, callback, input);
+        for (const name of names) methods[name] = call;
+        dispatch.set(kind, call);
+      }
+      ensureCurrent(lane, "route setup");
+      lane.api = Object.freeze({
+        id, lease, profile: info.profile, signal: controller.signal, ...methods,
+        get state() { return lane.state; },
+        dispatch(operation, input) {
+          const call = dispatch.get(operation);
+          if (call) return call(input);
+          throw new RuntimeRouteError("RUNTIME_OPERATION_INVALID", `Unsupported route operation ${operation}`);
+        },
+        assertActive: () => ensureCurrent(lane, "lane operation"),
+        cancel: (reason = "cancelled") => release(lane, "cancelled", reason),
+        close: (reason = "closed") => release(lane, "closed", reason),
+      });
+      return lane.api;
+    } catch (error) {
+      void release(lane, "closed", error);
+      throw error;
     }
-    const model = routeCallback(lane.route, ["request", "modelRequest"], "RUNTIME_MODEL_UNAVAILABLE");
-    const tool = routeCallback(lane.route, ["invokeTool", "toolCallback"], "RUNTIME_TOOL_UNAVAILABLE");
-    const api = {
-      id: lane.id,
-      lease,
-      profile: lane.profile,
-      get state() {
-        return lane.state;
-      },
-      get signal() {
-        return lane.controller.signal;
-      },
-      request: (request) => invoke(lane, "model", model, request),
-      invokeTool: (request) => invoke(lane, "tool", tool, request),
-      modelRequest: (request) => invoke(lane, "model", model, request),
-      toolCallback: (request) => invoke(lane, "tool", tool, request),
-      dispatch(operation, request) {
-        if (operation === "model") return invoke(lane, "model", model, request);
-        if (operation === "tool") return invoke(lane, "tool", tool, request);
-        throw routeError("RUNTIME_OPERATION_INVALID", `Unsupported route operation ${operation}`);
-      },
-      assertActive: () => ensureCurrent(lane, "lane operation"),
-      cancel(reason = "cancelled") {
-        if (lane.state === "cancelled" || lane.state === "closed" || lane.state === "stale")
-          return lane.routeClosed ?? Promise.resolve();
-        const cause = reason instanceof Error ? reason : routeError("RUNTIME_CANCELLED", String(reason));
-        lane.state = "cancelled";
-        lane.controller.abort(cause);
-        // Cancellation is best effort, including synchronous provider errors.
-        // Preserve the receiver and always release the lane via closeRoute.
-        void Promise.resolve().then(() => lane.route?.cancel?.(cause, lane.context)).catch(() => {});
-        return closeRoute(lane, cause);
-      },
-      close(reason = "closed") {
-        if (lane.state !== "stale" && lane.state !== "cancelled") lane.state = "closed";
-        const cause = reason instanceof Error ? reason : routeError("RUNTIME_ROUTE_CLOSED", String(reason));
-        lane.controller.abort(cause);
-        return closeRoute(lane, cause);
-      },
-    };
-    lane.api = Object.freeze(api);
-    // Keep internal maps on mutable lane records. Public callers receive the
-    // frozen API object, while lifecycle code can still update lane state.
-    return lane.api;
   }
 
   async function rotate(nextProfile) {
-    ensureOpen();
-    const next = profileInfo(nextProfile);
-    if (!samePrincipal(current, next))
-      throw routeError("RUNTIME_OWNER_MISMATCH", "Route revision cannot change owner or actor");
-    if (next.routeKey === current.routeKey) {
-      current = next;
-      return;
-    }
+    if (closing) throw new RuntimeRouteError(...contract.closed);
+    const next = describe(nextProfile, opaque);
+    const change = step("replace", next.binding);
+    generation = change.generation;
     current = next;
-    const stale = [...lanes.values()];
-    await Promise.all(stale.map((lane) => invalidate(
-      lane,
-      "stale",
-      routeError("RUNTIME_PROFILE_STALE", "Runtime profile revision changed"),
-    )));
+    if (change.detach)
+      detach(change.detach.map(id => lanes.get(id)), "stale", new RuntimeRouteError(...contract.rotation));
   }
-  async function close() {
+
+  function close() {
     if (closing) return closing;
-    closed = true;
-    const all = [...lanes.values()];
-    const reason = routeError("RUNTIME_CLOSED", "Route multiplexer is closed");
-    const pending = all.map((lane) =>
-        lane.api ? lane.api.close(reason) : invalidate(lane, "closed", reason),
-    );
-    closing = Promise.all([...pending, ...draining]).then(() => undefined);
-    if (signal) signal.removeEventListener("abort", onAbort);
+    generation = step("close").generation;
+    closing = Promise.resolve().then(async () => { await Promise.all(draining); });
+    signal?.removeEventListener("abort", close);
+    detach([...lanes.values()], "closed", new RuntimeRouteError(...contract.closed));
     return closing;
-  }
-  function onAbort() {
-    void close();
   }
   if (signal !== undefined) {
     if (!(signal instanceof AbortSignal)) throw new TypeError("signal must be an AbortSignal");
     if (signal.aborted) void close();
-    else signal.addEventListener("abort", onAbort, { once: true });
+    else signal.addEventListener("abort", close, { once: true });
+  }
+
+  function forward(lane, method, args) {
+    const api = lanes.get(typeof lane === "string" ? lane : lane?.id)?.api;
+    if (!api) return Promise.reject(new RuntimeRouteError(...contract.missing));
+    return api[method](...args);
   }
 
   return Object.freeze({
@@ -356,49 +204,20 @@ export function createRouteMultiplexer({
     openLane: open,
     rotate,
     updateProfile: rotate,
-    dispatch(laneOrId, operation, request) {
-      const raw = typeof laneOrId === "string"
-        ? lanes.get(laneOrId)
-        : lanes.get(laneOrId?.id);
-      if (!raw?.api)
-        return Promise.reject(routeError("RUNTIME_LANE_NOT_FOUND", "Unknown route lane"));
-      return raw.api.dispatch(operation, request);
-    },
-    cancel(laneOrId, reason) {
-      const raw = typeof laneOrId === "string"
-        ? lanes.get(laneOrId)
-        : lanes.get(laneOrId?.id);
-      if (!raw?.api)
-        return Promise.reject(routeError("RUNTIME_LANE_NOT_FOUND", "Unknown route lane"));
-      return raw.api.cancel(reason);
-    },
+    dispatch: (lane, ...args) => forward(lane, "dispatch", args),
+    cancel: (lane, ...args) => forward(lane, "cancel", args),
     close,
-    get profile() {
-      return current.profile;
-    },
-    get closed() {
-      return closed;
-    },
-    get size() {
-      return lanes.size;
-    },
-    getLane(id) {
-      const lane = lanes.get(id);
-      return lane?.api ?? null;
-    },
+    get profile() { return current.profile; },
+    get closed() { return !!closing; },
+    get size() { return lanes.size; },
+    getLane: id => lanes.get(id)?.api ?? null,
     stats() {
-      return {
-        active: lanes.size,
-        closed,
-        routeRevision: current.options.runtimeRevision,
-        lanes: [...lanes.values()].map((lane) => ({
-          id: lane.id,
-          sessionId: lane.sessionId,
-          executionId: lane.lease.executionId,
-          state: lane.state,
-          operations: lane.operations.size,
-        })),
-      };
+      const stats = step("stats");
+      for (const item of stats.lanes) {
+        const { sessionId, executionId } = lanes.get(item.id).lease;
+        Object.assign(item, { sessionId, executionId });
+      }
+      return { ...stats, routeRevision: current.identity.revision };
     },
   });
 }

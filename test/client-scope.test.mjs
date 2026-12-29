@@ -12,7 +12,7 @@ const send = data => console.log(JSON.stringify({jsonrpc:"2.0", ...data}));
 for await (const { id, method, params } of (async function* () {
   for await (const line of createInterface({ input:process.stdin })) yield JSON.parse(line);
 })()) {
-  send({ id, result: {} });
+  send({ id, result: { method, params } });
   if (method === "run.start") {
     for (const patch of params.frames) {
       send({ method:"runtime.event", params:{
@@ -107,4 +107,43 @@ test("invalid request timeouts fail before spawn", async () => {
       createKernelClient({ commitEvent() {}, requestTimeoutMs }),
       /requestTimeoutMs/,
     );
+});
+
+test("Rust control contracts bind scope, preserve explicit IDs and generate only command IDs", async () => {
+  await withPeer(async client => {
+    const scope = { policyRef: "main", workspaceRef: "work" };
+    assert.deepEqual(await client.catalog("main", "work"), { method: "kernel.catalog", params: scope });
+    assert.deepEqual(await client.getExtension(scope, "ext"), {
+      method: "extensions.get", params: { ...scope, id: "ext" },
+    });
+    const change = { enabled: false };
+    assert.deepEqual(await client.applyExtension(scope, 3, change), {
+      method: "extensions.apply", params: { ...scope, expectedRevision: 3, change },
+    });
+    assert.deepEqual(await client.getSkill(scope), { method: "extensions.skill", params: scope });
+    assert.deepEqual(await client.listExtensions(scope), { method: "extensions.list", params: scope });
+    await client.start({ ...spec, frames: [{ type: "run.closed" }] });
+    await client.completion;
+    const lease = { executionId: spec.executionId, epoch: spec.epoch };
+    assert.deepEqual(await client.replay(), { method: "events.replay", params: { ...lease, after: "0" } });
+    assert.deepEqual(await client.steer("turn", "input", "key"), {
+      method: "run.steer", params: { ...lease, expectedTurnId: "turn", input: "input", clientRequestId: "key" },
+    });
+    const calls = [
+      [client.cancel(), "run.cancel", { scope: "turn" }],
+      [client.injectPrompt("input"), "run.inject", { input: "input" }],
+      [client.answer("id", []), "interaction.answer", { requestId: "id", answers: [] }],
+      [client.resolveApproval("id", "yes"), "approval.resolve", { requestId: "id", optionId: "yes" }],
+    ];
+    const ids = new Set();
+    for (const [call, method, fields] of calls) {
+      const result = await call;
+      const { clientRequestId } = result.params;
+      assert.match(clientRequestId, /^[a-f0-9-]{36}$/);
+      assert.deepEqual(result, { method, params: { ...lease, ...fields, clientRequestId } });
+      ids.add(clientRequestId);
+    }
+    assert.equal(ids.size, calls.length);
+    assert.equal(client.close(), client.close());
+  });
 });

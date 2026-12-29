@@ -1,28 +1,15 @@
 import { sourceError } from "./contracts.generated.mjs";
 import { fail, id, json } from "./store-values.mjs";
-import { allowed } from "./workspace-validation.mjs";
+import { accessPolicy, allowed } from "./workspace-validation.mjs";
 import { recovery } from "./supervisor-recovery.mjs";
 import { managedRegistry } from "./supervisor-capabilities.mjs";
 import { deliveryChecks } from "./supervisor-checks.mjs";
+import { decide } from "./rust-policy.mjs";
+import { observe } from "./decisions.mjs";
 
-const inputs = {
-  readRunMetrics: ["runId"],
-  reconcileRun: ["runId"],
-  checkDelivery: ["runId"],
-  listCapabilities: [],
-  setCapability: ["id", "kind", "enabled", "stopActive", "revision"],
-  draftSkill: ["runId", "proposal", "clientRequestId"],
-  readSkillDraft: ["draftId"],
-  reviewSkill: ["draftId", "revision", "approve"],
-};
-export const supervisorMethods = new Set(Object.keys(inputs));
-const milestones = new Set([
-  "execution.prepared",
-  "run.input_accepted",
-  "usage.observed",
-  "tool.completed",
-  "run.closed",
-]);
+const routes = decide("ledger", "supervisor", null);
+export const supervisorMethods = new Set(Object.keys(routes));
+
 export function createWorkspaceSupervisor(options) {
   const { store, authorize, createKernelTelemetry, telemetryOptions, warn } = options;
   if (!store?.supervisor || typeof authorize !== "function")
@@ -39,11 +26,7 @@ export function createWorkspaceSupervisor(options) {
   ])
     if (fn !== undefined && typeof fn !== "function")
       throw TypeError("Invalid supervisor callback");
-  const permit = async (s, action, p) =>
-    (await authorize({ ...s }, action, structuredClone(p))) === true;
-  const guard = async (s, action, p) => {
-    if (!(await permit(s, action, p))) fail("DENIED");
-  };
+  const { permits, guard } = accessPolicy(authorize);
   function notify(code) {
     try {
       Promise.resolve(warn?.(code)).catch(() => {});
@@ -51,7 +34,12 @@ export function createWorkspaceSupervisor(options) {
   }
   const tools = recovery(options, guard, notify);
   const checks = deliveryChecks(options, guard);
-  const registry = managedRegistry(options.extensions, guard, permit);
+  const registry = managedRegistry(options.extensions, guard, permits);
+  const handlers = {
+    registry, checks, tools,
+    metrics: { readRunMetrics: (s, p) => store.supervisor.metrics(s, p.runId) },
+    delivery: { checkDelivery: (s, p) => checks.checkDelivery(s, p.runId) },
+  };
   function principal(s) {
     return { ownerId: id(s.ownerId), actorId: id(s.actorId), sessionId: id(s.sessionId) };
   }
@@ -83,31 +71,10 @@ export function createWorkspaceSupervisor(options) {
             // messages and diagnostics cannot set a run's first text or cause.
             if (event.scope === "session" || sourceError(event, lease, true))
               return result;
-            if (
-              event.type === "diagnostic" &&
-              /^answer\.incomplete\.(length|budget|context|turns)$/.test(event.data.code)
-            )
-              failureCode = event.data.code;
-            if (event.type === "run.closed") {
-              if (event.data.cleanup !== "confirmed") failureCode = "cleanup_unconfirmed";
-              else if (
-                !failureCode &&
-                ["failed", "interrupted", "cancelled"].includes(event.data.outcome)
-              )
-                failureCode = event.data.outcome;
-            }
-            const body =
-              !first &&
-              ["message.delta", "message.completed"].includes(event.type) &&
-              event.data.role === "assistant" &&
-              (event.data.phase == null || event.data.phase === "final_answer") &&
-              typeof event.data.text === "string" && event.data.text.trim();
-            if (
-              body ||
-              milestones.has(event.type) ||
-              (failureCode && event.type === "diagnostic")
-            ) {
-              if (body) first = true;
+            const change = observe(event, failureCode, first);
+            failureCode = change.failure;
+            first ||= change.first;
+            if (change.snapshot) {
               await store.supervisor.recordMetrics(lease, {
                 ...trace.snapshot(),
                 failureCode,
@@ -121,32 +88,16 @@ export function createWorkspaceSupervisor(options) {
       };
     },
     async call(scope, method, input) {
-      if (!Object.hasOwn(inputs, method)) fail("NOT_FOUND");
+      if (!Object.hasOwn(routes, method)) fail("NOT_FOUND");
+      const { fields, target } = routes[method];
       const s = principal(scope),
         p = structuredClone(input);
-      allowed(p, ["sessionId", ...inputs[method]]);
+      allowed(p, ["sessionId", ...fields]);
       if (s.sessionId !== p.sessionId) fail("DENIED");
       if (Buffer.byteLength(json(p)) > 65536) fail("TOO_LARGE");
-      if (inputs[method].includes("runId")) id(p.runId, true);
+      if (fields.includes("runId")) id(p.runId, true);
       await guard(s, method, p);
-      let result;
-      switch (method) {
-        case "readRunMetrics":
-          result = await store.supervisor.metrics(s, p.runId);
-          break;
-        case "checkDelivery":
-          result = await checks.checkDelivery(s, p.runId);
-          break;
-        case "reconcileRun":
-          result = await tools.reconcileRun(s, p);
-          break;
-        case "listCapabilities":
-        case "setCapability":
-          result = await registry[method](s, p);
-          break;
-        default:
-          result = await checks[method](s, p);
-      }
+      const result = await handlers[target][method](s, p);
       await guard(s, method, p);
       return result;
     },

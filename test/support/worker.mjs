@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile, rm } from "node:fs/promises";
+import { privateDir } from "./temp-dir.mjs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../../bindings/node/index.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url)),
   binary = process.env.KERNEL_BIN ?? join(root, "target/debug/agent-kernel");
 export async function setup(t, opts = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "ak-test-"));
+  const dir = await privateDir("ak-test-");
   t.after(() => rm(dir, { recursive: true, force: true }));
   const peer = (name, args = []) => ({
     command: process.execPath,

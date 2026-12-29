@@ -13,43 +13,25 @@ export function modelStep(
   name,
   { now = Date.now, leaseMs = 90000, maxAttempts = 4 } = {},
 ) {
-  if (
-    typeof name !== "string" ||
-    !name.trim() ||
-    !Number.isSafeInteger(leaseMs) ||
-    !Number.isSafeInteger(maxAttempts) ||
-    !decide("recovery", "modelOptions", { leaseMs, maxAttempts })
-  )
-    throw TypeError("Invalid step options");
-  const s = structuredClone(scope),
-    key = "model:" + name;
+  const policy = { leaseMs, maxAttempts };
+  if (typeof name !== "string" || !name.trim() || !Object.values(policy).every(Number.isSafeInteger) ||
+      !decide("recovery", "modelOptions", policy)) throw TypeError("Invalid step options");
+  const s = structuredClone(scope), key = "model:" + name;
+  const save = (revision, mutation) => store.commitCheckpoint(s, key, revision, mutation);
 
-  function inspect(expected, confirmed = false) {
+  function inspect(expected, confirmed) {
     const { revision, value } = store.checkpoint(s, key);
-    // Project the checkpoint, never the scope, call input or provider response.
-    const state =
-      value == null
-        ? null
-        : {
-            kind: value.kind,
-            attempt: value.attempt,
-            status: value.status,
-            retryAt: value.retryAt,
-          };
+    const { kind, attempt, status, retryAt } = value ?? {};
     const view = decide("recovery", "model", {
-      state,
-      leaseMs,
-      maxAttempts,
-      now: now(),
-      current: revision === expected,
-      confirmed: confirmed === true,
+      ...policy, now: now(), current: revision === expected, confirmed: confirmed === true,
+      state: value == null ? null : { kind, attempt, status, retryAt },
     });
     view.state.revision = revision;
     return view;
   }
   const status = () => inspect().state;
   function complete(revision, attempt, result, commit) {
-    store.commitCheckpoint(s, key, revision, () => {
+    save(revision, () => {
       const out = commit(result);
       if (out?.then) throw TypeError("Synchronous commit required");
       return { kind: "succeeded", attempt, status: null, retryAt: null };
@@ -66,13 +48,13 @@ export function modelStep(
     )
       throw TypeError("Invalid handlers");
     const { attempt } = ticket;
-    const reserved = store.commitCheckpoint(s, key, revision, () => ticket);
+    const reserved = save(revision, () => ticket);
     let result;
     try {
       result = await invoke();
     } catch (error) {
       const failure = classifyModelFailure(error, attempt, now());
-      store.commitCheckpoint(s, key, reserved.revision, () => ({ ...failure, attempt }));
+      save(reserved.revision, () => ({ ...failure, attempt }));
       return status();
     }
     // A late response cannot replace the winning retry or receipt.

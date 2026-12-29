@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Deserialize)]
 pub(super) struct Terms {
     text: String,
-    concepts: Vec<String>,
+    // Preserve pre-indexed v1 vectors when an existing index supplies its labels.
+    concepts: Option<Vec<String>>,
 }
 
 type Vector = Vec<(String, f64)>;
@@ -34,8 +35,14 @@ fn terms(input: Terms) -> Option<Vector> {
         }
         Some(())
     };
-    for concept in input.concepts {
-        add(&format!("#{concept}"), 3.)?;
+    if let Some(known) = input.concepts {
+        for concept in known {
+            add(&format!("#{concept}"), 3.)?;
+        }
+    } else {
+        for concept in super::concepts::matches(&input.text) {
+            add(&format!("#{concept}"), 3.)?;
+        }
     }
     for run in re!(r"\p{sc=Han}+|[a-z0-9][a-z0-9+#-]*").find_iter(&input.text) {
         let word = run.as_str();

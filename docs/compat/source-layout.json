@@ -1,0 +1,4326 @@
+{
+  "version": "1.4",
+  "repo": "shiluyuan/agent-kernel",
+  "baseline": "5d3962e78bea16a27ead0379f0617a16d6df226b",
+  "scope": "仅跟踪此提交的文件与拟议归属。layoutPath 是目录整理完成、删除旧实现之前的物理位置。responsibilityTarget 是未来职责去向或生成器，不可直接 mv。",
+  "actions": {
+    "keep": "原位保留，按需改引用",
+    "move": "在标记的目录 PR 移动，保留对外接口",
+    "split": "只抽取执行编排，原文件保留",
+    "generate": "由生成器写入，禁止手改",
+    "delegate": "只迁移通用逻辑，保留调用外观和产品特性",
+    "thin": "保留薄封装或类型边界，规则由 Rust 实现",
+    "product": "保留可选应用能力，不进入 Worker",
+    "bridge": "只保留现有 SDK 所需的跨进程转换"
+  },
+  "packages": {
+    "bindings/host/package.json": {
+      "name": "@shiluyuan/agent-host",
+      "exports": {
+        ".": {
+          "types": "./index.d.ts",
+          "import": "./index.mjs"
+        },
+        "./core": {
+          "types": "./core.d.ts",
+          "import": "./core.mjs"
+        },
+        "./store": {
+          "types": "./store.d.ts",
+          "import": "./store.mjs"
+        },
+        "./recall": {
+          "types": "./recall.d.ts",
+          "import": "./recall.mjs"
+        },
+        "./go-session": {
+          "types": "./go-session.d.ts",
+          "import": "./go-session.mjs"
+        },
+        "./agent-turns": {
+          "types": "./agent-turns.d.ts",
+          "import": "./agent-turns.mjs"
+        },
+        "./memory-bank": {
+          "types": "./memory-bank.d.ts",
+          "import": "./memory.mjs"
+        },
+        "./preferences": {
+          "types": "./preferences.d.ts",
+          "import": "./preferences.mjs"
+        },
+        "./single-agent": {
+          "types": "./single-agent.d.ts",
+          "import": "./single-agent.mjs"
+        },
+        "./supervisor": {
+          "types": "./supervisor.d.ts",
+          "import": "./supervisor.mjs"
+        },
+        "./workspace-context": {
+          "types": "./workspace-context.d.ts",
+          "import": "./workspace-context.mjs"
+        }
+      }
+    },
+    "bindings/node/package.json": {
+      "name": "@shiluyuan/agent-kernel-client",
+      "exports": {
+        ".": {
+          "types": "./index.d.ts",
+          "import": "./index.mjs"
+        },
+        "./client": {
+          "types": "./client.d.ts",
+          "import": "./client.mjs"
+        },
+        "./server": {
+          "types": "./server.d.ts",
+          "import": "./server.mjs"
+        },
+        "./provider": {
+          "types": "./provider.d.ts",
+          "import": "./provider.mjs"
+        },
+        "./workflow": {
+          "types": "./workflow.d.ts",
+          "import": "./workflow.mjs"
+        },
+        "./telemetry": {
+          "types": "./telemetry.d.ts",
+          "import": "./telemetry.mjs"
+        },
+        "./context": {
+          "types": "./context.d.ts",
+          "import": "./context.mjs"
+        },
+        "./local-mcp": {
+          "types": "./local-mcp/index.d.ts",
+          "import": "./local-mcp/index.mjs"
+        },
+        "./task-context": {
+          "types": "./task-context/index.d.ts",
+          "import": "./task-context/index.mjs"
+        },
+        "./evidence-gates": {
+          "types": "./evidence-gates.d.ts",
+          "import": "./evidence-gates.mjs"
+        },
+        "./public-summary": {
+          "types": "./public-summary.d.ts",
+          "import": "./public-summary.mjs"
+        },
+        "./process-recorder": {
+          "types": "./process-recorder.d.ts",
+          "import": "./process-recorder.mjs"
+        }
+      }
+    },
+    "bindings/gateway/package.json": {
+      "name": "@shiluyuan/agent-kernel-gateway",
+      "exports": {
+        ".": {
+          "types": "./index.d.ts",
+          "import": "./index.mjs"
+        },
+        "./levels": {
+          "types": "./levels.d.ts",
+          "import": "./levels.mjs"
+        }
+      }
+    }
+  },
+  "planned": {
+    "K00": [
+      "docs/code-layout.md",
+      "docs/compat/baseline.json",
+      "docs/compat/coverage.md",
+      "docs/compat/source-layout.json",
+      "scripts/check-layout.py"
+    ],
+    "K02A": [
+      "crates/agent-kernel-host/Cargo.toml",
+      "crates/agent-kernel-host/Cargo.lock",
+      "crates/agent-kernel-host/src/lib.rs",
+      "crates/agent-kernel-host/src/client/mod.rs",
+      "crates/agent-kernel-host/src/client/dispatch.rs",
+      "crates/agent-kernel-host/src/client/transport.rs",
+      "crates/agent-kernel-host/tests/client_protocol.rs"
+    ],
+    "K03": [
+      "src/driver/mod.rs"
+    ],
+    "K04A": [
+      "crates/agent-kernel-host/tests/legacy_store.rs"
+    ],
+    "K04": [
+      "crates/agent-kernel-host/src/store/mod.rs",
+      "crates/agent-kernel-host/src/store/sqlite.rs",
+      "crates/agent-kernel-host/src/store/migrations/",
+      "crates/agent-kernel-host/src/turn.rs"
+    ],
+    "K05": [
+      "crates/agent-kernel-host/src/receipts/mod.rs",
+      "crates/agent-kernel-host/src/receipts/reconcile.rs",
+      "crates/agent-kernel-host/src/continuation.rs"
+    ],
+    "K05A": [
+      "crates/agent-kernel-host/tests/effect_recovery.rs"
+    ],
+    "K07": [
+      "crates/agent-kernel-host/examples/native_ticket.rs",
+      "crates/agent-kernel-host/tests/native_restart.rs"
+    ],
+    "L01": [
+      "src/worker/dispatch.rs"
+    ],
+    "L02": [
+      "src/driver/acp/mod.rs"
+    ],
+    "L03": [
+      "src/input/mod.rs",
+      "src/cli/mod.rs"
+    ],
+    "K06": [
+      "crates/agent-kernel-host/src/manager/mod.rs",
+      "crates/agent-kernel-host/src/manager/route.rs"
+    ],
+    "K09": [
+      "crates/agent-kernel-host/src/store/postgres.rs"
+    ],
+    "K10": [
+      "crates/agent-kernel-host/src/queue/mod.rs"
+    ],
+    "K11": [
+      "crates/agent-kernel-host/src/profile.rs"
+    ],
+    "K12": [
+      "crates/agent-kernel-host/src/workflow/mod.rs",
+      "crates/agent-kernel-host/src/workflow/checkpoint.rs"
+    ],
+    "K13A": [
+      "docs/contracts/managed-host.schema.json",
+      "docs/examples/managed-host-trace.jsonl"
+    ],
+    "K13": [
+      "crates/agent-kernel-host/src/main.rs",
+      "crates/agent-kernel-host/src/service/mod.rs"
+    ],
+    "D00": [
+      "docs/applications/quickstart.md",
+      "docs/compat/app-cases.json"
+    ],
+    "D01": [
+      "crates/agent-kernel-host/src/definition/mod.rs",
+      "crates/agent-kernel-host/src/definition/load.rs",
+      "crates/agent-kernel-host/src/definition/resolve.rs",
+      "docs/contracts/agent-app.schema.json",
+      "crates/agent-kernel-host/tests/definition.rs"
+    ],
+    "D02": [
+      "crates/agent-kernel-host/src/app/mod.rs",
+      "crates/agent-kernel-host/src/app/builder.rs",
+      "crates/agent-kernel-host/src/app/bindings.rs",
+      "crates/agent-kernel-host/tests/app_builder.rs"
+    ],
+    "D03": [
+      "crates/agent-kernel-host/src/hooks/mod.rs",
+      "crates/agent-kernel-host/src/hooks/decision.rs",
+      "crates/agent-kernel-host/tests/hooks.rs"
+    ],
+    "D04": [
+      "crates/agent-kernel-host/src/delegation/mod.rs",
+      "crates/agent-kernel-host/src/delegation/admission.rs",
+      "crates/agent-kernel-host/src/delegation/join.rs",
+      "crates/agent-kernel-host/src/delegation/recovery.rs",
+      "crates/agent-kernel-host/tests/delegation.rs"
+    ],
+    "D05": [
+      "bindings/node/managed/",
+      "bindings/python/pyproject.toml",
+      "bindings/python/src/agent_kernel/",
+      "bindings/python/tests/",
+      "examples/python/",
+      "examples/typescript/",
+      "scripts/generate-managed-sdk.mjs"
+    ],
+    "D06": [
+      "crates/agent-kernel-host/src/app/factory.rs",
+      "crates/agent-kernel-host/src/service/http.rs",
+      "crates/agent-kernel-host/src/service/events.rs",
+      "crates/agent-kernel-host/src/cli/mod.rs",
+      "crates/agent-kernel-host/tests/app_service.rs",
+      "examples/apps/hello/"
+    ],
+    "D07": [
+      "examples/apps/gewu/",
+      "crates/agent-kernel-host/tests/app_acceptance.rs",
+      "scripts/check-app-examples.mjs"
+    ],
+    "D08": [
+      "crates/agent-kernel-host/tests/delegation_native.rs",
+      "docs/compat/native-options.json"
+    ],
+    "D09": [
+      "crates/agent-kernel-host/src/workflow/research.rs",
+      "crates/agent-kernel-host/tests/research.rs",
+      "examples/apps/research/"
+    ],
+    "K02": [
+      "docs/drivers/authoring.md",
+      "docs/drivers/conformance.json"
+    ],
+    "H01": [
+      "src/driver/registry.rs",
+      "src/driver/probe.rs",
+      "docs/drivers/recipes/"
+    ],
+    "H02": [
+      "crates/agent-kernel-host/src/capability/mod.rs",
+      "crates/agent-kernel-host/src/capability/resolve.rs",
+      "crates/agent-kernel-host/tests/capability_resolution.rs",
+      "docs/contracts/capability-report.schema.json"
+    ],
+    "H03": [
+      "src/bin/pi_rpc_adapter.rs",
+      "src/bin/pi_rpc_adapter/codec.rs",
+      "src/bin/pi_rpc_adapter/turn.rs",
+      "test/pi-rpc.test.mjs",
+      "docs/drivers/pi.md"
+    ],
+    "K08": [
+      "docs/drivers/acp-certification.md",
+      "test/live-acp-drivers.mjs"
+    ],
+    "H04": [
+      "crates/agent-kernel-host/src/manager/versions.rs",
+      "crates/agent-kernel-host/src/manager/switch.rs",
+      "crates/agent-kernel-host/tests/switch.rs"
+    ],
+    "H05": [
+      "crates/agent-kernel-host/src/remote/mod.rs",
+      "crates/agent-kernel-host/src/remote/a2a.rs",
+      "crates/agent-kernel-host/src/remote/http.rs",
+      "crates/agent-kernel-host/tests/remote_contract.rs"
+    ],
+    "H06": [
+      "src/driver/terminal.rs",
+      "test/terminal-boundary.test.mjs"
+    ]
+  },
+  "files": [
+    {
+      "source": ".github/workflows/npm.yml",
+      "blob": "debae4adacd85508f400b2a3ece81cb9fdc1d57f",
+      "layoutPath": ".github/workflows/npm.yml",
+      "area": "持续集成与发布",
+      "action": "keep"
+    },
+    {
+      "source": ".github/workflows/test.yml",
+      "blob": "030b7aee6be9f503758e00c5564f73ad3f29f8c8",
+      "layoutPath": ".github/workflows/test.yml",
+      "area": "持续集成与发布",
+      "action": "keep"
+    },
+    {
+      "source": ".gitignore",
+      "blob": "34a3a64f59bf1f9d039327c79a2c1eb5510d78ae",
+      "layoutPath": ".gitignore",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "CONTRIBUTING.md",
+      "blob": "fb2b5a5169c572f607b24dafec14f700d3961cb1",
+      "layoutPath": "CONTRIBUTING.md",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "Cargo.lock",
+      "blob": "3f3cb793b0a586a051eefd08239cf473c630a6f1",
+      "layoutPath": "Cargo.lock",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "Cargo.toml",
+      "blob": "63c38c479b4502c6baa787aafd23bc10ab633729",
+      "layoutPath": "Cargo.toml",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "LICENSE",
+      "blob": "96c43ddaeacf74bbe08cc7d4e4af12514a6f62d5",
+      "layoutPath": "LICENSE",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "README.en.md",
+      "blob": "d965bff6a35f5ae170d03d1554260d017b7e55f5",
+      "layoutPath": "README.en.md",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "README.md",
+      "blob": "acfc34ebfc6fa8f7d82a52fb8edfb17843d731f3",
+      "layoutPath": "README.md",
+      "area": "仓库元数据",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/decisions/Cargo.lock",
+      "blob": "a2663104fcc65761d56ab6567b4361f992111f77",
+      "layoutPath": "bindings/decisions/Cargo.lock",
+      "area": "Wasm 决策绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/decisions/Cargo.toml",
+      "blob": "11d5b424e1bc9aad9585e95dd2b68bf779c5b8e3",
+      "layoutPath": "bindings/decisions/Cargo.toml",
+      "area": "Wasm 决策绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/decisions/wasm.rs",
+      "blob": "6a84d53122a0fb7e4d04ba386b92f50e79091156",
+      "layoutPath": "bindings/decisions/wasm.rs",
+      "area": "Wasm 决策绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/Cargo.lock",
+      "blob": "c2d12ada4c6a319042390e762d5c0857eda01e13",
+      "layoutPath": "bindings/gateway/Cargo.lock",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/Cargo.toml",
+      "blob": "1966d5cb08d18a7d93afab5073c7cbd624d89d39",
+      "layoutPath": "bindings/gateway/Cargo.toml",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/LICENSE",
+      "blob": "96c43ddaeacf74bbe08cc7d4e4af12514a6f62d5",
+      "layoutPath": "bindings/gateway/LICENSE",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/README.md",
+      "blob": "6ecc5c5e201caaa96f1d7d1a432ae0a6faf82651",
+      "layoutPath": "bindings/gateway/README.md",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/exchange.mjs",
+      "blob": "c638afb4301ded3eaa0c63da1ac75d677301b767",
+      "layoutPath": "bindings/gateway/exchange.mjs",
+      "area": "模型网关绑定",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/gateway/"
+    },
+    {
+      "source": "bindings/gateway/index.d.ts",
+      "blob": "497d14384bcea53a2bd6e70bb6de3be7fbbb2611",
+      "layoutPath": "bindings/gateway/index.d.ts",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/index.mjs",
+      "blob": "1808bdcca38bab3c630f33b81a28a3fd4c931bb6",
+      "layoutPath": "bindings/gateway/index.mjs",
+      "area": "模型网关绑定",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/gateway/"
+    },
+    {
+      "source": "bindings/gateway/levels.d.ts",
+      "blob": "91ba51b343c7ee021a06f52330bc47022135d466",
+      "layoutPath": "bindings/gateway/levels.d.ts",
+      "area": "模型网关绑定",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/build-gateway.mjs"
+    },
+    {
+      "source": "bindings/gateway/levels.mjs",
+      "blob": "4ba8eafa0697d8503dbd7cccdc3fa1c67785d0d0",
+      "layoutPath": "bindings/gateway/levels.mjs",
+      "area": "模型网关绑定",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/build-gateway.mjs"
+    },
+    {
+      "source": "bindings/gateway/package.json",
+      "blob": "c321f460063a748e77e33f13fdaa111c89c8075b",
+      "layoutPath": "bindings/gateway/package.json",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/test.mjs",
+      "blob": "1b6519723fe01c23cd65c1c3be8d4656e51d5bca",
+      "layoutPath": "bindings/gateway/test.mjs",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/gateway/wasm.rs",
+      "blob": "dc959b72045f80af1fd32f7c2abd43c83763c117",
+      "layoutPath": "bindings/gateway/wasm.rs",
+      "area": "模型网关绑定",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/LICENSE",
+      "blob": "96c43ddaeacf74bbe08cc7d4e4af12514a6f62d5",
+      "layoutPath": "bindings/host/LICENSE",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/README.md",
+      "blob": "f0a19dc077fe834cf10a47da15fda3ca0d080fc7",
+      "layoutPath": "bindings/host/README.md",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/agent-turns.d.ts",
+      "blob": "89b8894c70d99f230e3fe903ca4bd14410a3a91c",
+      "layoutPath": "bindings/host/agent-turns.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/agent-turns.mjs",
+      "blob": "6ed2612f1f95ee2e70097857c98530ec6f4e97d9",
+      "layoutPath": "bindings/host/agent-turns.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/answer-versions.mjs",
+      "blob": "a797956994780525d3b66308af2810f112e97c6b",
+      "layoutPath": "bindings/host/answer-versions.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/capabilities.d.ts",
+      "blob": "e2aa53706c74b3c7e0eada6e2b16d42840936b8c",
+      "layoutPath": "bindings/host/capabilities.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/capabilities.mjs",
+      "blob": "4697719a11c76d9f8f6e78cf32c0ae8c75f65d90",
+      "layoutPath": "bindings/host/capabilities.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/capabilities.rs"
+    },
+    {
+      "source": "bindings/host/contracts.generated.mjs",
+      "blob": "72f5884aaf0966df9729a1d90ca0e76eccbb15d0",
+      "layoutPath": "bindings/host/contracts.generated.mjs",
+      "area": "Node Host 兼容层",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/host/core.d.ts",
+      "blob": "26d0d4302bf87d63b349c16db45e94fd77715e86",
+      "layoutPath": "bindings/host/core.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/core.mjs",
+      "blob": "1557f69febe4703a675563f7a921f895e026519c",
+      "layoutPath": "bindings/host/core.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/decisions.mjs",
+      "blob": "6b6d590db958958611c40e6f30f98554ffbe767a",
+      "layoutPath": "bindings/host/decisions.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/exchange.generated.mjs",
+      "blob": "7dc893e5626c07eff5ce96c1a036f825f31faeb2",
+      "layoutPath": "bindings/host/exchange.generated.mjs",
+      "area": "Node Host 兼容层",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/host/go-session.d.ts",
+      "blob": "596a5a2b93fe5b8f2e0b0239ef0d24485371e987",
+      "layoutPath": "bindings/host/go-session.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/go-session.mjs",
+      "blob": "5e29cb83d774179a0984f37cbbfc776013f7ed77",
+      "layoutPath": "bindings/host/go-session.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K13",
+      "responsibilityTarget": "src/gateway/"
+    },
+    {
+      "source": "bindings/host/http.mjs",
+      "blob": "b7cf292f9fd66beb846880b01e3d61563ba8ada8",
+      "layoutPath": "bindings/host/http.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/index.d.ts",
+      "blob": "57dd3674e9c892bd9854854033b1f3ad77c70c83",
+      "layoutPath": "bindings/host/index.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/index.mjs",
+      "blob": "2faa1523eb862c5f9186eaa6c45113228d0a07ca",
+      "layoutPath": "bindings/host/index.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/host/long-context.mjs",
+      "blob": "5c34700fe24758e4cc62fd2268ed0e504ff40175",
+      "layoutPath": "bindings/host/long-context.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
+    },
+    {
+      "source": "bindings/host/memory-bank.d.ts",
+      "blob": "53252a7adbdfcc1c1c0d02cecb66a682ea6eed60",
+      "layoutPath": "bindings/host/memory-bank.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/memory-bank.mjs",
+      "blob": "94774bbd2a000218b6f694d16afecc72e04dfe7e",
+      "layoutPath": "bindings/host/memory-bank.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/host/memory.mjs",
+      "blob": "8c59f3801dd3d9a20650fb1af9561d06e378bd7d",
+      "layoutPath": "bindings/host/memory.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/model-step.d.ts",
+      "blob": "be660dcefc5abc585d81d23d291eb7f22be2fb87",
+      "layoutPath": "bindings/host/model-step.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/model-step.mjs",
+      "blob": "43d29c3c81a8552b4cededb9b4c3eb72ec67f3ae",
+      "layoutPath": "bindings/host/model-step.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/native-resume.mjs",
+      "blob": "f22038924d0bacbc36eb0304902c6e01b51099d5",
+      "layoutPath": "bindings/host/native-resume.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
+    },
+    {
+      "source": "bindings/host/operations-injections.mjs",
+      "blob": "de3fa01bbdfd14480ceffb4ac1dc67718be24e6e",
+      "layoutPath": "bindings/host/operations-injections.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K10",
+      "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
+    },
+    {
+      "source": "bindings/host/operations-queue.mjs",
+      "blob": "06fe9acae6ddc40a1e98ac4471869e5facb4ec0e",
+      "layoutPath": "bindings/host/operations-queue.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K10",
+      "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
+    },
+    {
+      "source": "bindings/host/operations-record.mjs",
+      "blob": "3738bba7671a9af50055796a9490777e376627cc",
+      "layoutPath": "bindings/host/operations-record.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K10",
+      "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
+    },
+    {
+      "source": "bindings/host/operations.mjs",
+      "blob": "4cdea28dc6301ac06dee6b6630780cbbe18dd7d4",
+      "layoutPath": "bindings/host/operations.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K10",
+      "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
+    },
+    {
+      "source": "bindings/host/package.json",
+      "blob": "c4da6c39dfa6a818cf3e947f020b265956d18629",
+      "layoutPath": "bindings/host/package.json",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/preferences.d.ts",
+      "blob": "189c7df6eb9433d7547623ac2e069ef17ae936ab",
+      "layoutPath": "bindings/host/preferences.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/preferences.mjs",
+      "blob": "886657ab85ec2140b4508565379464567d321c64",
+      "layoutPath": "bindings/host/preferences.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/recall-terms.mjs",
+      "blob": "b15dddb591aef27f58dcef8c040c6118e705c3e0",
+      "layoutPath": "bindings/host/recall-terms.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/host/recall.d.ts",
+      "blob": "bf446437e8a1343d276c1accf2663408c6f0ed2c",
+      "layoutPath": "bindings/host/recall.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/recall.mjs",
+      "blob": "5ce9f1d7c350a55cecbe89a48d678c73184d920d",
+      "layoutPath": "bindings/host/recall.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/host/receipt-lookup.mjs",
+      "blob": "10c7b7fe617d1f343288d6c954d22f935256ba9f",
+      "layoutPath": "bindings/host/receipt-lookup.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/receipt-policy.mjs",
+      "blob": "b407944ba6d7d29e14896d5c5d749924c82d6f90",
+      "layoutPath": "bindings/host/receipt-policy.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/results-data.mjs",
+      "blob": "08364b515d22749a7ec07c10ea9a9997a7c8d95d",
+      "layoutPath": "bindings/host/results-data.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/results-shares.mjs",
+      "blob": "9225c4d801ace1326176a439492f6f44d95ae40b",
+      "layoutPath": "bindings/host/results-shares.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/results-tasks.mjs",
+      "blob": "a370a1360ed87d4f4ddf2bd9f5729e03bf500da3",
+      "layoutPath": "bindings/host/results-tasks.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/results.d.ts",
+      "blob": "9e5bcf3a2c8e42ae928682ce290d45497692aa93",
+      "layoutPath": "bindings/host/results.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/results.mjs",
+      "blob": "bf56f8850db4312dcda8d7ef327d5e419670235a",
+      "layoutPath": "bindings/host/results.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/runtime-binding.generated.mjs",
+      "blob": "bfd7ca0d92891f868559193477137f0ffe616f0f",
+      "layoutPath": "bindings/host/runtime-binding.generated.mjs",
+      "area": "Node Host 兼容层",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/host/rust-policy.mjs",
+      "blob": "0354958c5e2a362a0e6de05a2fe1c779897d2b8e",
+      "layoutPath": "bindings/host/rust-policy.mjs",
+      "area": "Node Host 兼容层",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/host/single-agent.d.ts",
+      "blob": "50e6cd6b8cf23fb5c38686dfb9a53d00d76bd9fb",
+      "layoutPath": "bindings/host/single-agent.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/single-agent.mjs",
+      "blob": "dab76e1199021f9a057b63c17e6e22415e83c29d",
+      "layoutPath": "bindings/host/single-agent.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/store-memories.mjs",
+      "blob": "a6b7c4d4747aec7799b35afec762125329ec73dd",
+      "layoutPath": "bindings/host/store-memories.mjs",
+      "area": "Node Host 兼容层",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/host/store-sql.mjs",
+      "blob": "79be5d5d2557474e0796ea04045583495e95eb80",
+      "layoutPath": "bindings/host/store-sql.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K04",
+      "responsibilityTarget": "crates/agent-kernel-host/src/store/"
+    },
+    {
+      "source": "bindings/host/store-tools.mjs",
+      "blob": "d5cc252d800906dc1a698317d70ff8ddd97b594e",
+      "layoutPath": "bindings/host/store-tools.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/store-values.mjs",
+      "blob": "aa797019154e5db964f821c3177660bc6229042e",
+      "layoutPath": "bindings/host/store-values.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K04",
+      "responsibilityTarget": "crates/agent-kernel-host/src/store/"
+    },
+    {
+      "source": "bindings/host/store-workspace-directory.mjs",
+      "blob": "f3a551935b45e1aeb2296c81dd73ce128745a1f9",
+      "layoutPath": "bindings/host/store-workspace-directory.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/store-workspace-index.mjs",
+      "blob": "5c869b09d4f09b79379dcd5dd41898217fced3fc",
+      "layoutPath": "bindings/host/store-workspace-index.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/store.d.ts",
+      "blob": "c27c96a916b726f27136a5ae937ef567d5252b05",
+      "layoutPath": "bindings/host/store.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/store.mjs",
+      "blob": "35e95dcd7bea68ecc8c7d67a0533d48788b52864",
+      "layoutPath": "bindings/host/store.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K04",
+      "responsibilityTarget": "crates/agent-kernel-host/src/store/"
+    },
+    {
+      "source": "bindings/host/supervisor-capabilities.mjs",
+      "blob": "aef615c1679a3e5af71de62fa93d3a7eb0b59808",
+      "layoutPath": "bindings/host/supervisor-capabilities.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/supervisor-checks.mjs",
+      "blob": "868e588d7b63c84a4b3172fd1a7eb79b42d0bff7",
+      "layoutPath": "bindings/host/supervisor-checks.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/supervisor-recovery.mjs",
+      "blob": "54212dc6219f504300e57557710c04a8959eb6c3",
+      "layoutPath": "bindings/host/supervisor-recovery.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/supervisor-store.mjs",
+      "blob": "f8dd8199a71655b3608c8aab16538a6eee3dfd2d",
+      "layoutPath": "bindings/host/supervisor-store.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/supervisor.d.ts",
+      "blob": "609ec770f9385e0baadb64dfcc643565a7ff441e",
+      "layoutPath": "bindings/host/supervisor.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/supervisor.mjs",
+      "blob": "d2bc44486eab06fed9badfc12bda45df58b3ed1f",
+      "layoutPath": "bindings/host/supervisor.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K13",
+      "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
+    },
+    {
+      "source": "bindings/host/tool-policy.mjs",
+      "blob": "67aa863aefa1d7d259dc70f1ec4822d2927ffd5b",
+      "layoutPath": "bindings/host/tool-policy.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/tools.mjs",
+      "blob": "e154fadc6addb8defb89e0761c107d70e999b049",
+      "layoutPath": "bindings/host/tools.mjs",
+      "area": "Node Host 兼容层",
+      "action": "delegate",
+      "task": "K05",
+      "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
+    },
+    {
+      "source": "bindings/host/workspace-access.mjs",
+      "blob": "ddf14bc1adb6eb98aa18b72c8d3cfde1b0306fa7",
+      "layoutPath": "bindings/host/workspace-access.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/workspace-context.d.ts",
+      "blob": "72cc99eb07baac9a324113ad61f35fbf47056a87",
+      "layoutPath": "bindings/host/workspace-context.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/workspace-context.mjs",
+      "blob": "4c7300b2d3aecbe4e3e97297bf3b7d9707c10fa9",
+      "layoutPath": "bindings/host/workspace-context.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/workspace-service.d.ts",
+      "blob": "34aebe76cb334f51905fe140afac45ccbb5c3b5b",
+      "layoutPath": "bindings/host/workspace-service.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/workspace-service.mjs",
+      "blob": "e5fc1b93dd764e9cd511f747632e65d037ba504c",
+      "layoutPath": "bindings/host/workspace-service.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/workspace-store.d.ts",
+      "blob": "4308b75c9f592e423fcec8253cf7f5ebea59dfca",
+      "layoutPath": "bindings/host/workspace-store.d.ts",
+      "area": "Node Host 兼容层",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/host/workspace-store.mjs",
+      "blob": "c316823a8a2e576b7a049d9b1179904a67f8f32f",
+      "layoutPath": "bindings/host/workspace-store.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/host/workspace-validation.mjs",
+      "blob": "83e3846ff18cc582a635b6a32968e03c23ab457a",
+      "layoutPath": "bindings/host/workspace-validation.mjs",
+      "area": "Node Host 兼容层",
+      "action": "product",
+      "task": "K16",
+      "responsibilityTarget": "bindings/host/"
+    },
+    {
+      "source": "bindings/node/LICENSE",
+      "blob": "96c43ddaeacf74bbe08cc7d4e4af12514a6f62d5",
+      "layoutPath": "bindings/node/LICENSE",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/README.md",
+      "blob": "688d6a237945d07f087d0d92ed20254c95bf3f94",
+      "layoutPath": "bindings/node/README.md",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/agent-bundle.mjs",
+      "blob": "7d59106c62b57a326f14829fc243a3fa98aa4103",
+      "layoutPath": "bindings/node/agent-bundle.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/profile.rs"
+    },
+    {
+      "source": "bindings/node/canonical-json.mjs",
+      "blob": "eefd8f0da935b56f2d4cf47b67f258b5c3789c16",
+      "layoutPath": "bindings/node/canonical-json.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/node/capability-registry.mjs",
+      "blob": "176b15a3899bcbc00f8823669fc8cf69e4609723",
+      "layoutPath": "bindings/node/capability-registry.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/capabilities.rs"
+    },
+    {
+      "source": "bindings/node/client.d.ts",
+      "blob": "eafce472fce48c01ce36007aa4803c3ebee8ac1b",
+      "layoutPath": "bindings/node/client.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/client.mjs",
+      "blob": "409d37f83e07a13bde7c7c01d31344fc83db3dc2",
+      "layoutPath": "bindings/node/client.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/context-store.mjs",
+      "blob": "f427fd63a355987443cf394084bd72226b788caf",
+      "layoutPath": "bindings/node/context-store.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/store/"
+    },
+    {
+      "source": "bindings/node/context.d.ts",
+      "blob": "cf484acb49ef540047a57e251584698e42b5c9ef",
+      "layoutPath": "bindings/node/context.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/context.mjs",
+      "blob": "7f5fab6c6df815160874018c520d07ed5dcee10f",
+      "layoutPath": "bindings/node/context.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "src/context.rs"
+    },
+    {
+      "source": "bindings/node/driver-spi.mjs",
+      "blob": "bc7e338075c43ce428598cdf282b95ee84640639",
+      "layoutPath": "bindings/node/driver-spi.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K01",
+      "responsibilityTarget": "src/policy/contracts.rs"
+    },
+    {
+      "source": "bindings/node/event-scope.mjs",
+      "blob": "7b3b964721ab9f671005aa7dccfa679618f07fa8",
+      "layoutPath": "bindings/node/event-scope.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K01",
+      "responsibilityTarget": "src/policy/contracts.rs"
+    },
+    {
+      "source": "bindings/node/evidence-gates.d.ts",
+      "blob": "091b6b2f8702a18ea128770eaa75e42a8d426cf5",
+      "layoutPath": "bindings/node/evidence-gates.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/evidence-gates.mjs",
+      "blob": "4e707af6d6b38fee4828ff82813397fabf84f683",
+      "layoutPath": "bindings/node/evidence-gates.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "src/evidence.rs"
+    },
+    {
+      "source": "bindings/node/history-text.mjs",
+      "blob": "b2a98a7968209251687735e8c9a437ddcee4a8b0",
+      "layoutPath": "bindings/node/history-text.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/node/host-callback.mjs",
+      "blob": "c0e257db4d9f98388bb668672892d4385d652c70",
+      "layoutPath": "bindings/node/host-callback.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/host-tool.mjs",
+      "blob": "ea4093d9827bed1d137879a77da5e03122d219e9",
+      "layoutPath": "bindings/node/host-tool.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/index.d.ts",
+      "blob": "ef1947f7211a5f825781fa40b302508b7c0cc9ef",
+      "layoutPath": "bindings/node/index.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/index.mjs",
+      "blob": "29cc5b5bc2e939c4d26e731bed319722debcb209",
+      "layoutPath": "bindings/node/index.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/node/kernel-server.mjs",
+      "blob": "74b1b14bace9570bf719581b80192688d3499b1e",
+      "layoutPath": "bindings/node/kernel-server.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/local-mcp/index.d.ts",
+      "blob": "002a304a6e65d3b1f2aff993f07721cd3363b06b",
+      "layoutPath": "bindings/node/local-mcp/index.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/local-mcp/index.mjs",
+      "blob": "c28b736370d05ef592dbeceb72f07c877dff1971",
+      "layoutPath": "bindings/node/local-mcp/index.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/node/local-mcp/policy.mjs",
+      "blob": "483b4472f6385199dc8d5227c538b42ba9d1976e",
+      "layoutPath": "bindings/node/local-mcp/policy.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "src/policy/inventory.rs"
+    },
+    {
+      "source": "bindings/node/mcp-snapshot.mjs",
+      "blob": "ba0c663486f6b251b1ff7b15caac7e96bb925ef2",
+      "layoutPath": "bindings/node/mcp-snapshot.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/profile.rs"
+    },
+    {
+      "source": "bindings/node/package.json",
+      "blob": "be365a78647ca02959e42b033763cb612f15d940",
+      "layoutPath": "bindings/node/package.json",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/portable-transcript.mjs",
+      "blob": "db8a58f28a14fd70891444ec3dc4435d01144c5e",
+      "layoutPath": "bindings/node/portable-transcript.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
+    },
+    {
+      "source": "bindings/node/process-recorder.d.ts",
+      "blob": "3bf05ff1de9adcb24d046cd25047316195ca3d7d",
+      "layoutPath": "bindings/node/process-recorder.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/process-recorder.mjs",
+      "blob": "8966b4500b55c5910d6a03f434fd9ab5ec75a5b8",
+      "layoutPath": "bindings/node/process-recorder.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/decisions/telemetry/"
+    },
+    {
+      "source": "bindings/node/protocol.generated.d.ts",
+      "blob": "d829a4cd2fb4310d6ea0321c5e32c024fd3b60c6",
+      "layoutPath": "bindings/node/protocol.generated.d.ts",
+      "area": "Node Client",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/node/protocol.generated.mjs",
+      "blob": "95517f782d38a271b14a151d3cf67e8f19cf26da",
+      "layoutPath": "bindings/node/protocol.generated.mjs",
+      "area": "Node Client",
+      "action": "generate",
+      "task": "K00",
+      "responsibilityTarget": "scripts/generate-protocol.mjs"
+    },
+    {
+      "source": "bindings/node/provider.d.ts",
+      "blob": "888de724eead7780b9776c4fa97557678532f674",
+      "layoutPath": "bindings/node/provider.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/provider.mjs",
+      "blob": "169969d4ee252d503c558e8764435310edac31f5",
+      "layoutPath": "bindings/node/provider.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/policy/provider.rs"
+    },
+    {
+      "source": "bindings/node/public-summary.d.ts",
+      "blob": "330cc1ff44547f25b30ba4a1d8cd3f8c1e3b71ec",
+      "layoutPath": "bindings/node/public-summary.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/public-summary.mjs",
+      "blob": "058a57a2cb862defb4e44bf79e5ac9a1ffb9352d",
+      "layoutPath": "bindings/node/public-summary.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/decisions/telemetry/"
+    },
+    {
+      "source": "bindings/node/resource-manager.mjs",
+      "blob": "cbbfb5534489160dcb1835fabc52df76427b85bc",
+      "layoutPath": "bindings/node/resource-manager.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K11",
+      "responsibilityTarget": "crates/agent-kernel-host/src/profile.rs"
+    },
+    {
+      "source": "bindings/node/runtime-binding.mjs",
+      "blob": "bfe5c9b5779e0787f2f969765a86e46a32f8ed2d",
+      "layoutPath": "bindings/node/runtime-binding.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K06",
+      "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
+    },
+    {
+      "source": "bindings/node/runtime-connection.mjs",
+      "blob": "15a426918175ec5adbf0fb439be076bc0fec441d",
+      "layoutPath": "bindings/node/runtime-connection.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/runtime-manager.mjs",
+      "blob": "8db5c5f5ffe49d4686c50d823211ffcd4c68c3c2",
+      "layoutPath": "bindings/node/runtime-manager.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K06",
+      "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
+    },
+    {
+      "source": "bindings/node/runtime-pool.mjs",
+      "blob": "62301c537146da47aa62a8ceb66d4bea17d68a0b",
+      "layoutPath": "bindings/node/runtime-pool.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K06",
+      "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
+    },
+    {
+      "source": "bindings/node/runtime-profile.mjs",
+      "blob": "048ace2a765158d940c348f1c6dd452791d39715",
+      "layoutPath": "bindings/node/runtime-profile.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K06",
+      "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
+    },
+    {
+      "source": "bindings/node/runtime-route.mjs",
+      "blob": "aff4276123a71a2b983594460afdb12c7374d30e",
+      "layoutPath": "bindings/node/runtime-route.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K06",
+      "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
+    },
+    {
+      "source": "bindings/node/rust-policy.mjs",
+      "blob": "eda992d3fe2e839c313bb3c96755d8fc42a27899",
+      "layoutPath": "bindings/node/rust-policy.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16"
+    },
+    {
+      "source": "bindings/node/server.d.ts",
+      "blob": "84fc75f249dc7bce9b45700cedd7fbab431ebe8d",
+      "layoutPath": "bindings/node/server.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/server.mjs",
+      "blob": "0854caa8679430190a142cc700a8edab392b5577",
+      "layoutPath": "bindings/node/server.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/task-context/digest.mjs",
+      "blob": "1b6b625c2611db0f803ff6786e432493ab9f17cd",
+      "layoutPath": "bindings/node/task-context/digest.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/node/task-context/index.d.ts",
+      "blob": "3935c2c69060436ffa3a7d2285441c0ebc11b348",
+      "layoutPath": "bindings/node/task-context/index.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/task-context/index.mjs",
+      "blob": "cddc99ca81453dc1b171cb2cde3988d7fa36f904",
+      "layoutPath": "bindings/node/task-context/index.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/node/task-context/policy.mjs",
+      "blob": "8d2f3b19342c649b5d7e8e1025e54e220c10454d",
+      "layoutPath": "bindings/node/task-context/policy.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/node/task-context/recall.mjs",
+      "blob": "2d1fe2ef98c08a9af50fc942699923e8060d3d6c",
+      "layoutPath": "bindings/node/task-context/recall.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/node/task-context/statements.mjs",
+      "blob": "6268663296295abe504eefc983cd260e55b77661",
+      "layoutPath": "bindings/node/task-context/statements.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K11",
+      "responsibilityTarget": "src/decisions/recall/"
+    },
+    {
+      "source": "bindings/node/telemetry.d.ts",
+      "blob": "2f665d199aa7b350df100094c66cf10a63226109",
+      "layoutPath": "bindings/node/telemetry.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/telemetry.mjs",
+      "blob": "a2cdc31f6808ff0c8020f0654180221580604600",
+      "layoutPath": "bindings/node/telemetry.mjs",
+      "area": "Node Client",
+      "action": "thin",
+      "task": "K16",
+      "responsibilityTarget": "src/decisions/telemetry/"
+    },
+    {
+      "source": "bindings/node/worker-frames.mjs",
+      "blob": "3daba8e13e18433835849005b7ba79a31ce0aade",
+      "layoutPath": "bindings/node/worker-frames.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K02A",
+      "responsibilityTarget": "crates/agent-kernel-host/src/client/"
+    },
+    {
+      "source": "bindings/node/workflow-plan.mjs",
+      "blob": "c875e1ab560a3601901b5d9a874a35dd28b65533",
+      "layoutPath": "bindings/node/workflow-plan.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K12",
+      "responsibilityTarget": "crates/agent-kernel-host/src/workflow/"
+    },
+    {
+      "source": "bindings/node/workflow.d.ts",
+      "blob": "6bb0d1943802a97b6c5afde3d8da934a34156a85",
+      "layoutPath": "bindings/node/workflow.d.ts",
+      "area": "Node Client",
+      "action": "keep"
+    },
+    {
+      "source": "bindings/node/workflow.mjs",
+      "blob": "9b6f0f7fd77a0d471c136aa2c555f7bebfa0b066",
+      "layoutPath": "bindings/node/workflow.mjs",
+      "area": "Node Client",
+      "action": "delegate",
+      "task": "K12",
+      "responsibilityTarget": "crates/agent-kernel-host/src/workflow/"
+    },
+    {
+      "source": "bridges/codex-cli/package-lock.json",
+      "blob": "16856e21e16f4933c1b3c542e96d3ca2c7bf573f",
+      "layoutPath": "bridges/codex-cli/package-lock.json",
+      "area": "Codex 安装与版本",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/codex-cli/package.json",
+      "blob": "d74139dffab008aafee6869610cdb1a83ab9fcd4",
+      "layoutPath": "bridges/codex-cli/package.json",
+      "area": "Codex 安装与版本",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/bridge-channel.mjs",
+      "blob": "2b7c87c8ca84e4ffcff46d1df1c68ffc513dfa3b",
+      "layoutPath": "bridges/sdk-node/bridge-channel.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/bridge.mjs",
+      "blob": "a6f5a0e9e872fd0df5cae3c67ed0bb29bee66849",
+      "layoutPath": "bridges/sdk-node/bridge.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/claude.mjs",
+      "blob": "8bcc0d78c6c9b2f408c4a61cb702234cea53e34a",
+      "layoutPath": "bridges/sdk-node/claude.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-endpoint.yml",
+      "blob": "2366172e4e1ed426b321eeb4eda3d4c1e2b2551c",
+      "layoutPath": "bridges/sdk-node/dsh-endpoint.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-handoff.mjs",
+      "blob": "1cadd17f330affd65416af1b2acf83ffac4abfac",
+      "layoutPath": "bridges/sdk-node/dsh-handoff.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-host-plugin.mjs",
+      "blob": "25964d6193ff21b45398f1ee6ef607359bf1d746",
+      "layoutPath": "bridges/sdk-node/dsh-host-plugin.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-host.mjs",
+      "blob": "ac30d08052424e363b9086312863aa80a9f333c1",
+      "layoutPath": "bridges/sdk-node/dsh-host.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-host.yml",
+      "blob": "c5722c654d22afad5e54224f866aae4a0922d6b4",
+      "layoutPath": "bridges/sdk-node/dsh-host.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-mcp.mjs",
+      "blob": "b0d8c6d76d02f0e469b681cc17f7e6bf55af83ee",
+      "layoutPath": "bridges/sdk-node/dsh-mcp.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-messages.mjs",
+      "blob": "7f0ae65dec6b937aba9621c95efdaf0b5207ff10",
+      "layoutPath": "bridges/sdk-node/dsh-messages.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-policy.yml",
+      "blob": "009eefa800cd373f486dbbc49caa89e6524ff7c0",
+      "layoutPath": "bridges/sdk-node/dsh-policy.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-prompt.yml",
+      "blob": "b28af3893fc4a6a582b64e4d03db6236cffa4e0e",
+      "layoutPath": "bridges/sdk-node/dsh-prompt.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-questions.yml",
+      "blob": "13ba1d33bc67e7980de6308767dabdb06d2a8eb8",
+      "layoutPath": "bridges/sdk-node/dsh-questions.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-responses.yml",
+      "blob": "de206163d690741b5e2cc8dad04d16d551401b93",
+      "layoutPath": "bridges/sdk-node/dsh-responses.yml",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/dsh-tools.mjs",
+      "blob": "a9ba9e2436c3666a2e047b0067e461c9a29145eb",
+      "layoutPath": "bridges/sdk-node/dsh-tools.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/dsh.mjs",
+      "blob": "aabaf10e9e205b208c8d0629587b8690eecaee20",
+      "layoutPath": "bridges/sdk-node/dsh.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/local-cli.mjs",
+      "blob": "bdcccec7f9fe67825dfe93dae6475596a548c689",
+      "layoutPath": "bridges/sdk-node/local-cli.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "bridges/sdk-node/package-lock.json",
+      "blob": "74b8a86180fa02162ed0250505975e2adb5d4346",
+      "layoutPath": "bridges/sdk-node/package-lock.json",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/package.json",
+      "blob": "26e80c58c8ee8f18e25534c530ed867117abfe34",
+      "layoutPath": "bridges/sdk-node/package.json",
+      "area": "外部 SDK 进程桥",
+      "action": "keep"
+    },
+    {
+      "source": "bridges/sdk-node/pool.mjs",
+      "blob": "dce924a4ff7fae595f82fba34281374cf9e6075b",
+      "layoutPath": "bridges/sdk-node/pool.mjs",
+      "area": "外部 SDK 进程桥",
+      "action": "bridge",
+      "task": "K18",
+      "responsibilityTarget": "src/driver/bridge/"
+    },
+    {
+      "source": "docs/README.md",
+      "blob": "d090c0e9f73c0ca3ded6b5b73a704d17f7ea0d25",
+      "layoutPath": "docs/README.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/acceptance.md",
+      "blob": "240f1c15d535f6634b722e89f703b50a21fa2706",
+      "layoutPath": "docs/acceptance.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/acp-replay.md",
+      "blob": "8ef4e83b80bb4d5bb4dda415feeaaaf195b046d7",
+      "layoutPath": "docs/acp-replay.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/agent-bundles.md",
+      "blob": "f946434c0b50b2ea0258a85b0042319b38d6f587",
+      "layoutPath": "docs/agent-bundles.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/agent-turns.md",
+      "blob": "a659f4b94c2dfe4a516dd43ca78ca2e9cb4049ad",
+      "layoutPath": "docs/agent-turns.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/answer-versions.md",
+      "blob": "993e2df775aaf3c15458b73788fef685591e9ef4",
+      "layoutPath": "docs/answer-versions.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/architecture.md",
+      "blob": "5518e8a2ac989aacc3fe74308414c4272fe1afdb",
+      "layoutPath": "docs/architecture.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/backends.md",
+      "blob": "8db8027b35e4ea0c0f786788be6e76a199931389",
+      "layoutPath": "docs/backends.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/capability-center.md",
+      "blob": "9e8d894608cb3227a03a7d2458a8ba957e017062",
+      "layoutPath": "docs/capability-center.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/claude-native.md",
+      "blob": "589dabf754cdf16bda73744d1fa56f341f14625b",
+      "layoutPath": "docs/claude-native.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/codex-native.md",
+      "blob": "28ed635a98fd599be2ca2789deec76f66ed91d12",
+      "layoutPath": "docs/codex-native.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/context-plan.md",
+      "blob": "79f20923eb4a2ba4daac15317494977895cced82",
+      "layoutPath": "docs/context-plan.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/context.md",
+      "blob": "660a73fc7ba0aca182fa4f7f133b74a56a6def03",
+      "layoutPath": "docs/context.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/contracts/host-rpc.schema.json",
+      "blob": "8e31458cb40a04c101ecd795a46544dc14578e73",
+      "layoutPath": "docs/contracts/host-rpc.schema.json",
+      "area": "执行协议源",
+      "action": "keep"
+    },
+    {
+      "source": "docs/contracts/runtime-event.schema.json",
+      "blob": "611d031f5f12428edb98f5a7fb766fb2ca7eb6ee",
+      "layoutPath": "docs/contracts/runtime-event.schema.json",
+      "area": "执行协议源",
+      "action": "keep"
+    },
+    {
+      "source": "docs/contributing.md",
+      "blob": "35386255906ad4d3f729cef69e3e4d39189d609d",
+      "layoutPath": "docs/contributing.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/deployment-probe.md",
+      "blob": "57584ecbdd4e90037c320ffd7349876cd200db4e",
+      "layoutPath": "docs/deployment-probe.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/driver-spi.md",
+      "blob": "9df26ea7d24c051007294943f6b7c22d1f4ae7b2",
+      "layoutPath": "docs/driver-spi.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/dsh-event-projection.md",
+      "blob": "1ead2b3236439e1e639d36ded196a4ded7695664",
+      "layoutPath": "docs/dsh-event-projection.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/dynamic-workflows.md",
+      "blob": "3304ccf097e387b1fa66b3612cf044f3cc88fb2f",
+      "layoutPath": "docs/dynamic-workflows.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/engines-0.6.4.md",
+      "blob": "4bee1ac5d7335d07a304b9b21e7e1499c6bc6746",
+      "layoutPath": "docs/engines-0.6.4.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/evidence-gates.md",
+      "blob": "3315d6c357226a1dbc8ad62b9b867a146cfe94e4",
+      "layoutPath": "docs/evidence-gates.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/examples/check.py",
+      "blob": "ae25b184159e6b7c662ed7dc66dddae55a9c8fe3",
+      "layoutPath": "docs/examples/check.py",
+      "area": "协议样例与检查",
+      "action": "keep"
+    },
+    {
+      "source": "docs/examples/host-trace.jsonl",
+      "blob": "fe911b91328626fc97abf7f0d56690ab2202da0e",
+      "layoutPath": "docs/examples/host-trace.jsonl",
+      "area": "协议样例与检查",
+      "action": "keep"
+    },
+    {
+      "source": "docs/extensions.md",
+      "blob": "555e4ac94faaff2e3972cb2b8c0b348438888558",
+      "layoutPath": "docs/extensions.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/external-apps.md",
+      "blob": "96b4e8adad2d570b89d8001f0c30b2f5b13e069e",
+      "layoutPath": "docs/external-apps.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/first-run.md",
+      "blob": "7dbea6c41937d7726a7cc47aeffaba6277735643",
+      "layoutPath": "docs/first-run.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/gateway-stdio.md",
+      "blob": "8eb18b399b5b2e608c38820613d4e4eccede20b6",
+      "layoutPath": "docs/gateway-stdio.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/host-native-resume.md",
+      "blob": "76ca4463fa493855bfaed2a1e83ed67114113073",
+      "layoutPath": "docs/host-native-resume.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/host-protocol.md",
+      "blob": "fa858c25d74448188a6ad246a961442035f2407b",
+      "layoutPath": "docs/host-protocol.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/host-scenarios.md",
+      "blob": "2a2a7d5dd2e87ebb59b1767da9665862d89a004d",
+      "layoutPath": "docs/host-scenarios.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/host-sdk.md",
+      "blob": "8235c596c1c73a93043fae235792cbad92f21703",
+      "layoutPath": "docs/host-sdk.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/host-store.md",
+      "blob": "3f3561abe54e11c6a8c915a16c2ccd17b17de76a",
+      "layoutPath": "docs/host-store.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/integration.md",
+      "blob": "b5069d2548890a4c05e7ba84e140d6e6049830b0",
+      "layoutPath": "docs/integration.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/kernel-server.md",
+      "blob": "6384349528ea453e4b3785848dc38a66998920db",
+      "layoutPath": "docs/kernel-server.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/luna-acceptance.md",
+      "blob": "b8422f76bda2ee829bd0c8989217ac60d2fff649",
+      "layoutPath": "docs/luna-acceptance.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/mcp-snapshots.md",
+      "blob": "a8174b57a80133dbc49f68a9f400f6ef8306b91e",
+      "layoutPath": "docs/mcp-snapshots.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/memory-recall.md",
+      "blob": "68df1b0648e514df95503de68c0f233caea149bb",
+      "layoutPath": "docs/memory-recall.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/model-routing.md",
+      "blob": "8172425b8e8b15cd4b165993aa4744b4183ae946",
+      "layoutPath": "docs/model-routing.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/modules.md",
+      "blob": "d8877b3661f432704e4ba4ca88a61785801c3311",
+      "layoutPath": "docs/modules.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/operations.md",
+      "blob": "b3011722f36970f89f49c050ff3feeabc0f0513b",
+      "layoutPath": "docs/operations.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/portable-transcript.md",
+      "blob": "a9f8a93f8c525cf52dbebadac35b607b5e40dfc4",
+      "layoutPath": "docs/portable-transcript.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/preference-store.md",
+      "blob": "a8295d99514ca88aa2f3b960adf298ca0fed0135",
+      "layoutPath": "docs/preference-store.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/process-recorder.md",
+      "blob": "f41a0d31d734435349f870aaee74b61d9ca41a3a",
+      "layoutPath": "docs/process-recorder.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/product-quickstart.md",
+      "blob": "c1e69f1fa55088d0904dffd178325491130a8d26",
+      "layoutPath": "docs/product-quickstart.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/release.md",
+      "blob": "1153eacb5bd7768a3783abbe920637dbe2b397ce",
+      "layoutPath": "docs/release.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.6.2.md",
+      "blob": "679c0cc2c276b82661191d37ccb252cb129a998c",
+      "layoutPath": "docs/releases/v0.6.2.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.6.4.md",
+      "blob": "c514f9c83e5588292f6ec35627b0c10378cb3d4c",
+      "layoutPath": "docs/releases/v0.6.4.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.7.0-rc.4.md",
+      "blob": "46cf615ae7b55ce26a395ad6b34ba5b7feb06afe",
+      "layoutPath": "docs/releases/v0.7.0-rc.4.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.7.0.md",
+      "blob": "57a69c62005b306f68ab2dc0039acfe75a263bb6",
+      "layoutPath": "docs/releases/v0.7.0.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.8.0-rc.2.md",
+      "blob": "a6b0786668cdc741eab259e8905599e6dd439965",
+      "layoutPath": "docs/releases/v0.8.0-rc.2.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.8.0-rc.3.md",
+      "blob": "1ba2b41da8d2c440b47555a22b4f82c9fc11f950",
+      "layoutPath": "docs/releases/v0.8.0-rc.3.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.8.0-rc.4.md",
+      "blob": "3c07f9ffaf5211c20cb53267c5d991c38ac34703",
+      "layoutPath": "docs/releases/v0.8.0-rc.4.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/releases/v0.8.0-rc.5.md",
+      "blob": "f6eeefb7ba126f215e12aafde95652ccc8651a2e",
+      "layoutPath": "docs/releases/v0.8.0-rc.5.md",
+      "area": "历史发布记录",
+      "action": "keep"
+    },
+    {
+      "source": "docs/results.md",
+      "blob": "ed997d4e70ef866e8012a39d8d07fced2f8646d1",
+      "layoutPath": "docs/results.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/run-preview.md",
+      "blob": "978532b4a0e5b8394fc51eb35df6b3ad78cabc49",
+      "layoutPath": "docs/run-preview.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/runtime-events.md",
+      "blob": "d71ca50ce6ec155cc16441652799bbb9ebdc3793",
+      "layoutPath": "docs/runtime-events.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/runtime-manager-integration.md",
+      "blob": "4909b535cdf8961758b96b575a8758b25bd02919",
+      "layoutPath": "docs/runtime-manager-integration.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/runtime-pool.md",
+      "blob": "9745e2a4a8bdfbd7e2884fdb2c20562eed637273",
+      "layoutPath": "docs/runtime-pool.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/rust-recovery.md",
+      "blob": "b90cfe32c37a67410850ea1cb565db82f4b90334",
+      "layoutPath": "docs/rust-recovery.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/sdk-entrypoints.md",
+      "blob": "f4bab8b9ad8e0fe24f65149da972bc945779afad",
+      "layoutPath": "docs/sdk-entrypoints.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/session-resources.md",
+      "blob": "f89432db44a4bbc0d4b8465365e69ec38fb0b5aa",
+      "layoutPath": "docs/session-resources.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/single-agent.md",
+      "blob": "15113bff499ddb33a5d15b07266a5cc77776a76b",
+      "layoutPath": "docs/single-agent.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/telemetry.md",
+      "blob": "8d302b0eaee7748439544d8659f6e57785f6f265",
+      "layoutPath": "docs/telemetry.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/tool-descriptors.md",
+      "blob": "10a356f015c1ed5b9be3d9c2b8baa3b1f66e5a2a",
+      "layoutPath": "docs/tool-descriptors.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/tool-receipts.md",
+      "blob": "e91ee4087c4a3cc207b41745e1963e96db8fe23e",
+      "layoutPath": "docs/tool-receipts.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/verify-deployment.md",
+      "blob": "28c8939ab2061cb2e64fd46e80e0cdd2c8af15e7",
+      "layoutPath": "docs/verify-deployment.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/workflows.md",
+      "blob": "b307c9341cec36003eb3c0b0daba17f600a87075",
+      "layoutPath": "docs/workflows.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/workspace-context.md",
+      "blob": "646fab3fcf30324187e2cba32cf09678e1a7f2df",
+      "layoutPath": "docs/workspace-context.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/workspace-service.md",
+      "blob": "4c811d11c364ac438fc381342ae632d978d3e902",
+      "layoutPath": "docs/workspace-service.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/workspace-store.md",
+      "blob": "3b49f33030ea635bf3a6a0ed45b9da80650cde8f",
+      "layoutPath": "docs/workspace-store.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "docs/workspace-supervisor.md",
+      "blob": "12776b042825c0f03e37440f9b60b796feb512cd",
+      "layoutPath": "docs/workspace-supervisor.md",
+      "area": "参考文档",
+      "action": "keep"
+    },
+    {
+      "source": "examples/agent-bundle.mjs",
+      "blob": "681202bf23285714fd1a3796f6dbac5d7b0a28cb",
+      "layoutPath": "examples/agent-bundle.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/codex-worktree.mjs",
+      "blob": "0649ca239d2ac87309671223faed48b9dc3c0b80",
+      "layoutPath": "examples/codex-worktree.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/durable-events.rs",
+      "blob": "cc1c3ef5201abe3048184b4991d640e4534436f9",
+      "layoutPath": "examples/durable-events.rs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/echo-bridge.mjs",
+      "blob": "f791ee886c8fae5f01bf74ca85e8ff54dfab41f5",
+      "layoutPath": "examples/echo-bridge.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/export-protocol.rs",
+      "blob": "f137bf74149652015e8f1a5c8fb6b79f7329def4",
+      "layoutPath": "examples/export-protocol.rs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/probe-codex.mjs",
+      "blob": "ba3cc1f100676d662c5d61ad0b859ee60861ae8a",
+      "layoutPath": "examples/probe-codex.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/quickstart.mjs",
+      "blob": "941801dcf7f2a1325e9916d92a048a7d05148ed0",
+      "layoutPath": "examples/quickstart.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/run.mjs",
+      "blob": "c20099d49e8afa2a6f8eac7602020c54d0e586a1",
+      "layoutPath": "examples/run.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/verify-deployment.mjs",
+      "blob": "e548e06e9cbd32ae6540107e33d955a10489e55d",
+      "layoutPath": "examples/verify-deployment.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "examples/workflow.mjs",
+      "blob": "687f87eaa6492e29a51438cc40b02080daca3c2e",
+      "layoutPath": "examples/workflow.mjs",
+      "area": "消费者示例",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/bench-imports.mjs",
+      "blob": "406567cecc08a9cad93382f293560bc5acbfd3cc",
+      "layoutPath": "scripts/bench-imports.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/build-decisions.mjs",
+      "blob": "c0632bfbc5a9b7c544cdbb9df34a837aa50fe5ad",
+      "layoutPath": "scripts/build-decisions.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/build-gateway.mjs",
+      "blob": "58537c0f874c9cc4cd151074f80f93c80df73813",
+      "layoutPath": "scripts/build-gateway.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/build-policy.mjs",
+      "blob": "8533ee868b6530998d57cd6e4402c3268b0f723a",
+      "layoutPath": "scripts/build-policy.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/build-wasm.mjs",
+      "blob": "d3b73332cdf4a7315d0023b9676785b3df54251e",
+      "layoutPath": "scripts/build-wasm.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/check-release.mjs",
+      "blob": "1c3dbbfc78029295b2c69f3bfd934b437d4a6347",
+      "layoutPath": "scripts/check-release.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/component-versions.mjs",
+      "blob": "e4d5999eb080eb6af5896fb991539b8fee3b4052",
+      "layoutPath": "scripts/component-versions.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/engine-selection.mjs",
+      "blob": "a3f3da4278c531a943616e4784accb6b64ae9634",
+      "layoutPath": "scripts/engine-selection.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/generate-protocol.mjs",
+      "blob": "f7c1cd46d73064ca70825197107c1c097d111e96",
+      "layoutPath": "scripts/generate-protocol.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/install-engines.mjs",
+      "blob": "23adda5ba41bed4608eaa61e9d338bbfe1626ed7",
+      "layoutPath": "scripts/install-engines.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/install-local.mjs",
+      "blob": "a37253e6acb69d1041dfa121543f71bd13fca312",
+      "layoutPath": "scripts/install-local.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/local-cli.mjs",
+      "blob": "ded2e93542e5be505393e029e07963f376c286dd",
+      "layoutPath": "scripts/local-cli.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/package-linux.sh",
+      "blob": "0c33b904e430f6b00e0458826da4f264c4d8b9b0",
+      "layoutPath": "scripts/package-linux.sh",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/policy-layout.mjs",
+      "blob": "707a078becef498e4a88386b926071bf4cd9bed6",
+      "layoutPath": "scripts/policy-layout.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "scripts/verify-engines.mjs",
+      "blob": "f65476273c913e5896197dd2401f0785b7a34d65",
+      "layoutPath": "scripts/verify-engines.mjs",
+      "area": "构建、生成和分发",
+      "action": "keep"
+    },
+    {
+      "source": "src/acp.rs",
+      "blob": "351a8fef228b5c4396c326d41ba4c3c43218bb7b",
+      "layoutPath": "src/driver/acp/v1.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp2.rs",
+      "blob": "33e1b1583d157b5a43b4dc82b261b909c7e67335",
+      "layoutPath": "src/driver/acp/v2.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp_events.rs",
+      "blob": "bfb9215a4e925c65918851277cadb220da670b78",
+      "layoutPath": "src/driver/acp/events.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp_options.rs",
+      "blob": "b9e41b1b2f54e661257fef87fa201aa56504df7b",
+      "layoutPath": "src/driver/acp/options.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp_startup.rs",
+      "blob": "76f46818b263b4fd37b9951a9890d36861c4de80",
+      "layoutPath": "src/driver/acp/v1/startup.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp_tools.rs",
+      "blob": "1b8f183b9b11ba2c1890a8bd3f9a438e82bde49d",
+      "layoutPath": "src/driver/acp/events/tools.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/acp_transport.rs",
+      "blob": "e32422e9ae9f67192ec11d79933daf792bc84c0d",
+      "layoutPath": "src/driver/acp/transport.rs",
+      "area": "驱动 · acp",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/attachments.rs",
+      "blob": "3aca7acf05f2c3f9fd4822e56ea6bfe78b7c7c3c",
+      "layoutPath": "src/input/attachments.rs",
+      "area": "输入组装",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/bridge.rs",
+      "blob": "a57c876bf8f13448ba7ada19ce4aebb632ae4aa0",
+      "layoutPath": "src/driver/bridge/mod.rs",
+      "area": "驱动 · bridge",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/bridge/claude.rs",
+      "blob": "5391caef2bda92c27b216d9745952e3d002dd1b6",
+      "layoutPath": "src/driver/bridge/claude.rs",
+      "area": "驱动 · bridge",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/bridge/dsh.rs",
+      "blob": "fa44e6aefcbef390a1e50a74156f2d15a62c1ccc",
+      "layoutPath": "src/driver/bridge/dsh.rs",
+      "area": "驱动 · bridge",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/bridge/tools.rs",
+      "blob": "99e7b484f6a4417e657329a843983bf23c42b413",
+      "layoutPath": "src/driver/bridge/tools.rs",
+      "area": "驱动 · bridge",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/catalog.rs",
+      "blob": "979d5959d0231700a8a7775de51cd512bbb28c77",
+      "layoutPath": "src/config/catalog.rs",
+      "area": "部署配置与预检",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/codex.rs",
+      "blob": "f0d9d520072ec675d682bebd90478a1fe3517aec",
+      "layoutPath": "src/driver/codex/mod.rs",
+      "area": "驱动 · codex",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/codex/events.rs",
+      "blob": "f23abb11b20f5ef0254e10d7dbbb4f02045eda99",
+      "layoutPath": "src/driver/codex/events.rs",
+      "area": "驱动 · codex",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/codex/mcp_approval.rs",
+      "blob": "d1505ada6566dd5eafdb2bac0971a19058290566",
+      "layoutPath": "src/driver/codex/mcp_approval.rs",
+      "area": "驱动 · codex",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/codex/requests.rs",
+      "blob": "bc1ac57c0f7600f7bfe66d9371e6d6c0a3e41efb",
+      "layoutPath": "src/driver/codex/requests.rs",
+      "area": "驱动 · codex",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/config.rs",
+      "blob": "820e9ddabcfcb66ac8513fe90365d5e83f2da643",
+      "layoutPath": "src/config.rs",
+      "area": "部署配置与预检",
+      "action": "keep"
+    },
+    {
+      "source": "src/config/preview.rs",
+      "blob": "9bedd780464b139b3b58baea94df079a1780e600",
+      "layoutPath": "src/config/preview.rs",
+      "area": "部署配置与预检",
+      "action": "keep"
+    },
+    {
+      "source": "src/config/preview/tests.rs",
+      "blob": "d95b0b9b2653202cd9365f8f887309efa8b16ed0",
+      "layoutPath": "src/config/preview/tests.rs",
+      "area": "部署配置与预检",
+      "action": "keep"
+    },
+    {
+      "source": "src/context.rs",
+      "blob": "4c4d9aacb51eac55038e4a3650751bdd66f99a85",
+      "layoutPath": "src/context.rs",
+      "area": "上下文计划",
+      "action": "keep"
+    },
+    {
+      "source": "src/context/tests.rs",
+      "blob": "e051c614619a019cf8cee480d680f07ce3c2e0d9",
+      "layoutPath": "src/context/tests.rs",
+      "area": "上下文计划",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/capabilities.rs",
+      "blob": "d13fe6afad04fab3f5c0de1596fd989eb86d35a9",
+      "layoutPath": "src/decisions/capabilities.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/capabilities/tests.rs",
+      "blob": "0ad5ad8146413f2882e2e1ef11ebcadb274b02ff",
+      "layoutPath": "src/decisions/capabilities/tests.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/mod.rs",
+      "blob": "c84c32bd5d364d8aa17768f7a506f356fd87937e",
+      "layoutPath": "src/decisions/mod.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall.rs",
+      "blob": "1a64308869c75e2f304000120af6e351670fb101",
+      "layoutPath": "src/decisions/recall.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall/digest.rs",
+      "blob": "c47f70e3d71497568c7513a566aec44901cf9f23",
+      "layoutPath": "src/decisions/recall/digest.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall/memory.rs",
+      "blob": "dd9d708d9aa8f23a100ff96b6350201a9c7ecf99",
+      "layoutPath": "src/decisions/recall/memory.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall/passage.rs",
+      "blob": "f7be0123ba3bea8941fd412887e8fced340d521c",
+      "layoutPath": "src/decisions/recall/passage.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall/statements.rs",
+      "blob": "65054622929c35a0bb0ac5226209af7c7b9149b1",
+      "layoutPath": "src/decisions/recall/statements.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recall/tests.rs",
+      "blob": "d17d18990608a5d2ff4475e0f518f44cf9c579f1",
+      "layoutPath": "src/decisions/recall/tests.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/recovery.rs",
+      "blob": "5ac5589fc0dbce784660befc6837ed426e1a6fd1",
+      "layoutPath": "src/decisions/recovery.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/routing.rs",
+      "blob": "1476a80c13dd56be5a4a16ebfeb341728a7f938b",
+      "layoutPath": "src/decisions/routing.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/settlement.rs",
+      "blob": "14002019d76aac31bd43153957e10672dff4dee4",
+      "layoutPath": "src/decisions/settlement.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/settlement/claude.rs",
+      "blob": "0c11ba1e25d22c8c11b02cbbaeffb9499d5184c3",
+      "layoutPath": "src/decisions/settlement/claude.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/settlement/dsh.rs",
+      "blob": "6626d8e621ae4a71596724c9318e41840312b6cb",
+      "layoutPath": "src/decisions/settlement/dsh.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/settlement/tests.rs",
+      "blob": "3713bb9b1a39287afe70938c927367231df596d3",
+      "layoutPath": "src/decisions/settlement/tests.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry.rs",
+      "blob": "4d87fac7d3abddf797ebbff7f5d1ae8f1e344f90",
+      "layoutPath": "src/decisions/telemetry.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry/meter.rs",
+      "blob": "1ae6b0119ab34986fbb5c4e00bf472436de230ca",
+      "layoutPath": "src/decisions/telemetry/meter.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry/process.rs",
+      "blob": "bfd91b5d7a71f9680ac2d900b952dc331bfccee3",
+      "layoutPath": "src/decisions/telemetry/process.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry/summary.rs",
+      "blob": "62752cc39ee9dac0964da5d426c78276a21128c5",
+      "layoutPath": "src/decisions/telemetry/summary.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry/tests.rs",
+      "blob": "651e20ec6509508e8fbc10f72c2a855df2cdf592",
+      "layoutPath": "src/decisions/telemetry/tests.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/decisions/telemetry/trace.rs",
+      "blob": "ee9187cab75eb358b4be32df3dd8d9ceb347c60e",
+      "layoutPath": "src/decisions/telemetry/trace.rs",
+      "area": "组合决策",
+      "action": "keep"
+    },
+    {
+      "source": "src/evidence.rs",
+      "blob": "ba2d44ad059baed42a36b2fdab81e2b1c6261c87",
+      "layoutPath": "src/evidence.rs",
+      "area": "交付证据",
+      "action": "keep"
+    },
+    {
+      "source": "src/extension_catalog.rs",
+      "blob": "db8ef73fea461f99a6f0de93365d75e9ebf3a184",
+      "layoutPath": "src/extensions/catalog.rs",
+      "area": "扩展注册与解析",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/extension_store.rs",
+      "blob": "8a1eb3598c1202ef5922e9741be2c919b8f1dffc",
+      "layoutPath": "src/extensions/registry.rs",
+      "area": "扩展注册与解析",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/extensions.rs",
+      "blob": "1bfcb8df3ab101054d4ab4afebb9a19dbf05233e",
+      "layoutPath": "src/extensions.rs",
+      "area": "扩展注册与解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat.rs",
+      "blob": "822fe489a3d92f13cb54d612be92b26cb51aec59",
+      "layoutPath": "src/gateway/chat.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat/events.rs",
+      "blob": "1ffc36536726c1e74ab4cf04a2357afc33188fb7",
+      "layoutPath": "src/gateway/chat/events.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat/stream.rs",
+      "blob": "abca7347c8d8647910a9a6d3795920d4d08a653a",
+      "layoutPath": "src/gateway/chat/stream.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat/tests.rs",
+      "blob": "afe3aa61c710b6538624caf546d4b44b0adeadd3",
+      "layoutPath": "src/gateway/chat/tests.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat/tests/invalid.rs",
+      "blob": "285cdad1a3f94c792bc5a2b5a1ead6374ee69150",
+      "layoutPath": "src/gateway/chat/tests/invalid.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/chat/tools.rs",
+      "blob": "1aa3dce8326699027f694fc8f87d72ad9c90a1e5",
+      "layoutPath": "src/gateway/chat/tools.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/effort.rs",
+      "blob": "c9e0d30cf53d9358543dfe2ba2174be4c6e60a15",
+      "layoutPath": "src/gateway/effort.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/failure.rs",
+      "blob": "a33ae8e5fcfadaa0369fbee959d847d6ee5f7eb7",
+      "layoutPath": "src/gateway/failure.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/messages.rs",
+      "blob": "2162f754cd7ac83edab5701edefd1adf2e84b5a7",
+      "layoutPath": "src/gateway/messages.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/messages/blocks.rs",
+      "blob": "086b61a691450688bec29fc898fc98e1e8071810",
+      "layoutPath": "src/gateway/messages/blocks.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/messages/stream.rs",
+      "blob": "5a4efdb2a99ef0ff6cc96c891bb82e9ad9bade7c",
+      "layoutPath": "src/gateway/messages/stream.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/messages/tests.rs",
+      "blob": "d7049f9edbdf6613fcf00c2c0887afc1a83a82ad",
+      "layoutPath": "src/gateway/messages/tests.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/mod.rs",
+      "blob": "e58a0a941f7b60052e2b5ca90f9582a1dd3005f3",
+      "layoutPath": "src/gateway/mod.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/responses.rs",
+      "blob": "a06711ff2815aa77aa08c26596aefc8267bd438d",
+      "layoutPath": "src/gateway/responses.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/route.rs",
+      "blob": "5eb11c8b2c350da42f24ddc7bb48dc0755a8a9f1",
+      "layoutPath": "src/gateway/route.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/sse.rs",
+      "blob": "7075f8bb4f2444ed8cc70e7bdbd097ef376474f2",
+      "layoutPath": "src/gateway/sse.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/stream.rs",
+      "blob": "f54e11ea3f03f02844891c356b1d88b5f12c4ad7",
+      "layoutPath": "src/gateway/stream.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway/tests.rs",
+      "blob": "716cbe5bd32d04fade0d248fdaf740b39959f737",
+      "layoutPath": "src/gateway/tests.rs",
+      "area": "模型协议与流解析",
+      "action": "keep"
+    },
+    {
+      "source": "src/gateway_cli.rs",
+      "blob": "9b37bca2a0ac48530566f7064bf2bcb8f9f727a2",
+      "layoutPath": "src/cli/gateway.rs",
+      "area": "CLI",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/host.rs",
+      "blob": "e2750069ed3b47a1aa6c7ca97447f2b8c1cc3f7f",
+      "layoutPath": "src/worker/mod.rs",
+      "area": "Worker 协议与执行",
+      "action": "move",
+      "task": "L01"
+    },
+    {
+      "source": "src/host/pooled.rs",
+      "blob": "aa7ca0280063b9874614531e623866cd1f882702",
+      "layoutPath": "src/worker/multiplex.rs",
+      "area": "Worker 协议与执行",
+      "action": "move",
+      "task": "L01"
+    },
+    {
+      "source": "src/host/replay.rs",
+      "blob": "2770b70120e361c75eb372b65bc622337e37bd75",
+      "layoutPath": "src/worker/replay.rs",
+      "area": "Worker 协议与执行",
+      "action": "move",
+      "task": "L01"
+    },
+    {
+      "source": "src/host/tests.rs",
+      "blob": "3ecdbb70d191029a241e3e57862196c25416a33a",
+      "layoutPath": "src/worker/tests.rs",
+      "area": "Worker 协议与执行",
+      "action": "move",
+      "task": "L01"
+    },
+    {
+      "source": "src/lib.rs",
+      "blob": "ac58b9916ed2c42c5218a87a385d0dd924176979",
+      "layoutPath": "src/lib.rs",
+      "area": "公共库入口",
+      "action": "keep"
+    },
+    {
+      "source": "src/main.rs",
+      "blob": "efab7f6d3454d07df044bcab43146b212b668ec6",
+      "layoutPath": "src/main.rs",
+      "area": "CLI",
+      "action": "keep"
+    },
+    {
+      "source": "src/mcp.rs",
+      "blob": "d4d91e3b2318c561564949359c3860fed7ec98c0",
+      "layoutPath": "src/mcp.rs",
+      "area": "MCP 配置",
+      "action": "keep"
+    },
+    {
+      "source": "src/model.rs",
+      "blob": "4253229b5cd912ec76dd963b90eef238dae1fa15",
+      "layoutPath": "src/model.rs",
+      "area": "模型档案",
+      "action": "keep"
+    },
+    {
+      "source": "src/model/provider.rs",
+      "blob": "bb39db00c63240bc22ee5120c59c6323360919a6",
+      "layoutPath": "src/model/provider.rs",
+      "area": "模型档案",
+      "action": "keep"
+    },
+    {
+      "source": "src/model/provider/tests.rs",
+      "blob": "343a85495e4a723c9ae2539c3826b110506eb41f",
+      "layoutPath": "src/model/provider/tests.rs",
+      "area": "模型档案",
+      "action": "keep"
+    },
+    {
+      "source": "src/native.rs",
+      "blob": "d50cfe9cd856d6285f8600e268fa56bfdda17906",
+      "layoutPath": "src/runtime/connection.rs",
+      "area": "复用连接与通道",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/plan.rs",
+      "blob": "8de7f863024fd1fc6bca4e3569261be1b83116e2",
+      "layoutPath": "src/driver/plan.rs",
+      "area": "驱动共用事件",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "src/policy/context.rs",
+      "blob": "31dea7496a05e7b928125cccbcc6164b174dea20",
+      "layoutPath": "src/policy/context.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/contracts.rs",
+      "blob": "0552192dec7b6ecedc0c4a8fadf7d12a7787771c",
+      "layoutPath": "src/policy/contracts.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/inventory.rs",
+      "blob": "e7993793da74d70912f415e4c7ade8acc4dec7af",
+      "layoutPath": "src/policy/inventory.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/memory.rs",
+      "blob": "7f06fac1d6971e0def0b1e0889bd207346db3a91",
+      "layoutPath": "src/policy/memory.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/mod.rs",
+      "blob": "5056e31dc1efd2752797c4036e79164bf0ee4482",
+      "layoutPath": "src/policy/mod.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool.rs",
+      "blob": "23eb56c25a0e41eded36ee9c252bbcf95a3184b2",
+      "layoutPath": "src/policy/pool.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool/host.rs",
+      "blob": "39262e56be0c6b0afe3f0e172ed532adab507dc5",
+      "layoutPath": "src/policy/pool/host.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool/route.rs",
+      "blob": "6e757e39be20ab1843874437c8a01a79bacced7b",
+      "layoutPath": "src/policy/pool/route.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool/state.rs",
+      "blob": "a85752acc110f897cb619ddc39c07e9c65822165",
+      "layoutPath": "src/policy/pool/state.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool/tests.rs",
+      "blob": "68164b5d25799ab1dbbbd6cf41e5c0fa21f74e91",
+      "layoutPath": "src/policy/pool/tests.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/pool/wasm.rs",
+      "blob": "d0d7362e4478c9f3832ded2d3032a6419224d79c",
+      "layoutPath": "src/policy/pool/wasm.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/provider.rs",
+      "blob": "46e86a1f07364c857f7f8facc270b499d5370881",
+      "layoutPath": "src/policy/provider.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/queue.rs",
+      "blob": "ce84d15ae4169ebbbc6d3d579480ece3c5f1b42a",
+      "layoutPath": "src/policy/queue.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/session.rs",
+      "blob": "53631377f734bb3d45242b7dd151733497109db2",
+      "layoutPath": "src/policy/session.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/task.rs",
+      "blob": "875ea3d79d38cd30e93dd4e656f7f9bf2dd06f2e",
+      "layoutPath": "src/policy/task.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/tool.rs",
+      "blob": "e6d7bc69baca75f8683e7548a4de51c535d8eb3f",
+      "layoutPath": "src/policy/tool.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/workflow.rs",
+      "blob": "9ae872feab0d521475c2e097e3ca3fe9470f3461",
+      "layoutPath": "src/policy/workflow.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/workflow/tests.rs",
+      "blob": "46145ef83d97f0e1741222e72c30b8a332590d3a",
+      "layoutPath": "src/policy/workflow/tests.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/policy/workflow/wasm.rs",
+      "blob": "1940a1770184581df5a260d64762ef83206d52ec",
+      "layoutPath": "src/policy/workflow/wasm.rs",
+      "area": "基础规则",
+      "action": "keep"
+    },
+    {
+      "source": "src/process.rs",
+      "blob": "fbca5fc6c1d5c5d7beb8785a01a9b7bbd15c1e0f",
+      "layoutPath": "src/process.rs",
+      "area": "进程监管",
+      "action": "split",
+      "task": "L01",
+      "responsibilityTarget": "src/worker/dispatch.rs"
+    },
+    {
+      "source": "src/prompt.rs",
+      "blob": "7ef3f69967726ee80718d7c24dd84c7af0076a2d",
+      "layoutPath": "src/input/template.rs",
+      "area": "输入组装",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/prompt_injection.rs",
+      "blob": "28e0191d5191c8512c60e5ab17719046e12bbac1",
+      "layoutPath": "src/session/injection.rs",
+      "area": "本轮状态与输入控制",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/protocol.rs",
+      "blob": "35703c21f8ef1f8836ad16b62c525db4dd684053",
+      "layoutPath": "src/protocol.rs",
+      "area": "驱动清单与契约",
+      "action": "keep"
+    },
+    {
+      "source": "src/recovery.rs",
+      "blob": "e294c4bbbf1acb7fefc7dee38dd3dcd88c5e1d64",
+      "layoutPath": "src/recovery.rs",
+      "area": "独占执行日志",
+      "action": "keep"
+    },
+    {
+      "source": "src/recovery/file.rs",
+      "blob": "d7673813d6f4b271b7ddd9727f253a7e4f511760",
+      "layoutPath": "src/recovery/file.rs",
+      "area": "独占执行日志",
+      "action": "keep"
+    },
+    {
+      "source": "src/recovery/tests.rs",
+      "blob": "5af7b4f01a11c1c3bb6296e45a36633a9b32ed02",
+      "layoutPath": "src/recovery/tests.rs",
+      "area": "独占执行日志",
+      "action": "keep"
+    },
+    {
+      "source": "src/relay.rs",
+      "blob": "dc4561c43d246b7a2e078e0a876cb9278120d057",
+      "layoutPath": "src/relay.rs",
+      "area": "MCP 中继",
+      "action": "keep"
+    },
+    {
+      "source": "src/relay/peer.rs",
+      "blob": "9040197f916a6a36cec86b4048059dd9ecfc2a13",
+      "layoutPath": "src/relay/peer.rs",
+      "area": "MCP 中继",
+      "action": "keep"
+    },
+    {
+      "source": "src/relay/peer/tests.rs",
+      "blob": "e4ca9fe39ef6beefcadb0737884d872df6135ad2",
+      "layoutPath": "src/relay/peer/tests.rs",
+      "area": "MCP 中继",
+      "action": "keep"
+    },
+    {
+      "source": "src/runtime/codex.rs",
+      "blob": "4aef767d24f227bdb93aaa01af6a8f8052b9b950",
+      "layoutPath": "src/runtime/codex.rs",
+      "area": "复用连接与通道",
+      "action": "keep"
+    },
+    {
+      "source": "src/runtime/codex/tests.rs",
+      "blob": "42213c16b5c15a53e33a5e04ba2adccadd1183c5",
+      "layoutPath": "src/runtime/codex/tests.rs",
+      "area": "复用连接与通道",
+      "action": "keep"
+    },
+    {
+      "source": "src/runtime/inbox.rs",
+      "blob": "d882f3f1293d2b5f9302857cca7f574d9bdfdf2c",
+      "layoutPath": "src/runtime/inbox.rs",
+      "area": "复用连接与通道",
+      "action": "keep"
+    },
+    {
+      "source": "src/runtime/mod.rs",
+      "blob": "f2cc631c3660fbb22c085d28cc4db471bf14983f",
+      "layoutPath": "src/runtime/mod.rs",
+      "area": "复用连接与通道",
+      "action": "keep"
+    },
+    {
+      "source": "src/runtime/sdk.rs",
+      "blob": "2ebfde88a03d1ca3c8a053844b57425bb5116b3e",
+      "layoutPath": "src/runtime/sdk.rs",
+      "area": "复用连接与通道",
+      "action": "keep"
+    },
+    {
+      "source": "src/server/limits.rs",
+      "blob": "5fefdc4fd741c9a5dbfd004debc77c88c5db57f2",
+      "layoutPath": "src/server/limits.rs",
+      "area": "单域调度",
+      "action": "keep"
+    },
+    {
+      "source": "src/server/memory.rs",
+      "blob": "a26f3da8980811b50bdb66b3cd4e6d4023869d39",
+      "layoutPath": "src/server/memory.rs",
+      "area": "单域调度",
+      "action": "keep"
+    },
+    {
+      "source": "src/server/mod.rs",
+      "blob": "76344c047c4fb8eb4debf0d2a87c784088db7089",
+      "layoutPath": "src/server/mod.rs",
+      "area": "单域调度",
+      "action": "keep"
+    },
+    {
+      "source": "src/server/scheduler.rs",
+      "blob": "1d2238e349ef1001a24216c7d59a2fe5d3741adf",
+      "layoutPath": "src/server/scheduler.rs",
+      "area": "单域调度",
+      "action": "keep"
+    },
+    {
+      "source": "src/server/scheduler/tests.rs",
+      "blob": "5b9bb541df14a3c127c17e844fa4d5753c7ed393",
+      "layoutPath": "src/server/scheduler/tests.rs",
+      "area": "单域调度",
+      "action": "keep"
+    },
+    {
+      "source": "src/session.rs",
+      "blob": "3ade3443f27d70a977c2875bab795cd617b7c18a",
+      "layoutPath": "src/session.rs",
+      "area": "本轮状态与输入控制",
+      "action": "keep"
+    },
+    {
+      "source": "src/session/fixtures.rs",
+      "blob": "7db45d3fe784d1914613dbb4e37909b9dbcc2ccb",
+      "layoutPath": "src/session/fixtures.rs",
+      "area": "本轮状态与输入控制",
+      "action": "keep"
+    },
+    {
+      "source": "src/session/journal.rs",
+      "blob": "77dc1aed18fa75450da93380960aedf45ebedeca",
+      "layoutPath": "src/session/journal.rs",
+      "area": "本轮状态与输入控制",
+      "action": "keep"
+    },
+    {
+      "source": "src/session/journal/tests.rs",
+      "blob": "ea082391acee70f5ea8a26e31dea83b5b0888896",
+      "layoutPath": "src/session/journal/tests.rs",
+      "area": "本轮状态与输入控制",
+      "action": "keep"
+    },
+    {
+      "source": "src/session/requests.rs",
+      "blob": "4f1fc918c772675ba67c9a410ca34416f4f002a7",
+      "layoutPath": "src/session/requests.rs",
+      "area": "本轮状态与输入控制",
+      "action": "keep"
+    },
+    {
+      "source": "src/steering.rs",
+      "blob": "31934397ff4a0534dc09ac24043165228f641e5d",
+      "layoutPath": "src/session/steering.rs",
+      "area": "本轮状态与输入控制",
+      "action": "move",
+      "task": "L03"
+    },
+    {
+      "source": "src/wire.rs",
+      "blob": "c78fe5da7847928a44c2b13152d861d176b226ea",
+      "layoutPath": "src/wire.rs",
+      "area": "帧与 Schema 校验",
+      "action": "keep"
+    },
+    {
+      "source": "src/workspace.rs",
+      "blob": "ea49736568c9cabb3b98af3fa4b9122d096d7368",
+      "layoutPath": "src/driver/workspace_events.rs",
+      "area": "驱动共用事件",
+      "action": "move",
+      "task": "L02"
+    },
+    {
+      "source": "test/acp-handshake.test.mjs",
+      "blob": "fbc4ac7834a0a7ef042838fd056cd40fc8d9fe41",
+      "layoutPath": "test/acp-handshake.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/acp-replay.test.mjs",
+      "blob": "d34bbbb3978f00f490f96f84e55bd934a7bca8fc",
+      "layoutPath": "test/acp-replay.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/acp.test.mjs",
+      "blob": "dfe020332946d519e942da7483196577a5417f25",
+      "layoutPath": "test/acp.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/admission.test.mjs",
+      "blob": "92c789d352a29f761d5095986f153594cd191bd4",
+      "layoutPath": "test/admission.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/agent-bundle.test.mjs",
+      "blob": "04470f467e20702ebf34fea9eafdd58a1e4e6e88",
+      "layoutPath": "test/agent-bundle.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/agent-turns.test.mjs",
+      "blob": "69bc790071b10f017eae67660b6d10fc95f21447",
+      "layoutPath": "test/agent-turns.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/answer-versions.test.mjs",
+      "blob": "7e147ca25a1c74fab6b4989157edecfd0b72f314",
+      "layoutPath": "test/answer-versions.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/backpressure.test.mjs",
+      "blob": "6adc3d6289a175983f868fa70013dd7b895a3319",
+      "layoutPath": "test/backpressure.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/capabilities.test.mjs",
+      "blob": "aba6a6ed4df45f8b3fdfc00435f9bac3452add90",
+      "layoutPath": "test/capabilities.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/capability-registry.test.mjs",
+      "blob": "59b4d314a52bd317f4a6d865ff19b4f31e72b184",
+      "layoutPath": "test/capability-registry.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/capacity.mjs",
+      "blob": "9451cfb094c119b7a8896fc939a4220bc15aee43",
+      "layoutPath": "test/capacity.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/claude-native.mjs",
+      "blob": "24ac53f1bab1fea83d8b6382d2eecea2c5243c15",
+      "layoutPath": "test/claude-native.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/client-scope.test.mjs",
+      "blob": "5c6582a77ecd609ec042312ea6d47b83c4ff8c1f",
+      "layoutPath": "test/client-scope.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/codex-native.mjs",
+      "blob": "47fd1827f1cd7de64c17500900de71f16e1702ab",
+      "layoutPath": "test/codex-native.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/codex-pool-load.mjs",
+      "blob": "fe0e92ee22e8c1d487545fc408fb05fd73c9c75e",
+      "layoutPath": "test/codex-pool-load.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/codex-pool-retire.mjs",
+      "blob": "09dcd399ff48296fc928f8ed4a54703d4d751e5c",
+      "layoutPath": "test/codex-pool-retire.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/codex.test.mjs",
+      "blob": "c62f8f993e6df36a33cb274ed6f2dc321ff2c9e5",
+      "layoutPath": "test/codex.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/context-plan.test.mjs",
+      "blob": "e3386bb5a62bfa990c66088e410540c61c8e7fa9",
+      "layoutPath": "test/context-plan.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/context-questions.test.mjs",
+      "blob": "09ba45df7fede50c4de598154662fb54eb343176",
+      "layoutPath": "test/context-questions.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/context-store.test.mjs",
+      "blob": "b478bb4b1265dd3ce2cdcb1d97b993bd47a387ca",
+      "layoutPath": "test/context-store.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/context.test.mjs",
+      "blob": "a48dfb481a4bdd4314e3eeae1a345a36953a2a8c",
+      "layoutPath": "test/context.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/contract-parity.test.mjs",
+      "blob": "a69945c37dec39e385033e01133f97ccbba2654a",
+      "layoutPath": "test/contract-parity.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/deadlines.test.mjs",
+      "blob": "3eb924f646598f6db6914d6958a79357a2731988",
+      "layoutPath": "test/deadlines.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/deployment-probe.mjs",
+      "blob": "854895a07fc41f5249d041b5ca408efe8f3d1ecd",
+      "layoutPath": "test/deployment-probe.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/driver-spi.test.mjs",
+      "blob": "c30c7430fb63828c25809cb525100b7aa3185ae6",
+      "layoutPath": "test/driver-spi.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/dsh-event-projection.test.mjs",
+      "blob": "43e2c996f98163cf6480e1480c16fb9e7ee5a522",
+      "layoutPath": "test/dsh-event-projection.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/dsh-handoff.test.mjs",
+      "blob": "99df82a2f62dd0f5a67eecbfe552324956b187e5",
+      "layoutPath": "test/dsh-handoff.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/dsh-host.test.mjs",
+      "blob": "e6f6bbc36f1ac27dd76f6a928297181fd435b907",
+      "layoutPath": "test/dsh-host.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/dsh-steering.test.mjs",
+      "blob": "fcb7f323b9ecc5948ec9a48f853d531f80ac50a3",
+      "layoutPath": "test/dsh-steering.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/engine-isolation.test.mjs",
+      "blob": "431ba307d5ce03904b0ed792f41b611c1aee7b81",
+      "layoutPath": "test/engine-isolation.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/evidence-gates.test.mjs",
+      "blob": "c732db135a1ae3640a237ab64939eae955f47893",
+      "layoutPath": "test/evidence-gates.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/extensions.test.mjs",
+      "blob": "f512e548b8f7fd89739d60ceacada32a7d4c19a2",
+      "layoutPath": "test/extensions.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/acp-cancel-mcp.mjs",
+      "blob": "bfa10a7b6e5c48b2cfdd48e8bef55b0b8e17b350",
+      "layoutPath": "test/fixtures/acp-cancel-mcp.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/acp-mcp.mjs",
+      "blob": "dea22cc612e92312948ea18627c3ee7104d5f0a5",
+      "layoutPath": "test/fixtures/acp-mcp.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/acp-peer.mjs",
+      "blob": "43aeb69ad3d07d73a8acb9b830ac3380c566d253",
+      "layoutPath": "test/fixtures/acp-peer.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/acp-structured-mcp.mjs",
+      "blob": "7aba2cb91cc1a762a365989aba35f2bcde6360a9",
+      "layoutPath": "test/fixtures/acp-structured-mcp.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/bridge-projection.mjs",
+      "blob": "1030aabe5b2da7dfa6e333156afefcee7b85425d",
+      "layoutPath": "test/fixtures/bridge-projection.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/claude-projection.mjs",
+      "blob": "613d7b00a53c5f8b9d59f3a46a553b572c4e9a45",
+      "layoutPath": "test/fixtures/claude-projection.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/claude-settlement.mjs",
+      "blob": "639e01b76fb9fc691b093b349d3fa2d4c3e55f71",
+      "layoutPath": "test/fixtures/claude-settlement.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/codex-eviction-peer.mjs",
+      "blob": "2f48532b93c50dd8e95f034d323e18b56108815b",
+      "layoutPath": "test/fixtures/codex-eviction-peer.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/codex-peer.mjs",
+      "blob": "a0aa77fc5666ae441816efe1d7a23dea00e1d358",
+      "layoutPath": "test/fixtures/codex-peer.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/codex-probe.mjs",
+      "blob": "33467cf5a2e0bbf1da07ed584a4498de5c73a257",
+      "layoutPath": "test/fixtures/codex-probe.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/codex-unsubscribe-fault.mjs",
+      "blob": "d38ed51e8c6bba0b3ee84a13f63aebdbd969fcfa",
+      "layoutPath": "test/fixtures/codex-unsubscribe-fault.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/custom-bridge.mjs",
+      "blob": "e3363ce4f76ce8afa1d51525ef344e176dca8379",
+      "layoutPath": "test/fixtures/custom-bridge.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/dsh-projection.mjs",
+      "blob": "7974d895698b3545c5bd86d01ca0e52b1f2520e2",
+      "layoutPath": "test/fixtures/dsh-projection.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/local-read.mjs",
+      "blob": "5f33012905c8dcfb6cc2b5cf1e724a78035db1c2",
+      "layoutPath": "test/fixtures/local-read.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/model-endpoint.mjs",
+      "blob": "903910e380d20724a52b51b4ae4d3b38bf2e90b5",
+      "layoutPath": "test/fixtures/model-endpoint.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/pool-peer.mjs",
+      "blob": "7f416381b331b9e648453b80f26aa593b14957b0",
+      "layoutPath": "test/fixtures/pool-peer.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/receipt-host.mjs",
+      "blob": "31d8dd8f85d7cb70a226e5780f2ee0b653630425",
+      "layoutPath": "test/fixtures/receipt-host.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/registered-mcp.mjs",
+      "blob": "97b46fa69fe1a66e4d3f06e7bf4c109f591a5cb4",
+      "layoutPath": "test/fixtures/registered-mcp.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/responses-stream.mjs",
+      "blob": "74652f617db85a77a1275afeae3187a6b764ea36",
+      "layoutPath": "test/fixtures/responses-stream.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/result-limits.mjs",
+      "blob": "4c9b6cb62a94c8e6ea45c59403970941e0de412a",
+      "layoutPath": "test/fixtures/result-limits.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/runtime-manager-scenarios.mjs",
+      "blob": "437fd7f3048a1ac61dc9277b49f87688ad8c7cba",
+      "layoutPath": "test/fixtures/runtime-manager-scenarios.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/workflow-before-rust.json",
+      "blob": "74f99a03f4db299afdb6aa28ad3bfc0c32ec9d78",
+      "layoutPath": "test/fixtures/workflow-before-rust.json",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/fixtures/workspace-peer.mjs",
+      "blob": "ca7316e7020eebdedb2831a88454d8d56a968c5b",
+      "layoutPath": "test/fixtures/workspace-peer.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/gateway.test.mjs",
+      "blob": "ef7c31663fffd825e9afd0b8329e345caf4e5237",
+      "layoutPath": "test/gateway.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/go-gateway.test.mjs",
+      "blob": "de9ff0a8346672cafd5c403ce9335e2e88efa1e8",
+      "layoutPath": "test/go-gateway.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/host-resume-pool.test.mjs",
+      "blob": "0627e0b074d0a28bf36523534d9fdb6c4a742a78",
+      "layoutPath": "test/host-resume-pool.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/host-resume.test.mjs",
+      "blob": "20d91dbb70b4f170d4d86e966c320507620c474d",
+      "layoutPath": "test/host-resume.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/host-runtime.test.mjs",
+      "blob": "befa21995e454116169152eae9526b226f603489",
+      "layoutPath": "test/host-runtime.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/host-store.test.mjs",
+      "blob": "46efce8bf2ec0613d401714fccfd20e7d7eabeb7",
+      "layoutPath": "test/host-store.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/host-team.test.mjs",
+      "blob": "a701a5020913679eba36ef7bb822f52100ac2178",
+      "layoutPath": "test/host-team.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/kernel-server.test.mjs",
+      "blob": "651a3dc06b95219c37ddf6906539360f8309cede",
+      "layoutPath": "test/kernel-server.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/lease-deadline.test.mjs",
+      "blob": "878fdebb5274029d38e6ad37a5292c51f8e68833",
+      "layoutPath": "test/lease-deadline.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-codex.mjs",
+      "blob": "f9466163352a7079d2b94954b84d765b04054a6e",
+      "layoutPath": "test/live-codex.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-context.mjs",
+      "blob": "5e1598918805f7c9d5e1f731b9eef15104d96038",
+      "layoutPath": "test/live-context.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-engines.mjs",
+      "blob": "b2f940b4a43ece1a50a34a0b4cb8579a58f5334a",
+      "layoutPath": "test/live-engines.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-extensions.mjs",
+      "blob": "5e4d5473bc82f9700d3f99f41d74d248b7d3675f",
+      "layoutPath": "test/live-extensions.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-governance.mjs",
+      "blob": "faf38cea28a4c9d3b159e1b9248eeca6f7d38afe",
+      "layoutPath": "test/live-governance.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-host-policy.mjs",
+      "blob": "4036590c2c79c0505c6c2c04bda1b631c874b114",
+      "layoutPath": "test/live-host-policy.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-inbox.mjs",
+      "blob": "70ee83ceaa6adf9cbcdc7615c344d8c8ee4971fa",
+      "layoutPath": "test/live-inbox.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-queue.mjs",
+      "blob": "3d9772c44f41772b9d052a3cf21ede5ff8bcf2f2",
+      "layoutPath": "test/live-queue.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-scenarios.mjs",
+      "blob": "25b8de89dc2bc7ed682a66d9bc45dac7f109b5e4",
+      "layoutPath": "test/live-scenarios.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-server.mjs",
+      "blob": "22fb05d32ddaa70da42af5c2116f01b6531d2b85",
+      "layoutPath": "test/live-server.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-tool-deadline.mjs",
+      "blob": "a372fd9947da1fd5ea2d63d5921ba56a7fb8ab4f",
+      "layoutPath": "test/live-tool-deadline.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-vision.mjs",
+      "blob": "089874574e21e10e13051a209da3a49953ab06f0",
+      "layoutPath": "test/live-vision.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/live-worktree.mjs",
+      "blob": "8723a9989cbc8891bdf8492a3273ed3b4a950505",
+      "layoutPath": "test/live-worktree.mjs",
+      "area": "真实模型验收",
+      "action": "keep"
+    },
+    {
+      "source": "test/local-cli.test.mjs",
+      "blob": "b3d9482bd0db8cfa0593b4c3ca637637001eaa5e",
+      "layoutPath": "test/local-cli.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/local-mcp.test.mjs",
+      "blob": "1a2c0c37604fe02dfab8e6ac62a238d98c55c096",
+      "layoutPath": "test/local-mcp.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/mcp-registry.test.mjs",
+      "blob": "0982868bc5ebd2e851ee871aaec5bc452e443577",
+      "layoutPath": "test/mcp-registry.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/mcp-snapshot.test.mjs",
+      "blob": "6d5093a1c8eed77132cf9171911d183fd96633b1",
+      "layoutPath": "test/mcp-snapshot.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/mcp-transports.test.mjs",
+      "blob": "f81edca742bf1354be2824930b43616a6a2fdfbb",
+      "layoutPath": "test/mcp-transports.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/memory-recall.test.mjs",
+      "blob": "a5aeb3b7e132d65fc5ede26caed1fed8e208e3c3",
+      "layoutPath": "test/memory-recall.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/native-cancellation.mjs",
+      "blob": "cb68285e6fea345a78cee8837de1dbfa5fdcebfc",
+      "layoutPath": "test/native-cancellation.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/native-worktree.mjs",
+      "blob": "1e1e8f4d5d022b6a737bcc83ceced05459fe60f7",
+      "layoutPath": "test/native-worktree.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/packaged.mjs",
+      "blob": "e3a80822cdc636e198cb0f214abd7dcbded371fc",
+      "layoutPath": "test/packaged.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/preferences.test.mjs",
+      "blob": "e771bb9e9ad2cb59370dbf048199b45b6f8fa29c",
+      "layoutPath": "test/preferences.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/process-recorder.test.mjs",
+      "blob": "972896430a6ba61c60b744f99c645d9dccecb22c",
+      "layoutPath": "test/process-recorder.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/provider.test.mjs",
+      "blob": "b391d72932ee3afde1ef9e86bc5eae9c984b0189",
+      "layoutPath": "test/provider.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/public-summary.test.mjs",
+      "blob": "122216e5cb309de0b11e4650798c9120870dd35f",
+      "layoutPath": "test/public-summary.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/queue-operations.test.mjs",
+      "blob": "59ceaa3e602ec65ba14a5e00b64855e554da9d29",
+      "layoutPath": "test/queue-operations.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/receipt-recovery.test.mjs",
+      "blob": "ce4e1c4c95a67ca978fb61cdad001c098f4595d5",
+      "layoutPath": "test/receipt-recovery.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/recovery-p0.test.mjs",
+      "blob": "bfe6fafabbd50300b3539bf3ef42758fd4a65feb",
+      "layoutPath": "test/recovery-p0.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/relay-cancellation.test.mjs",
+      "blob": "74ce2b76c0e00db0b6c94a034958a8315b335eab",
+      "layoutPath": "test/relay-cancellation.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/resource-manager.test.mjs",
+      "blob": "3b1a18a6e194f251760cf6683ae0e63c2639c363",
+      "layoutPath": "test/resource-manager.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/results-bridge.test.mjs",
+      "blob": "425751e3486c16811f2981a7b5174a9273b13875",
+      "layoutPath": "test/results-bridge.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/results-worker.test.mjs",
+      "blob": "da34f385206c3b23c78f2d015747df9e72a2d490",
+      "layoutPath": "test/results-worker.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/results.test.mjs",
+      "blob": "8d55a13bec031c13e4035593dc4e8c93edb2537a",
+      "layoutPath": "test/results.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/routing-decisions.test.mjs",
+      "blob": "ead7d4d9d618229de3111ccab2dbf09857f09a2b",
+      "layoutPath": "test/routing-decisions.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-manager-scenarios.test.mjs",
+      "blob": "ba596fa3cca10779ab73ef01935885c218db0007",
+      "layoutPath": "test/runtime-manager-scenarios.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-manager.test.mjs",
+      "blob": "fda12bb1a684aedffbc17d1edd030417ec3b231a",
+      "layoutPath": "test/runtime-manager.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool-frames.test.mjs",
+      "blob": "966c0b776d99facd17d961c82964b24889440a14",
+      "layoutPath": "test/runtime-pool-frames.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool-load.mjs",
+      "blob": "cb3fc383aa5d93058da9c40a0a35e7952df77017",
+      "layoutPath": "test/runtime-pool-load.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool-native.mjs",
+      "blob": "2e8a998474540193db8793fa5ec513f004c9c2c7",
+      "layoutPath": "test/runtime-pool-native.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool-policy.test.mjs",
+      "blob": "47c2c3b4a22dfb6a630b385429e260128f69ca86",
+      "layoutPath": "test/runtime-pool-policy.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool-timeout.test.mjs",
+      "blob": "c87b59bfa36c447205c1e0d6b0b1aaf30920c3cb",
+      "layoutPath": "test/runtime-pool-timeout.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-pool.test.mjs",
+      "blob": "417d88fa76a78ce83392ddff61f3ead0d7365517",
+      "layoutPath": "test/runtime-pool.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-profile.test.mjs",
+      "blob": "7a9c558029d664b729e16fd060683603ce475289",
+      "layoutPath": "test/runtime-profile.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-route.test.mjs",
+      "blob": "4204133f6ad1f1a80fad5396b8a864d0bd5652d4",
+      "layoutPath": "test/runtime-route.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/runtime-switch.test.mjs",
+      "blob": "19f92d2c596e2fefd6a4572e4cdd8858e41db7a4",
+      "layoutPath": "test/runtime-switch.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/sdk-entrypoints.test.mjs",
+      "blob": "a9b6cbe736ac52d323731109cfb573dd58753af8",
+      "layoutPath": "test/sdk-entrypoints.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/sdk-pool.test.mjs",
+      "blob": "732c39ac0706d8c620aebeeb7da75c520f54645a",
+      "layoutPath": "test/sdk-pool.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/sdk.test.mjs",
+      "blob": "7cea13b4847931ad52ca81ac7e536be429576b81",
+      "layoutPath": "test/sdk.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/server-native.mjs",
+      "blob": "c36c60c548aa36c6e96aa9b559bfd2b8c10fbc64",
+      "layoutPath": "test/server-native.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/settlement.test.mjs",
+      "blob": "5e2f601c56d407b61439f6661324cba66c95f526",
+      "layoutPath": "test/settlement.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/single-agent.test.mjs",
+      "blob": "289bcccad5fc5924dd5ff6af52db72717cb9e636",
+      "layoutPath": "test/single-agent.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/stdio-shutdown.test.mjs",
+      "blob": "b00ac6160bb39f01ad511a4f5c57eb944b200f68",
+      "layoutPath": "test/stdio-shutdown.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/supervisor.test.mjs",
+      "blob": "17940893bab0285723ea84e29734b4ea5547c9d8",
+      "layoutPath": "test/supervisor.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/attachments.mjs",
+      "blob": "3d6dd91911398866be84e26f97a32aa5b35b7cd7",
+      "layoutPath": "test/support/attachments.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/extensions.mjs",
+      "blob": "cddf44c3e315568828354cb3ab8f9f4ee4ed445b",
+      "layoutPath": "test/support/extensions.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/go-relay.mjs",
+      "blob": "0110e9084c5152247230438c9b5e4189669c7663",
+      "layoutPath": "test/support/go-relay.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/go-runtime.mjs",
+      "blob": "8230c00fae462934c3c19626791fb4501464c145",
+      "layoutPath": "test/support/go-runtime.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/journal-restart.mjs",
+      "blob": "0e6babd128be87483b2eb93c180b00e59e80b321",
+      "layoutPath": "test/support/journal-restart.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/native-pool-faults.mjs",
+      "blob": "61a8bb6e2c0e634639451976051e202f0892cf67",
+      "layoutPath": "test/support/native-pool-faults.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/streamed-receipts.mjs",
+      "blob": "2fb8a58422ed89386d011cb1d3397a93799329a1",
+      "layoutPath": "test/support/streamed-receipts.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/worker.mjs",
+      "blob": "7c28c6555dcee12337793f3da147b62945c82955",
+      "layoutPath": "test/support/worker.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/support/workspace-context.mjs",
+      "blob": "1823c643201f714ad2c904bbd7168037d805fdb4",
+      "layoutPath": "test/support/workspace-context.mjs",
+      "area": "测试辅助与样本",
+      "action": "keep"
+    },
+    {
+      "source": "test/task-context.test.mjs",
+      "blob": "cf7fee0f57f0805761dde13e24ca6760084dc1ce",
+      "layoutPath": "test/task-context.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/telemetry-boundary.test.mjs",
+      "blob": "d8e56c512d65a25971b0b65d4e7bdfa12d2ff9f3",
+      "layoutPath": "test/telemetry-boundary.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/telemetry.test.mjs",
+      "blob": "5db5146f415451f5aad2aa95113c7f508bf45fb1",
+      "layoutPath": "test/telemetry.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/upgrade.mjs",
+      "blob": "e7d73314b80c31840db0bed5177e2e811b666ee6",
+      "layoutPath": "test/upgrade.mjs",
+      "area": "显式运行的专项测试与辅助",
+      "action": "keep"
+    },
+    {
+      "source": "test/user-context-changes.test.mjs",
+      "blob": "66f59e427d532ce6de7b896eae89329a23a80123",
+      "layoutPath": "test/user-context-changes.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/user-digest.test.mjs",
+      "blob": "ab436904743ecb0c91c2f16ca688abbe7d263baf",
+      "layoutPath": "test/user-digest.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/verify-deployment.test.mjs",
+      "blob": "704546c9a4c422ce3100e67534f019f9e2f11e9a",
+      "layoutPath": "test/verify-deployment.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/verify-engines.test.mjs",
+      "blob": "ecc82a970a98490d8b4732cc3436324f1f9dd258",
+      "layoutPath": "test/verify-engines.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/worker-frames.test.mjs",
+      "blob": "9cbd65196f83dabff11dc91091ec50f009c152c1",
+      "layoutPath": "test/worker-frames.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/worker.test.mjs",
+      "blob": "7788c0a56371ba7e66958a9d22aa1f9a5a69f542",
+      "layoutPath": "test/worker.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workflow-compatibility.test.mjs",
+      "blob": "d15266569a08968fbadd62b23e41e09660bdc8a2",
+      "layoutPath": "test/workflow-compatibility.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workflow-controls.test.mjs",
+      "blob": "7f14ad0bbc20c7059875649a2d47c98d4e44328c",
+      "layoutPath": "test/workflow-controls.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workflow-crash.test.mjs",
+      "blob": "0e98e15bc990d2ad08c824d8879bca80f18c83eb",
+      "layoutPath": "test/workflow-crash.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workflow-extension.test.mjs",
+      "blob": "dc522f7a5b1485356e4b43c4f5c1d91f5c277fc0",
+      "layoutPath": "test/workflow-extension.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workflow.test.mjs",
+      "blob": "a0b02d6d8af16f92ebdcea590254937144419d33",
+      "layoutPath": "test/workflow.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workspace-context.test.mjs",
+      "blob": "58bb6b16b9252eea62301115a328a28756db15f2",
+      "layoutPath": "test/workspace-context.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workspace-process.test.mjs",
+      "blob": "185d0000d86e689fe4b042473bc1ec8de4e23899",
+      "layoutPath": "test/workspace-process.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workspace-service.test.mjs",
+      "blob": "5518424af9c7ea15e0c58afe556bf1febd0ad332",
+      "layoutPath": "test/workspace-service.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    },
+    {
+      "source": "test/workspace-store.test.mjs",
+      "blob": "e23a7edc3c88dc0c110c7809d946be8f3635a1f1",
+      "layoutPath": "test/workspace-store.test.mjs",
+      "area": "自动化测试",
+      "action": "keep"
+    }
+  ]
+}

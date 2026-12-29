@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod relay;
+
 const SKILL_CONTENT_LIMIT: usize = 64 * 1024;
 const SKILL_INDEX_LIMIT: usize = 8 * 1024;
 
@@ -188,15 +190,7 @@ impl Definition {
         match self {
             Self::Prompt { .. } => Ok("user-prompt"),
             Self::Tool { .. } if has("callback-tools") => Ok("callback"),
-            Self::Tool { .. }
-                if matches!(backend, "claude" | "acp-v1")
-                    && has("mcp")
-                    && policy.capabilities.iter().any(|x| x == "callback-tools")
-                    && (backend != "claude" || has("approval"))
-                    && !policy.mcp_servers.contains_key(HOST_SERVER) =>
-            {
-                Ok("host-mcp")
-            }
+            Self::Tool { .. } if can_relay(backend, cap, policy) => Ok("host-mcp"),
             Self::Mcp { server, .. }
                 if has("mcp")
                     && (backend != "claude" || has("approval"))
@@ -217,6 +211,15 @@ impl Definition {
         }
     }
 }
+fn can_relay(backend: &str, cap: &[String], policy: &Policy) -> bool {
+    let has = |s: &str| cap.iter().any(|x| x == s);
+    matches!(backend, "claude" | "acp-v1")
+        && has("mcp")
+        && policy.capabilities.iter().any(|x| x == "callback-tools")
+        && (backend != "claude" || has("approval"))
+        && !policy.mcp_servers.contains_key(HOST_SERVER)
+}
+
 fn skill_file(path: &Path) -> Result<()> {
     ensure!(
         path.is_absolute()

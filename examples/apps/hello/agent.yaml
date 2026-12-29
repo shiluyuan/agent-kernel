@@ -1,0 +1,4 @@
+apiVersion: agent.app/v1
+id: hello
+version: 1.0.0
+profileRef: local-demo

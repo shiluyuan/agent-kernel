@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { privateDir } from "./support/temp-dir.mjs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import { endpoint } from "./fixtures/model-endpoint.mjs";
 
 async function bridge(t, backend, origin, dshHome) {
-  const root = await mkdtemp(join(tmpdir(), "kernel-sdk-pool-"));
+  const root = await privateDir("kernel-sdk-pool-");
   const cwd = join(root, "workspace");
   await mkdir(cwd);
   const child = spawn(
@@ -323,7 +323,7 @@ test(
 
 test("DSH reports an interrupted ownership wait without retiring a healthy pool", { timeout: 30000 }, async (t) => {
   const { createHandoff } = await import("../bridges/sdk-node/dsh-handoff.mjs");
-  const home = await mkdtemp(join(tmpdir(), "kernel-writer-"));
+  const home = await privateDir("kernel-writer-");
   const model = await localModel(t);
   const open = await bridge(t, "dsh", model.origin, home);
   const owner = await createHandoff(home);
@@ -393,6 +393,15 @@ test("DSH release revokes old stream and callback keys even when the same sessio
     callId: "same",
     input: "value",
   };
+  const injection = { sessionId, clientRequestIds: ["current"] };
+  second.inject({ clientRequestId: "current", text: "new generation" });
+  for (const action of ["step", "apply"]) {
+    assert.equal(await post("v1/inject/" + action, injection), 404);
+    assert.equal(await post("v1/inject/" + action, { ...injection, key: first.key }), 404);
+  }
+  assert.equal(second.injectionStep().length, 1);
+  assert.equal(await post("v1/inject/apply", { ...injection, key: second.key }), 200);
+  assert.deepEqual(second.injectionStep(), []);
   assert.equal(await post("call", { ...callback, key: first.key }), 404);
   assert.equal(await post("call", callback), 404);
   assert.equal(

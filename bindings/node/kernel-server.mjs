@@ -1,16 +1,15 @@
 // One trusted, immutable route. Admission, session affinity, engine selection
 // and idle eviction are all performed by the Rust server after run.start.
-import { connect } from "./runtime-connection.mjs";
+import { connect, wire } from "./runtime-connection.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   error,
   createMultiplexWorker,
-  runtimeLimit,
-  maxIdleLimit,
+  configuration,
   workerExecutionMs,
 } from "./runtime-pool.mjs";
-import { serverChannelReserve, serverLimits } from "./protocol.generated.mjs";
+import { serverChannelReserve } from "./protocol.generated.mjs";
 
 export function kernelServer(
   createClient,
@@ -24,23 +23,14 @@ export function kernelServer(
   const bin = resolve(binary);
   const argv = ["server", "--stdio", "--config", path];
   if (sessionOnly) argv.push("--session-only");
-  for (const [name, value] of Object.entries(options)) {
-    if (!Object.hasOwn(serverLimits, name))
-      throw TypeError("Unknown server option " + name);
-    if (value === undefined) continue;
-    runtimeLimit(name, value, "Invalid server limit " + name);
-    argv.push(serverLimits[name].flag, String(value));
-  }
-  maxIdleLimit(options, options.maxWorkers ?? serverLimits.maxWorkers.default);
+  const { flags, channels } = configuration(options, true);
+  argv.push(...flags);
   // A single startup read for the outer transport watchdog. No reads,
   // environment hashing or execution/history copies on subsequent turns.
   const seconds = JSON.parse(readFileSync(path, "utf8")).timeoutSeconds;
   const executionMs = workerExecutionMs(seconds, "Invalid timeoutSeconds");
   const route = { bin, path, env: { ...env }, executionMs, reportAdmission: true };
-  const capacity =
-    (options.maxActive ?? serverLimits.maxActive.default) +
-    (options.maxPending ?? serverLimits.maxPending.default) +
-    serverChannelReserve;
+  const capacity = channels + serverChannelReserve;
   const exit = Promise.withResolvers();
   let worker, closing;
   const transport = {
@@ -61,26 +51,11 @@ export function kernelServer(
       };
       return structuredClone(await worker.stats());
     },
-    async createClient({
-      commitEvent,
-      invokeTool,
-      requestTimeoutMs,
-      toolTimeoutMs,
-      closeTimeoutMs,
-      ...extra
-    }) {
-      if (Object.keys(extra).length)
+    async createClient(input) {
+      const options = { ...input };
+      if (Object.keys(options).some(key => !wire().clientFields.includes(key)))
         throw TypeError("A server client cannot override its trusted route");
-      return createClient({
-        binary: bin,
-        config: path,
-        runtimePool: transport,
-        commitEvent,
-        invokeTool,
-        requestTimeoutMs,
-        toolTimeoutMs,
-        closeTimeoutMs,
-      });
+      return createClient({ ...options, binary: bin, config: path, runtimePool: transport });
     },
     close() {
       if (!closing) {

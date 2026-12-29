@@ -1,46 +1,31 @@
 import { localCli } from "./local-cli.mjs";
-import { createDecider } from "../../bindings/host/rust-policy.mjs";
+import { createDecider, decide as policy } from "../../bindings/host/rust-policy.mjs";
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
-import { field, tag } from "./bridge-channel.mjs";
+import { ask, field, promptContent, tag, visibleText } from "./bridge-channel.mjs";
 
-const label = (v) => typeof v === "string" && v.trim()
-  ? field(v.slice(0, 512).toWellFormed()) : undefined;
+const scalar = {
+  field, tag,
+  label: (v) => typeof v === "string" && v.trim()
+    ? field(v.slice(0, 512).toWellFormed()) : undefined,
+  flag: (v) => v === true || undefined,
+  seconds(v) {
+    const n = Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined;
+    return Number.isSafeInteger(n) ? n : undefined;
+  },
+};
 
-function activity(packet, out, sessionId) {
-  const callId = field(packet.tool_use_id);
-  if (packet.type === "tool_progress") {
-    if (!callId) return;
-    const elapsed = packet.elapsed_time_seconds;
-    const seconds = Number.isFinite(elapsed) && elapsed >= 0
-      ? Math.round(elapsed) : undefined;
-    return out.claude(sessionId, "tool_progress", {
-      callId,
-      description: label(packet.description),
-      toolName: label(packet.tool_name),
-      elapsedSeconds: Number.isSafeInteger(seconds) ? seconds : undefined,
-    });
+function activity(packet, out, sessionId, schema) {
+  const type = packet.type === "tool_progress" ? packet.type : packet.subtype;
+  if (typeof type !== "string" || !Object.hasOwn(schema, type) ||
+      (type === "tool_progress" && packet.type !== type)) return;
+  const { required, fields } = schema[type];
+  const data = {};
+  for (const key of Object.keys(fields)) {
+    const [source, format] = fields[key];
+    data[key] = scalar[format](packet[source]);
   }
-  const taskId = field(packet.task_id);
-  if (!taskId) return;
-  switch (packet.subtype) {
-    case "task_started":
-      return out.claude(sessionId, packet.subtype, {
-        taskId,
-        agentId: field(packet.subagent_type),
-        background: packet.is_backgrounded === true || undefined,
-      });
-    case "task_progress":
-      return out.claude(sessionId, packet.subtype, {
-        taskId, callId,
-        description: label(packet.description),
-        lastToolName: label(packet.last_tool_name),
-      });
-    case "task_notification":
-      return out.claude(sessionId, packet.subtype, {
-        taskId, status: tag(packet.status),
-      });
-  }
+  if (data[required]) return out.claude(sessionId, type, data);
 }
 
 // Project only displayable tool content. SDK metadata, thinking blocks and
@@ -61,12 +46,9 @@ function toolOutput(content) {
   return blocks;
 }
 
-function finish(packet) {
+function finish(packet, keys) {
   const usage = {};
-  for (const key of [
-    "input_tokens", "output_tokens",
-    "cache_read_input_tokens", "cache_creation_input_tokens",
-  ]) {
+  for (const key of keys) {
     const value = packet.usage?.[key];
     if (Number.isSafeInteger(value) && value >= 0) usage[key] = value;
   }
@@ -81,6 +63,7 @@ function finish(packet) {
 async function openQuery(config) {
   if (config.claudeProjection !== 1)
     throw Error("Claude requires worker projection v1");
+  const sdk = policy("routing", "sdk.claude");
   let output, settlement;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
@@ -118,29 +101,11 @@ async function openQuery(config) {
       },
     };
   }
-  const promptQueue = [];
-  let wakePrompts, closed = false;
-  function enqueuePrompt(content) {
-    if (closed) return { state: "rejected" };
-    promptQueue.push(content);
-    wakePrompts?.();
-    wakePrompts = undefined;
-    return { state: "deferred" };
-  }
-  async function* prompts() {
-    while (true) {
-      while (!promptQueue.length && !closed)
-        await new Promise((resolve) => (wakePrompts = resolve));
-      if (closed && !promptQueue.length) return;
-      const content = promptQueue.shift();
-      yield {
-        type: "user",
-        session_id: sessionId,
-        message: { role: "user", content },
-        parent_tool_use_id: null,
-      };
-    }
-  }
+  let prompts;
+  const prompt = new ReadableStream({
+    start(controller) { prompts = controller; },
+    cancel() { prompts = undefined; },
+  }).values();
   const options = {
     pathToClaudeCodeExecutable: localCli("claude"),
     cwd: config.cwd,
@@ -149,20 +114,14 @@ async function openQuery(config) {
     effort: config.reasoningEffort ?? undefined,
     abortController,
     ...(config.nativeSessionId ? { resume: sessionId } : { sessionId }),
-    settingSources: [],
-    tools: [],
+    ...sdk.options,
     mcpServers: config.mcpServers,
-    mcpServersDelivery: "initialize",
-    strictMcpConfig: true,
-    includePartialMessages: true,
     ...(config.capabilities.includes("prompt-injection") && {
       hooks: {
         UserPromptSubmit: [{ hooks: [addContext] }],
         PostToolBatch: [{ hooks: [addContext] }],
       },
     }),
-    permissionMode: "default",
-    persistSession: true,
     ...(config.systemPrompt ? { systemPrompt: config.systemPrompt } : {}),
     async canUseTool(name, input, ctx) {
       const out = output;
@@ -180,38 +139,25 @@ async function openQuery(config) {
         ctx.signal.aborted
       )
         return deny("Tool not authorized");
-      const requestId = "claude-" + ctx.toolUseID;
-      const expire = () => out.expire("approval", requestId).catch(() => {});
-      ctx.signal.addEventListener("abort", expire, { once: true });
       try {
-        const reply = await out.ask("approval", {
-          requestId,
+        const reply = await ask(out, "approval", ctx.signal, {
+          requestId: "claude-" + ctx.toolUseID,
           callId: ctx.toolUseID,
           title: name,
-          options: [
-            {
-              id: "allow",
-              label: "Allow once",
-              effect: "allow",
-              scope: "once",
-            },
-            { id: "deny", label: "Deny", effect: "deny", scope: "once" },
-          ],
+          options: sdk.approval,
         });
         return reply.optionId === "allow" && !ctx.signal.aborted
           ? { behavior: "allow", updatedInput: input }
           : deny("Denied");
       } catch {
         return deny("Approval unavailable");
-      } finally {
-        ctx.signal.removeEventListener("abort", expire);
       }
     },
   };
-  const queryHandle = query({ prompt: prompts(), options });
+  const queryHandle = query({ prompt, options });
   function close() {
-    closed = true;
-    wakePrompts?.();
+    prompts?.close();
+    prompts = undefined;
     abortController.abort();
     queryHandle.close();
   }
@@ -233,7 +179,7 @@ async function openQuery(config) {
     injectPrompt(text, clientRequestId) {
       if (typeof text !== "string" || !text.trim() || !clientRequestId)
         throw Error("Invalid prompt injection");
-      if (closed || !output || !config.capabilities.includes("prompt-injection"))
+      if (!prompts || !output || !config.capabilities.includes("prompt-injection"))
         return { state: "rejected" };
       if (!submitted.has(clientRequestId)) inbox.set(clientRequestId, text);
       return { state: "deferred" };
@@ -255,11 +201,13 @@ async function openQuery(config) {
               source: { type: "base64", media_type: b.mimeType, data: b.data },
             },
       );
-      enqueuePrompt(
-        blocks.length
-          ? [...(prompt ? [{ type: "text", text: prompt }] : []), ...blocks]
-          : prompt,
-      );
+      if (!prompts) throw Error("Claude prompt stream closed");
+      prompts.enqueue({
+        type: "user",
+        session_id: sessionId,
+        message: { role: "user", content: promptContent(prompt, blocks) },
+        parent_tool_use_id: null,
+      });
       let accepted = false;
       const decide = settlement;
       function project(op, data) {
@@ -273,7 +221,7 @@ async function openQuery(config) {
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
         if (packet.type === "system" || packet.type === "tool_progress") {
-          await activity(packet, out, sessionId);
+          await activity(packet, out, sessionId, sdk.activity);
           continue;
         }
         // Child assistant packets can repeat the parent turn's visible text.
@@ -306,19 +254,16 @@ async function openQuery(config) {
           }
           if (packet.error && msg.model === "<synthetic>") {
             decide("claude.retry");
-            const code = typeof packet.error === "string" &&
-              /^[a-z_]{1,64}$/.test(packet.error) ? packet.error : "unknown";
+            const code = sdk.errors.includes(packet.error) ? packet.error : "unknown";
             await out.claude(sessionId, "api_error", { code });
             continue;
           }
           // Only public text crosses the settlement boundary. Tools keep
           // their own path and may be ready before the final text block.
-          const text = msg.content
-            .filter((b) => b.type === "text" && typeof b.text === "string")
-            .map((b) => b.text);
-          if (text.length)
+          const text = visibleText(msg.content);
+          if (text !== undefined)
             await project("claude.text", {
-              id: field(msg.id), uuid: field(packet.uuid), text: text.join(""),
+              id: field(msg.id), uuid: field(packet.uuid), text,
             });
           for (const b of msg.content)
             if (b.type === "tool_use") {
@@ -344,7 +289,7 @@ async function openQuery(config) {
         } else if (packet.type === "result") {
           for (const id of inbox.keys()) await out.injection(id, "rejected");
           inbox.clear();
-          const result = finish(packet);
+          const result = finish(packet, sdk.usage);
           if (!decide("claude.finish", {
             subtype: result.claudeSubtype,
             isError: result.isError,

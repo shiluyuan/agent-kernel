@@ -3,115 +3,9 @@
 pub use crate::policy::contracts::Phase;
 use crate::policy::contracts::{EARLY, PHASE_ERRORS, PHASES, QUESTION_KINDS, TRANSITIONS};
 use anyhow::Result;
-use serde::Serialize;
 use serde_json::{Value, json};
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DriverDescriptor {
-    pub backend: &'static str,
-    pub session_strategy: &'static str,
-    pub resume: &'static str,
-    /// Direct execution capabilities, before deployment policy or negotiation.
-    pub native: &'static [&'static str],
-    /// Optional routes via a host RPC, explicit instruction injection or MCP.
-    pub adapters: &'static [&'static str],
-}
-
-pub const DRIVERS: &[DriverDescriptor] = &[
-    DriverDescriptor {
-        backend: "codex",
-        session_strategy: "shared",
-        resume: "native",
-        native: &[
-            "approval",
-            "interaction",
-            "native-resume",
-            "system-prompt",
-            "steer",
-            "prompt-injection",
-            "image-input",
-            "file-diffs",
-            "terminal-output",
-            "skills",
-            "callback-tools",
-            "mcp",
-            "stream",
-        ],
-        adapters: &[],
-    },
-    DriverDescriptor {
-        backend: "claude",
-        session_strategy: "session",
-        resume: "native",
-        native: &[
-            "image-input",
-            "approval",
-            "native-resume",
-            "system-prompt",
-            "prompt-injection",
-            "mcp",
-            "stream",
-        ],
-        adapters: &["host-mcp", "instructions"],
-    },
-    DriverDescriptor {
-        backend: "dsh",
-        session_strategy: "shared",
-        resume: "native",
-        native: &[
-            "mcp",
-            "image-input",
-            "native-resume",
-            "interaction",
-            "system-prompt",
-            "prompt-injection",
-            "callback-tools",
-            "stream",
-        ],
-        adapters: &["instructions"],
-    },
-    DriverDescriptor {
-        backend: "acp-v1",
-        session_strategy: "ephemeral",
-        resume: "native",
-        native: &[
-            "session-options",
-            "image-input",
-            "file-diffs",
-            "approval",
-            "native-resume",
-            "mcp",
-            "stream",
-        ],
-        adapters: &["host-mcp", "instructions"],
-    },
-    DriverDescriptor {
-        backend: "acp-v2",
-        session_strategy: "ephemeral",
-        resume: "none",
-        native: &["stream"],
-        adapters: &["instructions"],
-    },
-    DriverDescriptor {
-        backend: "bridge-v1",
-        session_strategy: "ephemeral",
-        resume: "replay",
-        native: &[
-            "stream",
-            "native-resume",
-            "interaction",
-            "approval",
-            "callback-tools",
-            "system-prompt",
-            "mcp",
-            "image-input",
-            "file-diffs",
-            "terminal-output",
-        ],
-        adapters: &["instructions"],
-    },
-];
+pub use crate::decisions::assembly::{DRIVERS, DriverDescriptor};
 
 /// Only drivers compiled into this worker may be selected.
 pub fn driver(backend: &str) -> Option<&'static DriverDescriptor> {
@@ -130,38 +24,7 @@ impl Phase {
 
 /// Native failure cannot turn into success. Incomplete cleanup may only
 /// downgrade the result to interrupted.
-pub(crate) fn can_close(native: &str, outcome: &Value) -> bool {
-    outcome == native || outcome == "interrupted"
-}
-
-impl DriverDescriptor {
-    /// The public v1 host registry also includes capabilities made available
-    /// via adapters. These are never added to the native policy allow-list.
-    fn host_capabilities(&self) -> Vec<&'static str> {
-        let mut result: Vec<_> = self
-            .native
-            .iter()
-            .copied()
-            .filter(|key| {
-                matches!(
-                    *key,
-                    "stream" | "approval" | "mcp" | "callback-tools" | "skills" | "steer"
-                )
-            })
-            .collect();
-        result.push("cancel");
-        if self.resume == "native" {
-            result.push("resume");
-        }
-        if self.adapters.contains(&"host-mcp") {
-            result.push("callback-tools");
-        }
-        if self.adapters.contains(&"instructions") {
-            result.push("skills");
-        }
-        result
-    }
-}
+pub use crate::decisions::ledger::can_close;
 
 /// Stable export independent of local feature flags. Deployed availability
 /// comes from kernel.catalog and run.preview, never from the static manifest.
@@ -202,3 +65,6 @@ pub fn manifest() -> Value {
         "evidence":crate::evidence::manifest(), "questionKinds":QUESTION_KINDS,
     })
 }
+
+/// Check v1 messages with the same schemas used by the Worker.
+pub use crate::wire::{FRAME_LIMIT, params, read_frame, result, runtime};

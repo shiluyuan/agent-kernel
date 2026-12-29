@@ -1,5 +1,7 @@
 # Agent Kernel 开发文档
 
+[Rust Host 快速开始](applications/quickstart.md) · [离线安装](managed-install.md) · [原生工单验收](native-host.md) · [可移植历史](portable-host.md) · [驱动接入](drivers/README.md) · [代码位置](code-layout.md) · [DeepSeek 与 Luna 实机结果](compat/live-models.md) · [已验证能力与限制](compat/coverage.md)
+
 [执行预检](run-preview.md) · [会话切换与历史预算](context-plan.md) · [Rust 宿主持久化日志](rust-recovery.md)
 
 [Rust 常驻服务与资源预算](kernel-server.md) · 单一可信配置可由 Rust 调度多组引擎进程。

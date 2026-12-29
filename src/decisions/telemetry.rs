@@ -12,6 +12,46 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 const LIMIT: usize = 1024;
+const SCOPE: &str = "Different execution lease or invalid event scope";
+
+fn trace_result(outcome: Value) -> Value {
+    match outcome.as_str() {
+        Some("scope") => json!({"range":SCOPE}),
+        Some("gap") => json!({"range":"Missing runtime event"}),
+        Some("closed") => json!({"range":"Event after run.closed"}),
+        _ if outcome.is_boolean() => outcome,
+        _ => json!({"type":"Invalid runtime event or time"}),
+    }
+}
+
+/// Read only these facts from untrusted events. The projection distinguishes
+/// missing values from malformed counts without serializing the raw payload.
+pub fn schema() -> Value {
+    let counts = meter::FIELDS
+        .iter()
+        .map(|k| ((*k).to_owned(), json!("count")))
+        .collect::<Value>();
+    let mut usage = counts.clone();
+    usage["contextUsed"] = "present".into();
+    usage["contextLimit"] = "present".into();
+    json!({
+        "init":{"model":"optional","price":{"model":512,"currency":3,"version":64,"perMillion":"rates"},
+            "sessionBaseline":counts},
+        "identity":{"executionId":512,"sessionId":512,"epoch":512,"runId":"optional"},
+        "usage":{"observationId":512,"revision":"integer","model":"optional","mode":16,"scope":16,"counts":usage},
+        "rates":meter::FIELDS,
+        "events":{
+            "execution.prepared":{"backend":crate::decisions::assembly::DRIVERS.iter().map(|d| d.backend).collect::<Vec<_>>()},
+            "message.delta":"message","message.completed":"message",
+            "tool.started":"tool","tool.completed":"tool",
+            "diagnostic":{"severity":["info","warning","error"]},
+            "usage.observed":"usage",
+            "run.closed":{"outcome":"outcomes","cleanup":"cleanups"}
+        },
+        "scopeError":SCOPE,
+        "summaries":{"fields":["visibility","messageId","text"],"events":["reasoning.delta","reasoning.completed"]}
+    })
+}
 
 fn valid_id(value: &Value) -> Option<&str> {
     value.as_str().filter(|id| {
@@ -109,9 +149,16 @@ impl State {
 
     pub fn call(&mut self, op: &str, arg: Value) -> Result<Value> {
         match op {
-            "init" => {
+            "init" | "trace" => {
+                if op == "trace"
+                    && !arg["started"].is_null()
+                    && !arg["started"].as_f64().is_some_and(|t| t >= 0.0)
+                {
+                    return Ok(json!({"type":"Invalid host start time"}));
+                }
                 let meter = match meter::Meter::new(&arg) {
                     Ok(meter) => meter,
+                    Err(error) if op == "trace" => return Ok(json!({"type":error})),
                     Err(error) => return Ok(error.into()),
                 };
                 let mut trace = Box::<trace::Trace>::default();
@@ -126,6 +173,7 @@ impl State {
                 view.limit = limit as usize;
                 self.view = Projection::Process(view);
             }
+            "traceEvent" => return Ok(trace_result(self.observe(&arg))),
             "observe" => return Ok(self.observe(&arg)),
             "snapshot" => {
                 return Ok(match &self.view {
@@ -160,4 +208,21 @@ impl State {
         }
         Ok(true.into())
     }
+}
+
+#[test]
+fn trace_errors_preserve_cursor_and_type() {
+    let mut state = State::default();
+    assert_eq!(
+        state.call("trace", json!({"started":false})).unwrap()["type"],
+        "Invalid host start time"
+    );
+    assert_eq!(state.call("trace", json!({})).unwrap(), true);
+    let mut event = json!({"sequence":"2","epoch":"e","executionId":"x","sessionId":"s"});
+    assert_eq!(
+        state.call("traceEvent", event.clone()).unwrap()["range"],
+        "Missing runtime event"
+    );
+    event["sequence"] = "1".into();
+    assert_eq!(state.call("traceEvent", event).unwrap(), true);
 }

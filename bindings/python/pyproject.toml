@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-kernel-managed"
+version = "0.1.0"
+description = "Asyncio client for the Agent Kernel managed Host v1"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+readme = "README.md"
+dependencies = []
+
+[tool.setuptools]
+packages = ["agent_kernel"]
+
+[tool.setuptools.package-data]
+agent_kernel = ["py.typed"]

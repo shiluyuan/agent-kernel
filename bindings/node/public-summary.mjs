@@ -1,19 +1,16 @@
 import { bindSource, dataString, eventFacts, validateSource } from "./event-scope.mjs";
+import { isRecord, wire } from "./runtime-connection.mjs";
 import { createDecider } from "./rust-policy.mjs";
 
 // Keep native thinking, tool arguments, accessors and extra payload keys
 // outside the projection. Send at most the preview and one overflow unit.
 export function publicFragment(event) {
-  if (
-    event.scope !== "run" ||
-    (event.type !== "reasoning.delta" && event.type !== "reasoning.completed")
-  )
-    return;
+  const { fields, events } = wire().telemetry.summaries;
+  if (event.scope !== "run" || !events.includes(event.type)) return;
   const data = event.data;
-  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  if (!isRecord(data)) return;
   const keys = Object.keys(data);
-  if (keys.length !== 3 || !keys.every((key) => ["visibility", "messageId", "text"].includes(key)))
-    return;
+  if (keys.length !== fields.length || !keys.every(key => fields.includes(key))) return;
   const own = (key) => Object.getOwnPropertyDescriptor(data, key)?.value;
   if (own("visibility") !== "public-summary") return;
   const messageId = dataString(own("messageId"));

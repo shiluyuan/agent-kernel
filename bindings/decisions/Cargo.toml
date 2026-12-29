@@ -9,6 +9,12 @@ publish = false
 path = "wasm.rs"
 crate-type = ["cdylib"]
 
+[features]
+default = ["host", "node"]
+host = ["gateway"]
+node = []
+gateway = []
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -18,7 +24,9 @@ regex = "1"
 unicode-segmentation = "1"
 
 [profile.release]
-opt-level = "s"
+# Both standalone npm packages embed the shared policy module.
+opt-level = "z"
+codegen-units = 1
 lto = true
 panic = "abort"
 strip = true

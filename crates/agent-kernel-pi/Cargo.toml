@@ -1,0 +1,18 @@
+[package]
+name = "agent-kernel-pi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["process", "io-util", "io-std", "rt", "signal", "macros", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 0

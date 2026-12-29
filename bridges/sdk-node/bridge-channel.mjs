@@ -10,6 +10,32 @@ export const field = (v, max = 512) =>
     ? v : undefined;
 export const tag = (v) => v == null ? undefined : field(v, 64) ?? "unknown";
 
+// Stop waiting when the SDK drops a request, even on a warm worker.
+export async function ask(out, kind, signal, data) {
+  const expire = async () => {
+    try { await out.expire(kind, data.requestId); } catch {}
+  };
+  signal.addEventListener("abort", expire, { once: true });
+  try {
+    return await out.ask(kind, data);
+  } finally {
+    signal.removeEventListener("abort", expire);
+  }
+}
+
+export function promptContent(text, blocks) {
+  if (!blocks.length) return text;
+  return text ? [{ type: "text", text }, ...blocks] : blocks.slice();
+}
+
+// An explicit empty text block can settle a message. A tool-only block cannot.
+export function visibleText(blocks) {
+  const texts = (blocks ?? [])
+    .filter((b) => b.type === "text" && typeof b.text === "string")
+    .map((b) => b.text);
+  return texts.length ? texts.join("") : undefined;
+}
+
 // Callback identities are local to a Rust execution, including on a warm runtime.
 export function createChannel(send) {
   const pending = new Map();

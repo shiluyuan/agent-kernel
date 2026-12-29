@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:shiluyuan:agent-kernel:managed-host:1",
+  "title": "Managed Agent Kernel Host stdio v1",
+  "description": "One UTF-8 JSON object per LF, at most 2097152 bytes excluding LF. Initialize once before other calls. One app and identity domain per connection. IDs are unique, replies can interleave. Validate the matched result against result.<method>. Close stdin to drain. No implicit retries.",
+  "$defs": {
+    "id": {"type":"string","minLength":1,"maxLength":128,"not":{"pattern":"^host:"}},
+    "reverseId": {"type":"string","pattern":"^host:[A-Za-z0-9-]+$","maxLength":128},
+    "ref": {"type":"string","minLength":1,"maxLength":512,"pattern":"\\S","not":{"pattern":"\\u0000"}},
+    "digest": {"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "cursor": {"type":"integer","minimum":0,"maximum":18446744073709551615},
+    "names": {"type":"array","items":{"$ref":"#/$defs/ref"},"uniqueItems":true},
+    "run": {
+      "type":"object","additionalProperties":false,
+      "properties":{"sessionId":{"$ref":"#/$defs/ref"},"runId":{"$ref":"#/$defs/ref"},"cursor":{"$ref":"#/$defs/cursor"},"created":{"type":"boolean"}},
+      "required":["sessionId","runId","cursor","created"]
+    },
+    "event": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "id":{"type":"string","minLength":1},"version":{"const":1},
+        "createdAt":{"type":"string","format":"date-time"},
+        "sessionId":{"$ref":"#/$defs/ref"},"runId":{"$ref":"#/$defs/ref"},
+        "sequence":{"$ref":"#/$defs/cursor","minimum":1},
+        "type":{"$ref":"#/$defs/ref"},"data":{"type":"object"}
+      },
+      "required":["id","version","createdAt","sessionId","runId","sequence","type","data"]
+    },
+    "action": {"oneOf":[
+      {"type":"object","additionalProperties":false,"properties":{"type":{"const":"cancel"}},"required":["type"]},
+      {"type":"object","additionalProperties":false,"properties":{"type":{"const":"approval"},"requestId":{"$ref":"#/$defs/ref"},"optionId":{"$ref":"#/$defs/ref"}},"required":["type","requestId","optionId"]},
+      {"type":"object","additionalProperties":false,"properties":{"type":{"const":"answer"},"requestId":{"$ref":"#/$defs/ref"},"answers":{"type":"object","minProperties":1,"additionalProperties":{"oneOf":[{"type":"string"},{"type":"array","items":{"type":"string"},"uniqueItems":true}]}}},"required":["type","requestId","answers"]}
+    ]},
+    "params.initialize":{
+      "type":"object","additionalProperties":false,
+      "properties":{"version":{"const":1},"tools":{"$ref":"#/$defs/names"},"hooks":{"$ref":"#/$defs/names"}},
+      "required":["version"]
+    },
+    "params.preview":{"type":"object","additionalProperties":false},
+    "params.open":{
+      "type":"object","additionalProperties":false,
+      "properties":{"sessionId":{"$ref":"#/$defs/ref"},"requestId":{"$ref":"#/$defs/ref"},"input":{"type":"string","maxLength":65536,"pattern":"\\S","description":"Host also enforces the UTF-8 byte length."}},
+      "required":["sessionId","requestId","input"]
+    },
+    "params.result":{"type":"object","additionalProperties":false,"properties":{"run":{"$ref":"#/$defs/run"}},"required":["run"]},
+    "params.watch":{
+      "type":"object","additionalProperties":false,
+      "properties":{"run":{"$ref":"#/$defs/run"},"after":{"$ref":"#/$defs/cursor","description":"Exclusive public cursor. Zero starts at the original opening cursor."}},
+      "required":["run","after"]
+    },
+    "params.control":{
+      "type":"object","additionalProperties":false,
+      "properties":{"run":{"$ref":"#/$defs/run"},"commandId":{"$ref":"#/$defs/ref"},"action":{"$ref":"#/$defs/action"}},
+      "required":["run","commandId","action"]
+    },
+    "params.invoke":{
+      "type":"object","additionalProperties":false,
+      "properties":{"kind":{"enum":["hook","tool"]},"name":{"$ref":"#/$defs/ref"},"arguments":{"type":"object"}},
+      "required":["kind","name","arguments"]
+    },
+    "result.initialize":{
+      "type":"object","additionalProperties":false,
+      "properties":{"version":{"const":1},"appDigest":{"$ref":"#/$defs/digest"},"features":{"$ref":"#/$defs/names"}},
+      "required":["version","appDigest","features"]
+    },
+    "result.preview":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "definition":{"type":"object","properties":{"appDigest":{"$ref":"#/$defs/digest"}},"required":["appDigest","id","version","profileRef"]},
+        "revision":{"$ref":"#/$defs/digest"},
+        "profiles":{"type":"object","required":["primary"],"additionalProperties":{
+          "type":"object","additionalProperties":false,"required":["worker","capabilities"],
+          "properties":{"worker":{"type":"object","properties":{"valid":{"const":true}},"required":["valid","backend","capabilities"]},
+            "capabilities":{"type":"object","description":"See capability-report.schema.json","required":["profileRef","backend","revisions","items","decision","canSendBusinessInput"]}}
+        }}
+      },
+      "required":["definition","revision","profiles"]
+    },
+    "result.open":{"$ref":"#/$defs/run"},
+    "result.result":{
+      "type":"object","additionalProperties":false,
+      "properties":{"runId":{"$ref":"#/$defs/ref"},"status":{"enum":["succeeded","cancelled","failed","interrupted"]},"text":{"type":"string"},"cursor":{"$ref":"#/$defs/cursor"}},
+      "required":["runId","status","text","cursor"]
+    },
+    "result.watch":{
+      "type":"object","additionalProperties":false,
+      "properties":{"events":{"type":"array","items":{"$ref":"#/$defs/event"},"maxItems":64},"cursor":{"$ref":"#/$defs/cursor"},"done":{"type":"boolean"}},
+      "required":["events","cursor","done"]
+    },
+    "result.control":{"oneOf":[
+      {"type":"object","additionalProperties":false,"properties":{"state":{"enum":["requested","already_closed"]}},"required":["state"]},
+      {"type":"object","additionalProperties":false,"properties":{"accepted":{"const":true}},"required":["accepted"]},
+      {"type":"object","additionalProperties":false,"properties":{"duplicate":{"const":true}},"required":["duplicate"]}
+    ]},
+    "result.invoke":{"description":"Tool-specific JSON or a hook decision. The Host revalidates against its trusted binding."},
+    "errorCode":{"enum":[
+      "CONFLICT","REQUEST_CONFLICT","BUSY","BAD_CURSOR","BAD_CURSOR_OR_RUN","VERSION_MISMATCH",
+      "POLICY_DENIED","INVALID_INPUT","PROFILE_REVISION_CHANGED","BINDING_MISSING","DENIED","PROFILE_MISMATCH",
+      "INVALID_ACTION","BACKPRESSURE","INSUFFICIENT_CAPACITY","HOOK_DENIED","APPROVAL_REQUIRED","NOT_FOUND","NOT_ACTIVE",
+      "INVALID_REQUEST","UNSUPPORTED_ACTION","INVALID_DEFINITION","DRAINING","ANSWER_LIMIT","STALE_LEASE","HOOK_INVALID",
+      "SKILL_DEPENDENCY_MISSING","PREVIEW_DENIED","unsupported_capability","policy_denied","probe_required","revision_changed","HOST_ERROR"
+    ]},
+    "request":{
+      "type":"object","additionalProperties":false,"required":["id","method","params"],
+      "properties":{"id":{"$ref":"#/$defs/id"},"method":{"type":"string"},"params":{"type":"object"}},
+      "oneOf":[
+        {"properties":{"method":{"const":"initialize"},"params":{"$ref":"#/$defs/params.initialize"}}},
+        {"properties":{"method":{"const":"preview"},"params":{"$ref":"#/$defs/params.preview"}}},
+        {"properties":{"method":{"const":"open"},"params":{"$ref":"#/$defs/params.open"}}},
+        {"properties":{"method":{"const":"watch"},"params":{"$ref":"#/$defs/params.watch"}}},
+        {"properties":{"method":{"const":"result"},"params":{"$ref":"#/$defs/params.result"}}},
+        {"properties":{"method":{"const":"control"},"params":{"$ref":"#/$defs/params.control"}}}
+      ]
+    },
+    "response":{
+      "type":"object","additionalProperties":false,
+      "properties":{"id":{"$ref":"#/$defs/id"},"result":{"oneOf":[
+        {"$ref":"#/$defs/result.initialize"},{"$ref":"#/$defs/result.preview"},{"$ref":"#/$defs/result.open"},
+        {"$ref":"#/$defs/result.watch"},{"$ref":"#/$defs/result.result"},{"$ref":"#/$defs/result.control"}
+      ]},"error":{"type":"object","additionalProperties":false,"properties":{"code":{"$ref":"#/$defs/errorCode"}},"required":["code"]}},
+      "required":["id"],"oneOf":[{"required":["result"]},{"required":["error"]}]
+    },
+    "reverseRequest":{
+      "type":"object","additionalProperties":false,
+      "properties":{"id":{"$ref":"#/$defs/reverseId"},"method":{"const":"invoke"},"params":{"$ref":"#/$defs/params.invoke"}},
+      "required":["id","method","params"]
+    },
+    "reverseResponse":{
+      "type":"object","additionalProperties":false,
+      "properties":{"id":{"$ref":"#/$defs/reverseId"},"result":{"$ref":"#/$defs/result.invoke"},"error":{"type":"object","properties":{"code":{"const":"CALLBACK_FAILED"}},"required":["code"],"additionalProperties":false}},
+      "required":["id"],"oneOf":[{"required":["result"]},{"required":["error"]}]
+    }
+  },
+  "oneOf":[{"$ref":"#/$defs/request"},{"$ref":"#/$defs/response"},{"$ref":"#/$defs/reverseRequest"},{"$ref":"#/$defs/reverseResponse"}]
+}

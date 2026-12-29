@@ -1,33 +1,28 @@
 import { createHmac, randomUUID } from "node:crypto";
-
-// Responses and chat completions use the same stable routing key. Scope it
-// to the operator credential and conversation, never to a worker or tool turn.
-export function isOpenCodeGo(endpoint) {
-  return (
-    endpoint.origin === "https://opencode.ai" &&
-    /^\/(?:inference|zen)\/go\/(?:(?:openai|anthropic)\/)?v1(?:\/|$)/u.test(endpoint.pathname)
-  );
-}
-
-export function sessionHeaders(endpoint, credential, conversationId) {
-  const url = new URL(endpoint);
-  const session = () =>
-    createHmac("sha256", credential)
-      .update("ark:session:v1\0")
-      .update(conversationId || randomUUID())
-      .digest("hex");
-  if (isOpenCodeGo(url)) return { "x-opencode-session": session() };
-  // A local model gateway may forward to several providers. It only receives
-  // an opaque ID. Never expose it to unrelated remote endpoints.
-  if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
-    return { "x-ark-session": session() };
-  return {};
-}
-
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { newPolicy } from "./rust-policy.mjs";
+import { decide, newPolicy } from "./rust-policy.mjs";
 import { frame, gateway } from "./exchange.generated.mjs";
+import { boundedBody } from "./workspace-validation.mjs";
+
+let contract;
+const policy = () => (contract ??= decide("workspace", "go", null));
+function match({ origin, pathname }) {
+  const { origin: trusted, endpoints } = policy();
+  return origin === trusted && endpoints.find(({ path }) => pathname === path || pathname.startsWith(path + "/"));
+}
+export const isOpenCodeGo = endpoint => !!match(endpoint);
+
+// Derive the same opaque identifier for Responses and Chat Completions.
+// No URL, key, conversation or digest crosses the policy boundary.
+export function sessionHeaders(endpoint, credential, conversationId) {
+  const url = new URL(endpoint), rules = policy();
+  const header = match(url) ? rules.goHeader : rules.loopback.includes(url.hostname) && rules.localHeader;
+  if (!header) return {};
+  const token = createHmac("sha256", credential)
+    .update("ark:session:v1\0").update(conversationId || randomUUID()).digest("hex");
+  return { [header]: token };
+}
 
 async function forward(exchange, stream, res, signal) {
   async function send(batch) {
@@ -58,20 +53,11 @@ export async function openGoChat({
   classify,
   deferUntil,
 }) {
-  const url = new URL(baseUrl);
-  if (
-    !isOpenCodeGo(url) ||
-    !/^\/(inference|zen)\/go\/(openai\/)?v1\/?$/.test(url.pathname) ||
-    url.search ||
-    url.hash ||
-    url.username ||
-    url.password ||
-    !credential ||
-    !sessionId ||
-    !model
-  )
+  const url = new URL(baseUrl), route = match(url), rules = policy();
+  if (!route?.responses || url.pathname.replace(/\/$/, "") !== route.path ||
+      url.search || url.hash || url.username || url.password || !credential || !sessionId || !model)
     throw Error("Invalid Go chat configuration");
-  const endpoint = url.origin + url.pathname.replace(/\/$/, "") + "/responses";
+  const endpoint = url.origin + route.path + "/responses";
   const bearer = randomUUID();
   const shutdown = new AbortController();
   let used = false,
@@ -97,25 +83,16 @@ export async function openGoChat({
     res.once("close", () => {
       if (!res.writableEnded) closed.abort();
     });
-    const timeout = AbortSignal.timeout(90000);
+    const timeout = AbortSignal.timeout(rules.timeout);
     const stop = AbortSignal.any([signal, closed.signal, shutdown.signal, timeout]);
     try {
-      let size = 0;
-      const chunks = [];
-      for await (const c of req) {
-        if ((size += c.length) > 1048576) return deny(413);
-        chunks.push(c);
-      }
+      const text = await boundedBody(req, rules.requestBytes);
+      if (text === null) return deny(413);
       try {
-        const body = JSON.parse(Buffer.concat(chunks).toString());
+        const body = JSON.parse(text);
         if (body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.length))
           throw TypeError("Unexpected tool configuration");
-        exchange = gateway(newPolicy(), {
-          model,
-          protocol: "responses",
-          maxTokens: Number.MAX_SAFE_INTEGER,
-          allowDone: true,
-        }).prepare(body);
+        exchange = gateway(newPolicy(), { ...rules.route, model }).prepare(body);
         // Keep the provider default when DSH did not supply an output limit.
         if (body.max_output_tokens == null) delete exchange.payload.max_output_tokens;
       } catch {
@@ -145,7 +122,7 @@ export async function openGoChat({
         if (response.status === 429 && retry && retry.length <= 128) {
           const now = Date.now();
           const at = /^\d+$/u.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
-          if (Number.isFinite(at) && at > now) deferUntil?.(Math.min(at, now + 86400000));
+          if (Number.isFinite(at) && at > now) deferUntil?.(Math.min(at, now + rules.maxCooldown));
         }
         const decoder = new TextDecoder();
         let text = "";

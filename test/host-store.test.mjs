@@ -77,6 +77,81 @@ function injection(ops, runId, clientRequestId, options = {}) {
 }
 
 for (const db of process.env.AGENT_HOST_TEST_PG_URL ? ["SQLite", "PostgreSQL"] : ["SQLite"]) {
+  test(db + " binds a workspace read to the authorized session before yielding", async (t) => {
+    const [writer, reader] = await connect(t, db);
+    await writer.begin(request);
+    await writer.begin({ ...request, sessionId: "hidden", questionId: "private",
+      events: [{ type: "secret" }, { type: "other" }] });
+    const scope = { ...actor, visibleSessionIds: [actor.sessionId] };
+    const page = reader.workspace.readTurnWindow(scope);
+    const details = reader.workspace.readRunDetails(scope, { runId: request.runId });
+    const context = reader.memories.contextRows(scope, { memory: false, history: false });
+    scope.sessionId = "hidden";
+    scope.visibleSessionIds.push("hidden");
+    const [window, trace, memory] = await Promise.all([page, details, context]);
+    assert.deepEqual(window.items.map(item => item.questionId), [request.runId]);
+    assert.deepEqual(trace.events.map(e => e.sessionId), [actor.sessionId]);
+    assert.equal(memory.through, 1);
+    await assert.rejects(reader.workspace.listQuestions({ ...scope, visibleSessionIds: [] }),
+      { code: "DENIED" });
+  });
+
+  test(db + " pending draft transactions keep the same author, reviewer and signed content", async (t) => {
+    const [store] = await connect(t, db);
+    const author = { ...actor }, content = { title: "submitted" };
+    const saved = store.supervisor.saveDraft(author, "draft", content);
+    author.actorId = "other";
+    content.title = "modified";
+    const draft = await saved;
+    assert.equal(draft.authorId, actor.actorId);
+    assert.equal(draft.content.title, "submitted");
+    const reviewer = { ...actor };
+    const review = store.supervisor.review(reviewer, { ...draft, approve: true });
+    reviewer.actorId = "other";
+    await assert.rejects(review, { code: "DENIED" });
+    assert.deepEqual(await store.supervisor.draft(actor, draft.draftId), draft);
+  });
+
+  test(db + " queued writes retain the checked turn identity and terminal outcome", async (t) => {
+    const [writer, reader] = await connect(t, db);
+    const attempt = { ...request, actorId: actor.actorId, questionId: "original" };
+    const started = writer.begin(attempt);
+    attempt.actorId = "changed";
+    attempt.questionId = "replacement";
+    const { lease } = await started;
+    const event = { ...fact(lease), type: "run.closed", data: { outcome: "failed" } };
+    const close = { status: "failed" };
+    const committed = writer.commit(lease, event, [], close);
+    close.status = "succeeded";
+    assert.equal(await committed, true);
+    assert.equal((await reader.begin(request)).status, "failed");
+    const [turn] = (await reader.workspace.listQuestions(actor)).items;
+    assert.equal(turn.questionId, "original");
+    assert.equal(turn.authorId, actor.actorId);
+  });
+
+  test(db + " a multi-batch append retains positions and details across replay and rebuild", async (t) => {
+    const [writer, reader] = await connect(t, db);
+    const { lease } = await writer.begin(request);
+    // Cross both 250-row insertion and 500-row rebuild boundaries.
+    const drafts = Array.from({ length: 503 }, (_, i) =>
+      ({ type: "tool.started", sequence: 9999, data: { callId: String(i) } }));
+    assert.equal(await writer.commit(lease, fact(lease), drafts), true);
+    assert.equal(await reader.commit(lease, fact(lease), drafts), false);
+    const first = await reader.history(lease);
+    const last = await reader.history(lease, { after: first.cursor });
+    assert.equal(first.cursor, 500);
+    assert.equal(last.latest, 504);
+    assert.deepEqual(last.events.map(e => [e.sequence, e.data.callId]),
+      [[501, "499"], [502, "500"], [503, "501"], [504, "502"]]);
+    const options = { runId: lease.runId, after: 499 };
+    const prior = await reader.workspace.readRunDetails(actor, options);
+    assert.deepEqual(prior.events.map(e => e.sequence), [500, 501, 502, 503, 504]);
+    await writer.workspace.rebuild(actor);
+    assert.deepEqual(await reader.workspace.readRunDetails(actor, options), prior);
+    assert.equal((await reader.workspace.listQuestions(actor)).items[0].toolCount, 503);
+  });
+
   test(db + " reserves distinct positions for simultaneous next turns", async (t) => {
     const [a, b] = await connect(t, db);
     const enqueue = (store, clientRequestId, position) => store.operations.enqueue(actor, {
@@ -461,8 +536,21 @@ test("SQLite retries a transaction aborted between receipt insertion and public 
     await assert.rejects(store.commit(lease, fact(lease), drafts), /simulated IO error/);
     assert.equal((await store.history(lease)).cursor, 1);
     control.exec("DROP TRIGGER fail_projection");
-    assert.equal(await store.commit(lease, fact(lease), drafts), true);
-    assert.equal((await store.history(lease)).cursor, 3);
+    const many = Array.from({ length: 501 }, (_, i) => ({ type: "detail", data: { i } }));
+    control.exec(`CREATE TRIGGER fail_batch BEFORE INSERT ON ak_host_v1_details
+      WHEN NEW.seq=252 BEGIN SELECT RAISE(ABORT, 'second batch'); END`);
+    await assert.rejects(store.commit(lease, fact(lease), many), /second batch/);
+    assert.equal(control.prepare("SELECT COUNT(*) n FROM ak_host_v1_events").get().n, 1);
+    assert.equal(control.prepare("SELECT COUNT(*) n FROM ak_host_v1_details").get().n, 1);
+    control.exec("DROP TRIGGER fail_batch");
+    assert.equal(await store.commit(lease, fact(lease), many), true);
+    assert.equal((await store.history(lease)).latest, 502);
+    // A missing row on page two must abort the entire repair, not replace
+    // the good index with its first page.
+    control.exec("DELETE FROM ak_host_v1_events WHERE seq=501");
+    await assert.rejects(store.history(lease, { after: 500 }), { code: "GAP" });
+    await assert.rejects(store.workspace.rebuild(actor), { code: "GAP" });
+    assert.equal(control.prepare("SELECT COUNT(*) n FROM ak_host_v1_details").get().n, 502);
   } finally {
     control.close();
     await store.close();

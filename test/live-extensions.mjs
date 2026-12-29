@@ -1,8 +1,8 @@
 // Run against an authorized provider. Only a throwaway workspace and registry are modified.
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, mkdir, writeFile, rm } from "node:fs/promises";
+import { readFile, mkdir, writeFile, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { tmpdir } from "node:os";
+import { privateDir } from "./support/temp-dir.mjs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../bindings/node/client.mjs";
@@ -24,7 +24,7 @@ const config = JSON.parse(
   await readFile(process.env.KERNEL_LIVE_CONFIG, "utf8"),
 );
 const root = fileURLToPath(new URL("../", import.meta.url)),
-  dir = await mkdtemp(join(tmpdir(), "ak-live-"));
+  dir = await privateDir("ak-live-");
 const token = () => randomBytes(9).toString("hex"),
   injection = token(),
   skillReceipt = token(),

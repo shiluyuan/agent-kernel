@@ -397,3 +397,57 @@ test("revoke or abort during a lookup preserves a pending tool", async () => {
     a.close();
   }
 });
+
+test("chunked calls, child events and nested opaque withdrawal use final-history slots", (t) => {
+  const warnings = [];
+  const db = openAgentTurns({ ...options, warn: (x) => warnings.push(x) });
+  t.after(() => db.close());
+  const messages = [
+    { id: "a", role: "assistant", toolCalls: ["a", "b", "c"].map(tool) },
+    { id: "m", role: "activity" },
+  ];
+  const chunk = (toolCallId) => ({ type: "TOOL_CALL_CHUNK", toolCallId });
+  const opaque = (subtype, entityId, encryptedValue) => ({
+    type: "REASONING_ENCRYPTED_VALUE", subtype, entityId, encryptedValue,
+  });
+  const events = [
+    start, chunk("c"), chunk(), chunk("a"), chunk("b"), chunk("a"), chunk(),
+    { type: "TOOL_CALL_RESULT", toolCallId: "a" },
+    { type: "TOOL_CALL_RESULT", toolCallId: "b", subagentRunId: "child" },
+    { ...chunk("ignored"), subagentRunId: "child" },
+    opaque("tool-call", "a", "old"), opaque("message", "m", "ignore"),
+    { type: "MESSAGES_SNAPSHOT", messages: [
+      { id: "a", encryptedValue: "final", toolCalls: [{ id: "a" }] },
+      { id: "removed", toolCalls: [{ id: "a", encryptedValue: "ignored" }] },
+    ] },
+    { ...end, outcome: { type: "success", pendingToolCallIds: ["c", "b"] } },
+  ];
+  const view = db.record(scope, { messages, events });
+  assert.deepEqual(view.pending.map((j) => j.id), ["c", "b"]);
+  assert.deepEqual(warnings, ["opaque_target_unavailable"]);
+  for (const { id } of view.pending)
+    db.answer(scope, "r", { kind: "tool", id, status: "denied" });
+  const input = db.prepare(scope, "r", "next", 0).input;
+  assert.deepEqual(input.messages[0], { ...messages[0], encryptedValue: "final" });
+  assert.deepEqual(input.messages[1], messages[1]);
+});
+
+test("cancellation discards unfinished actions but never permits a claimed tool to be denied", (t) => {
+  const db = openAgentTurns(options);
+  t.after(() => db.close());
+  const events = [start, { type: "TOOL_CALL_CHUNK" }, end];
+  assert.throws(() => db.record(scope, { events, messages: [] }), /Invalid identity/);
+  events[2] = { ...end, outcome: { type: "cancelled", pendingToolCallIds: ["orphan"] } };
+  assert.deepEqual(db.record(scope, { events, messages: [] }).pending, []);
+  const next = fixture(["a"]);
+  next.events[0] = { ...start, runId: "next" };
+  next.events[next.events.length - 1] = { ...end, runId: "next" };
+  db.record(scope, next);
+  const { claim } = db.claim(scope, "next", "a");
+  const reply = { kind: "tool", id: "a", claim };
+  for (const status of ["cancelled", "timeout", "denied"])
+    assert.throws(() => db.answer(scope, "next", { ...reply, status }), TurnConflict);
+  assert.throws(() => db.answer(scope, "next", { ...reply, status: "failed", payload: true }), /fields/);
+  db.answer(scope, "next", { ...reply, status: "failed" });
+  assert.equal(db.prepare(scope, "next", "final", 0).input.messages.at(-1).error, "failed");
+});

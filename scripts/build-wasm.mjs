@@ -9,10 +9,11 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const target = "wasm32-unknown-unknown";
 
-export function buildWasm(crate, name, maxMiB) {
+export function buildWasm(crate, name, maxMiB, feature) {
   process.chdir(root);
   const cargoHome = resolve(process.env.CARGO_HOME || resolve(homedir(), ".cargo"));
-  const output = "target/" + name;
+  // A concurrent build can replace the final cdylib after Cargo releases its lock.
+  const output = "target/" + name + (feature ? "-" + feature : "");
   execFileSync(
     "cargo",
     [
@@ -21,6 +22,7 @@ export function buildWasm(crate, name, maxMiB) {
       "--release",
       "--manifest-path",
       crate + "/Cargo.toml",
+      ...(feature ? ["--no-default-features", "--features", feature] : []),
       "--target",
       target,
       "--target-dir",

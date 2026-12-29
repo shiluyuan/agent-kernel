@@ -1,4 +1,16 @@
-# 在 Node 宿主编排多个 Agent
+# 在 Rust 和 Node 宿主编排多个 Agent
+
+## 直接使用 Rust
+
+[两步恢复示例](../examples/workflow-recovery.rs)直接调用 `agent_kernel::policy::workflow`。用 `Plan::compile` 编译依赖，创建 `Execution`，循环调用 `poll`。宿主在收到 `Action::Save` 后按期望版本原子保存，再用 `acknowledge` 告知结果。只有收到 `Action::Run` 才执行外部操作。恢复时的 `Action::Reconcile` 只查询同一个操作的回执。
+
+```sh
+cargo run --locked --example workflow-recovery
+```
+
+示例模拟第一步已执行、回执丢失的情况。两步各执行一次，恢复时查询一次回执。产品应把示例中的内存快照换成持久存储，为租户、工作流和版本分配稳定的操作标识，并在恢复前隔离旧写者。
+
+## 使用 Node 客户端
 
 `createWorkflow` 按有向无环图调度独立任务。宿主可以立刻返回工作流 ID，在后台等待 `completion`。一次工作流可以混合 Kernel 执行和普通业务步骤。每个步骤只读取直接依赖的结果引用，正文、凭据和审批信息留在宿主的授权存储里。
 
@@ -44,7 +56,7 @@ function review({ id, resume, store, makeExecution, clientOptions }) {
 
 ## 保存和恢复
 
-Rust 状态机按依赖顺序做准入、条件、审批和预算判断。Node 保留计划展开、操作 ID、快照版本与持久化回调。原 JS 版本的 v1、v2 快照可原样恢复。升级时保留工作流 ID、版本、计划与已有回执。预算耗尽时仍先查询已扣费但未确认的操作，再取消超预算的待执行步骤。对账不会重新运行原步骤，也不会再次扣除预算。
+Rust 负责计划展开、依赖顺序、条件、审批、预算、快照版本与恢复，并在收到写入成功的回执后才允许派发。Node 按已有规范计算计划摘要与操作 ID，驱动计时器、取消信号和宿主的原子写入及执行回调。原 JS 版本的 v1、v2 快照可原样恢复。升级时保留工作流 ID、版本、计划与已有回执。预算耗尽时仍先查询已扣费但未确认的操作，再取消超预算的待执行步骤。对账不会重新运行原步骤，也不会再次扣除预算。
 
 `handle.snapshot()` 返回不可变的最后一次已提交视图。版本号 `revision` 从 1 起逐次增加。首次提交前返回的 0 号视图只能用于展示。每次启动一批任务前，调度器先等 `save(next, expectedRevision)` 完成，确保已写入这些任务的 `running` 状态。快照按拓扑顺序保存，恢复时保留原始定义及依赖顺序。
 

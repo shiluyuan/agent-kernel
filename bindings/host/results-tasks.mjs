@@ -1,246 +1,125 @@
+import { fail, id, identity, json, key, number, scope } from "./store-values.mjs";
+import { queries } from "./store-sql.mjs";
 import {
-  fail,
-  id,
-  identity,
-  json,
-  key,
-  number,
-  scope,
-} from "./store-values.mjs";
-import {
-  coordinates,
-  encodeFile,
-  readFile,
-  saveFile,
-  unavailable,
+  coordinates, deliveryPlan, encodeFile, readFile, saveFile, unavailable,
 } from "./results-data.mjs";
 import { readAnswer } from "./workspace-store.mjs";
 
-export const tasksSchema = [
-  `CREATE TABLE IF NOT EXISTS ak_host_v1_result_tasks (
-    lease_key TEXT NOT NULL, task_id TEXT NOT NULL, required INTEGER NOT NULL,
-    deadline_at BIGINT NOT NULL, status TEXT NOT NULL,
-    result_ref TEXT, input_id TEXT, input_seq BIGINT, answer_ref TEXT,
-    PRIMARY KEY(lease_key,task_id))`,
-];
-const match = " WHERE lease_key=? AND task_id=?";
-
+const late = row => Number(row.deadline_at) <= Number(row.current_ms);
 function taskInfo(row) {
-  const late = Number(row.deadline_at) <= Number(row.current_ms);
   return {
     taskId: row.task_id,
     required: !!Number(row.required),
     deadline: Number(row.deadline_at),
-    status: row.status === "pending" && late ? "timed_out" : row.status,
+    status: row.status === "pending" && late(row) ? "timed_out" : row.status,
     ...(row.result_ref ? { result: JSON.parse(row.result_ref) } : {}),
     consumed: row.input_id !== null,
     ...(row.answer_ref ? { answer: JSON.parse(row.answer_ref) } : {}),
   };
 }
 
-function state(
-  {
-    run_id: runId,
-    status,
-    unknown_tool: unknown,
-    unavailable: unavailableResult,
-    answered: confirmedAnswer,
-  },
-  tasks,
-) {
-  const pending = tasks.filter((t) => t.required && !t.answer);
-  const incomplete =
-    pending.length > 0 || !!unknown || !!unavailableResult || !confirmedAnswer;
-  const blocked =
-    !!unavailableResult ||
-    pending.some((t) =>
-      ["failed", "cancelled", "timed_out"].includes(t.status),
-    );
-  // An external write with no receipt is never a reason to run the tool again.
-  // canResume is a candidate for an authorized follow-up, not permission to start it.
-  const canResume =
-    !unknown &&
-    !blocked &&
-    !pending.some((t) => t.status === "pending") &&
-    (status === "interrupted" ||
-      (status === "succeeded" && pending.length > 0));
-  let delivery;
-  if (status === "running")
-    delivery = blocked
-      ? "partial"
-      : unknown || pending.some((t) => !t.consumed)
-        ? "waiting"
-        : "ready";
-  else
-    delivery = status === "succeeded" && !incomplete ? "complete" : "partial";
+function state(row, tasks) {
+  const { run_id: runId, status, unknown_tool, unavailable, answered } = row;
+  const outcome = deliveryPlan("state", {
+    status, unknown: !!unknown_tool, unavailable: !!unavailable, answered: !!answered,
+    tasks: tasks.map(({ required, status, consumed, answer }) =>
+      ({ required, status, consumed, answered: !!answer })),
+  });
   return {
-    runId,
-    status,
-    delivery,
-    canResume,
-    tasks,
-    unconfirmedTools: !!unknown,
-    unavailableResults: !!unavailableResult,
+    runId, status, ...outcome, tasks,
+    unconfirmedTools: !!unknown_tool,
+    unavailableResults: !!unavailable,
   };
 }
 
-export async function checkDelivery(q, target, runId, dbClock) {
-  return (await loadDeliveries(q, target, [runId], dbClock))[0].state;
+export async function checkDelivery(q, target, runId) {
+  return (await loadDeliveries(q, target, [runId]))[0].state;
 }
 
-// Keep the window's transfer proportional to task counts. SQL projects
-// existence flags only. No tool payload or result body crosses this boundary.
-export async function loadDeliveries(q, target, runIds, dbClock) {
+// SQL returns existence flags only. The result body remains in storage.
+export async function loadDeliveries(q, target, runIds) {
   if (!Array.isArray(runIds) || runIds.length > 100) fail();
   if (!runIds.length) return [];
-  const ids = runIds.map((value) => id(value, true));
+  const ids = runIds.map(value => id(value, true));
   if (new Set(ids).size !== ids.length) fail("NOT_FOUND");
-  const slots = ids.map(() => "?").join(",");
-  const runs = await q(
-    `SELECT r.run_id,r.lease_key,r.status,
-    CASE WHEN t.version IS NOT NULL AND t.message_id IS NOT NULL AND TRIM(t.answer)<>'' THEN 1 ELSE 0 END AS answered,
-    CASE WHEN EXISTS(SELECT 1 FROM ak_host_v1_tools x WHERE x.lease_key=r.lease_key AND x.status IN ('unknown','pending')) THEN 1 ELSE 0 END AS unknown_tool,
-    CASE WHEN EXISTS(SELECT 1 FROM ak_host_v1_tools x WHERE x.lease_key=r.lease_key AND x.status='succeeded' AND x.result=?) THEN 1 ELSE 0 END AS unavailable
-    FROM ak_host_v1_runs r LEFT JOIN ak_host_v1_turns t ON r.lease_key=t.lease_key
-    WHERE r.owner_id=? AND r.session_id=? AND r.run_id IN (${slots})`,
-    json(unavailable("succeeded")),
-    ...scope(target),
-    ...ids,
-  );
-  const byRun = new Map(runs.map((r) => [r.run_id, r]));
-  if (runs.length !== ids.length || byRun.size !== ids.length)
-    fail("NOT_FOUND");
-  const tasks = new Map(runs.map((r) => [r.lease_key, []]));
-  const rows = await q(
-    `SELECT ${dbClock} AS current_ms, lease_key,task_id,required,deadline_at,status,result_ref,input_id,answer_ref
-    FROM ak_host_v1_result_tasks WHERE lease_key IN (${slots}) ORDER BY task_id`,
-    ...tasks.keys(),
-  );
-  for (const row of rows) tasks.get(row.lease_key).push(taskInfo(row));
-  return ids.map((runId) => {
+  const db = q.all ? q : queries(q);
+  const runs = await db.all("results.runs", json(unavailable("succeeded")), ...scope(target), ...ids);
+  const byRun = new Map(runs.map(row => [row.run_id, row]));
+  if (runs.length !== ids.length || byRun.size !== ids.length) fail("NOT_FOUND");
+  const tasks = new Map(runs.map(row => [row.lease_key, []]));
+  for (const row of await db.all("results.tasks", ...tasks.keys()))
+    tasks.get(row.lease_key).push(taskInfo(row));
+  return ids.map(runId => {
     const row = byRun.get(runId);
-    return {
-      token: row.lease_key,
-      state: state(row, tasks.get(row.lease_key)),
-    };
+    return { token: row.lease_key, state: state(row, tasks.get(row.lease_key)) };
   });
 }
 
-export function taskMethods(tx, lockSession, dbClock) {
-  const select =
-    "SELECT *, " +
-    dbClock +
-    " AS current_ms FROM ak_host_v1_result_tasks" +
-    match;
-  function mutate(ref, taskId, active, work) {
+export function taskMethods(tx, lockSession) {
+  // All four commands have the same lock, snapshot, mutation and readback
+  // boundary. Only the Rust state machine can authorize a write.
+  function mutate(ref, taskId, command, input) {
     const lease = identity(ref);
     const ids = [key(lease), id(taskId)];
-    return tx(async (q) => {
-      const session = await lockSession(q, lease, active);
-      const [row] = await q(select, ...ids);
-      await work(q, ids, row, session, lease);
-      return taskInfo((await q(select, ...ids))[0]);
+    const { required, deadline, status, resultRef, file, inputId, answer } = input;
+    return tx(async q => {
+      const session = await lockSession(q, lease, command === "register" || command === "consume");
+      const row = await q.one("task.read", ...ids);
+      const clock = !row && command === "register" && await q.one("results.now");
+      const plan = deliveryPlan("task", {
+        command,
+        exists: !!row,
+        pending: row?.status === "pending",
+        succeeded: row?.status === "succeeded",
+        consumed: row?.input_id != null,
+        late: row ? late(row) : !!clock && deadline <= Number(clock.current_ms),
+        sameRegistration: Number(row?.deadline_at) === deadline && !!Number(row.required) === required,
+        sameStatus: row?.status === status,
+        sameResult: row?.result_ref === resultRef,
+        sameInput: row?.input_id === inputId,
+        sameAnswer: !row?.answer_ref || (!!answer && row.answer_ref === json(answer)),
+        afterInput: Number(answer?.version) > Number(row?.input_seq),
+        runSucceeded: session.prior === "succeeded",
+      });
+      // Validate immutable bytes even when a signed callback is replayed.
+      if (file) await saveFile(q, ids[0], file);
+      if (command === "complete" && resultRef) await readFile(q, ids[0], JSON.parse(resultRef));
+      if (answer) await readAnswer(q, lease, { ...answer, runId: lease.runId });
+      if (plan.write) {
+        const args = {
+          register: () => [...ids, +required, deadline],
+          complete: () => [status, resultRef, ...ids],
+          consume: () => [inputId, session.cursor_seq, ...ids],
+          confirm: () => [json(answer), ...ids],
+        };
+        await q.run(plan.write, ...args[command]());
+      }
+      return taskInfo(await q.one("task.read", ...ids));
     });
   }
   return {
     async registerTask(ref, { taskId, required, deadline }) {
       if (typeof required !== "boolean" || !number(deadline)) fail();
-      return mutate(ref, taskId, true, async (q, ids, row) => {
-        if (row) {
-          if (
-            Number(row.deadline_at) !== deadline ||
-            Number(row.required) !== Number(required)
-          )
-            fail("CONFLICT");
-          return;
-        }
-        const [clock] = await q("SELECT " + dbClock + " AS current_ms");
-        if (deadline <= Number(clock.current_ms)) fail("EXPIRED");
-        await q(
-          `INSERT INTO ak_host_v1_result_tasks
-           (lease_key,task_id,required,deadline_at,status) VALUES(?,?,?,?,'pending')`,
-          ...ids,
-          Number(required),
-          deadline,
-        );
-      });
+      return mutate(ref, taskId, "register", { required, deadline });
     },
-    // A signed callback for a task registered before closure may persist its
-    // outcome after closure. It cannot rewrite an answer or reopen a lease.
     async completeTask(ref, { taskId, status, result }) {
-      if (
-        !["succeeded", "failed", "cancelled"].includes(status) ||
-        (status === "succeeded") !== (result !== undefined)
-      )
-        fail();
-      const resultRef = result ? json(coordinates(result)) : null;
-      if (status === "succeeded" && !resultRef) fail();
-      const file =
-        result && Object.hasOwn(result, "content") ? encodeFile(result) : null;
-      return mutate(ref, taskId, false, async (q, ids, row) => {
-        if (!row) fail("NOT_FOUND");
-        if (
-          row.status !== "pending" &&
-          (row.status !== status || row.result_ref !== resultRef)
-        )
-          fail("CONFLICT");
-        if (file) await saveFile(q, ids[0], file);
-        if (resultRef) await readFile(q, ids[0], JSON.parse(resultRef));
-        if (row.status === "pending")
-          await q(
-            "UPDATE ak_host_v1_result_tasks SET status=?,result_ref=?" + match,
-            status,
-            resultRef,
-            ...ids,
-          );
-      });
+      const tag = typeof status === "string" && /^[a-z]{1,16}$/.test(status) ? status : null;
+      deliveryPlan("completion", [tag, result !== undefined]);
+      const resultRef = result === undefined ? null : json(coordinates(result));
+      const file = result && Object.hasOwn(result, "content") ? encodeFile(result) : null;
+      return mutate(ref, taskId, "complete", { status, resultRef, file });
     },
     async consumeTask(ref, { taskId, inputId, result }) {
-      const refJson = json(coordinates(result));
-      id(inputId);
-      return mutate(ref, taskId, true, async (q, ids, row, session) => {
-        if (!row) fail("NOT_FOUND");
-        if (row.status !== "succeeded" || row.result_ref !== refJson)
-          fail("CONFLICT");
-        if (row.input_id !== null) {
-          if (row.input_id !== inputId) fail("CONFLICT");
-          return;
-        }
-        if (Number(row.deadline_at) <= Number(row.current_ms)) fail("EXPIRED");
-        await q(
-          "UPDATE ak_host_v1_result_tasks SET input_id=?,input_seq=?" + match,
-          inputId,
-          session.cursor_seq,
-          ...ids,
-        );
-      });
+      const resultRef = json(coordinates(result));
+      return mutate(ref, taskId, "consume", { resultRef, inputId: id(inputId) });
     },
     async confirmTaskAnswer(ref, { taskId, messageId, version, result }) {
-      const refJson = json(coordinates(result)),
-        answer = { messageId: id(messageId, true), version: id(version) };
-      return mutate(ref, taskId, false, async (q, ids, row, session, lease) => {
-        if (!row) fail("NOT_FOUND");
-        if (
-          session.prior !== "succeeded" ||
-          row.input_id === null ||
-          row.result_ref !== refJson ||
-          Number(version) <= Number(row.input_seq) ||
-          (row.answer_ref && row.answer_ref !== json(answer))
-        )
-          fail("CONFLICT");
-        await readAnswer(q, lease, { ...answer, runId: lease.runId });
-        await q(
-          "UPDATE ak_host_v1_result_tasks SET answer_ref=?" + match,
-          json(answer),
-          ...ids,
-        );
-      });
+      const resultRef = json(coordinates(result));
+      const answer = { messageId: id(messageId, true), version: id(version) };
+      return mutate(ref, taskId, "confirm", { resultRef, answer });
     },
     async delivery(target, { runId }) {
-      return tx(
-        (q) => checkDelivery(q, target, id(runId, true), dbClock),
-        true,
-      );
+      return tx(q => checkDelivery(q, target, id(runId, true)), true);
     },
   };
 }

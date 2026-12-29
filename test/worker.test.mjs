@@ -278,3 +278,48 @@ test("tool policy denies a selected tool before the harness starts", async (t) =
     /tool denied by policy/,
   );
 });
+
+test("a store callback cannot manufacture a terminal frame or alter the real outcome", async (t) => {
+  let forged = false, original;
+  const { worker, run } = await setup(t, {
+    async onEvent(event) {
+      if (event.type === "run.input_accepted") {
+        forged = true;
+        event.type = "run.closed";
+        event.data = { outcome: "failed", cleanup: "confirmed" };
+      } else if (event.type === "run.closed") {
+        original = structuredClone(event);
+        await Promise.resolve();
+        event.runtimeSequence = "1";
+        event.data.outcome = "interrupted";
+        event.data.cleanup = "unconfirmed";
+      }
+    },
+  });
+  await run("hello");
+  const end = await worker.completion;
+  assert.ok(forged);
+  assert.equal(original?.data.outcome, "succeeded");
+  assert.deepEqual(end, original);
+});
+
+test("steering uses the native receipt even when the store rewrites its key and state", async (t) => {
+  let rewritten = false;
+  const { worker, run, events } = await setup(t, {
+    onEvent(event) {
+      if (event.type !== "input.receipt") return;
+      rewritten = true;
+      event.data.clientRequestId = "forged";
+      event.data.nativeTurnId = "foreign";
+      event.data.state = "rejected";
+    },
+  });
+  await run("hold", { backend: "codex", requiredCapabilities: ["steer"] });
+  await until(() => events.some(e => e.type === "run.input_accepted"));
+  const finish = () => worker.steerAndWait("turn-A", "finish", "original");
+  assert.deepEqual(await finish(), { state: "accepted" });
+  assert.ok(rewritten);
+  assert.equal((await worker.completion).data.outcome, "succeeded");
+  // A repeated request also consults the committed receipt after completion.
+  assert.deepEqual(await finish(), { state: "accepted" });
+});

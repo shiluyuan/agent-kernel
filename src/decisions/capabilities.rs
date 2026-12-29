@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::{Value, from_value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod catalog;
+
 #[cfg(test)]
 mod tests;
 
@@ -218,6 +220,8 @@ fn registry(input: Registry) -> Value {
 
 pub fn call(op: &str, arg: Value) -> Result<Value> {
     match op {
+        "schema" => Ok(catalog::schema()),
+        "catalog" => catalog::project(from_value(arg)?),
         "evaluate" => evaluate(from_value(arg)?),
         "extensions" => Ok(extensions(from_value(arg)?)),
         "registry" => Ok(registry(from_value(arg)?)),

@@ -14,9 +14,9 @@ import {
   lstat,
 } from "node:fs/promises";
 import { dirname, join, resolve, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chooseCli, nativeCodex } from "./local-cli.mjs";
-import { verifyComponents } from "./component-versions.mjs";
+import { verifyComponents, verifySdkPolicy } from "./component-versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 if (process.argv.length !== 3)
@@ -67,8 +67,10 @@ try {
     "kernel-policy.wasm",
     "rust-policy.mjs",
     "tool-policy.mjs",
+    "store-values.mjs",
   ])
     await copyFile(join(hostBindings, name), join(hostDir, name));
+  verifySdkPolicy(await import(pathToFileURL(join(hostDir, "rust-policy.mjs"))), { claude: true, dsh: true });
   const versions = (await read(join(sdk, "package.json"))).dependencies;
   const codexVersion = (
     await read(join(root, "bridges/codex-cli/package.json"))
@@ -141,8 +143,6 @@ try {
       [
         'import "./bridges/sdk-node/dsh.mjs";',
         'import "./bridges/sdk-node/claude.mjs";',
-        'import { createDecider, policy } from "./bindings/host/rust-policy.mjs";',
-        'if (typeof policy().tool_admit !== "function" || createDecider("settlement")("verify") !== true) throw Error("Invalid host policy");',
       ].join("\n"),
     ],
     { cwd: stage, stdio: "inherit" },

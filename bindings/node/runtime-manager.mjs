@@ -1,88 +1,41 @@
-import { decide } from "./rust-policy.mjs";
+import { isRecord, identifier, checked, controller, wire } from "./runtime-connection.mjs";
 import { historyText } from "./history-text.mjs";
 import { interruptible } from "./host-callback.mjs";
 import { historyLimits } from "./protocol.generated.mjs";
+import { hashCanonical } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
-import { createRuntimePool } from "./runtime-pool.mjs";
-import { continuationSpec, runtimeProfileOptions } from "./runtime-profile.mjs";
+import { createRuntimePool, error as managerError } from "./runtime-pool.mjs";
+import { continuationSpec, profileInfo, runtimeProfileOptions } from "./runtime-profile.mjs";
 import { portableTranscriptToHistory } from "./portable-transcript.mjs";
 
-function managerError(code, message = code) {
-  return Object.assign(new Error(message), { code });
-}
+const path = (value, key) => identifier(value, "route." + key + " must be a non-empty string", Infinity);
 
-function nonEmptyString(value, name) {
-  if (typeof value !== "string" || !value.trim())
-    throw new TypeError(`${name} must be a non-empty string`);
-  return value;
-}
-
-function maxSessionsValue(value) {
-  if (!Number.isSafeInteger(value) || value < 1 || value > 65536)
-    throw new RangeError("maxSessions must be an integer between 1 and 65536");
-  return value;
-}
-
-function optionalSignal(value) {
-  if (value !== undefined && !(value instanceof AbortSignal))
-    throw new TypeError("runtimeSignal must be an AbortSignal");
-}
-
-// Validate the complete snapshot before closing a working lease. A converter
-// may accept more segments than the worker can ingest in one request.
-function continuationHistory(value) {
-  const { contentChars, agentChars } = historyLimits;
-  if (!Array.isArray(value) || !decide("routing", "history", [value.length, 2]))
-    throw new TypeError("continuation history must be an array within the message limit");
-  const history = Array.from(value, (message) => {
-    if (!message || typeof message !== "object" || Array.isArray(message))
-      throw new TypeError("invalid continuation history message");
-    const { role, content, agentId } = message;
-    if (role !== "user" && role !== "assistant")
-      throw new TypeError("invalid continuation history role");
-    return Object.freeze({
-      role, content: historyText(content, "history.content", contentChars, true),
-      ...(agentId !== undefined && { agentId: historyText(agentId, "history.agentId", agentChars) }),
-    });
+function continuation(start, value, route) {
+  const history = Array.isArray(value) && value.length <= historyLimits.maxMessages
+    ? Array.from(value, message => {
+        if (!isRecord(message)) return null;
+        const { role, content, agentId } = message;
+        if (role !== "user" && role !== "assistant") return false;
+        return { role, content: historyText(content, "history.content", historyLimits.contentChars, true),
+          ...(agentId !== undefined && { agentId: historyText(agentId, "history.agentId", historyLimits.agentChars) }) };
+      }) : null;
+  const spec = isRecord(start) ? { ...start } : null;
+  checked("continuation", {
+    roles: history?.map(m => m && true), bytes: Buffer.byteLength(JSON.stringify(history)),
+    start: spec && wire().startFields.map(key => spec[key] !== undefined),
   });
-  if (!decide("routing", "history", [history.length, Buffer.byteLength(JSON.stringify(history))]))
-    throw new TypeError("continuation history exceeds the byte limit");
-  return history;
-}
-
-function continuationStart(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new TypeError("continuation start must be an execution object");
-  // Check the exact values that will be cloned for preview and start.
-  const start = { ...value };
-  const blocked = decide("routing", "start", [
-    start.contextPlan !== undefined, start.nativeSessionId !== undefined, start.history !== undefined,
-  ]);
-  if (blocked === "contextPlan")
-    throw new TypeError("continuation history cannot include contextPlan");
-  if (blocked === "nativeSessionId")
-    throw managerError(
-      "RUNTIME_NATIVE_RESUME_FORBIDDEN",
-      "continuation must start from conversation history and cannot reuse a native session",
-    );
-  if (blocked === "history")
-    throw new TypeError("pass continuation history separately from start");
-  return start;
-}
-
-function sessionKey(ownerId, sessionId) {
-  return JSON.stringify([ownerId, sessionId]);
+  return structuredClone(continuationSpec(spec, route, history));
 }
 
 function routeSnapshot(route) {
   if (route === undefined) return undefined;
-  if (!route || typeof route !== "object" || Array.isArray(route))
+  if (!isRecord(route))
     throw new TypeError("Expected a runtime route object");
   const copy = {};
   for (const [key, value] of Object.entries(route)) {
     if (key === "env") {
       if (value === undefined) continue;
-      if (!value || typeof value !== "object" || Array.isArray(value))
+      if (!isRecord(value))
         throw new TypeError("route.env must be an environment object");
       const env = { ...value };
       for (const [name, item] of Object.entries(env))
@@ -92,7 +45,7 @@ function routeSnapshot(route) {
       copy.env = Object.freeze(env);
     } else if (key === "binary" || key === "config") {
       if (value === undefined) continue;
-      if (nonEmptyString(value, "route." + key).includes("\0"))
+      if (path(value, key).includes("\0"))
         throw new TypeError("Invalid runtime route path");
       copy[key] = value;
     } else throw new TypeError("Unknown runtime route option");
@@ -100,334 +53,183 @@ function routeSnapshot(route) {
   return Object.freeze(copy);
 }
 
-function profileIdentity(profile) {
-  const options = runtimeProfileOptions(profile);
-  const session = options.runtimeSpec.sessionId;
-  // RuntimeProfile is frozen and normalized, so this serialisation is a
-  // deterministic admission identity for owner, actor, revision and route.
-  const identity = JSON.stringify([
-    options.runtimeOwnerId,
-    options.runtimeActorId ?? null,
-    options.runtimeRevision ?? null,
-    options.runtimeSpec,
-  ]);
-  return { options, session, identity };
-}
-
-/**
- * Create a trusted host-side manager for RuntimeProfile leases.
- *
- * `createClient` is injected by index.mjs to avoid a module cycle. It is also
- * useful for host-level tests that need to assert admission and lifecycle
- * behaviour without launching a native worker.
- */
+// The manager keeps only callbacks and process handles. Private route values
+// and actor IDs are represented by per-instance equality keys inside Rust.
 export function createRuntimeManager({
-  createClient,
-  previewContinuation,
-  runtimePool,
-  poolOptions,
-  ownsPool,
-  binary,
-  config,
-  env = process.env,
-  routeForProfile,
-  maxSessions = 1024,
+  createClient, previewContinuation, runtimePool, poolOptions, ownsPool,
+  binary, config, env = process.env, routeForProfile, maxSessions = 1024,
 } = {}) {
-  if (typeof createClient !== "function")
-    throw TypeError("createClient must be a function");
+  if (typeof createClient !== "function") throw TypeError("createClient must be a function");
   if (routeForProfile !== undefined && typeof routeForProfile !== "function")
     throw TypeError("routeForProfile must be a function");
-  maxSessionsValue(maxSessions);
+  const step = controller("manager"), salt = randomUUID();
+  const handles = new Set(), managed = new WeakMap();
+  const shutdown = new AbortController();
+  let closing;
+  step("init", Number.isSafeInteger(maxSessions) ? maxSessions : null);
+
   const defaults = routeSnapshot({ binary, config, env });
   const pool = runtimePool ?? createRuntimePool(poolOptions);
   const closePool = ownsPool ?? runtimePool === undefined;
-  const leases = new Map();
-  const managedEntries = new WeakMap();
-  let closed = false;
-  let closePromise;
 
-  function releaseEntry(entry) {
-    if (leases.get(entry.key) === entry) leases.delete(entry.key);
+  function plan(input) {
+    const { profile, identity, sessionId } = profileInfo(input);
+    const options = runtimeProfileOptions(profile);
+    const keys = {
+      scope: hashCanonical([salt, identity.ownerId, sessionId]),
+      actor: hashCanonical([salt, identity.actorId]),
+      profile: hashCanonical([salt, options]),
+    };
+    const { ownerId, actorId, revision } = identity;
+    return { keys, options, fields: { ownerId, actorId, revision, sessionId, profile } };
   }
 
-  function closeEntry(entry) {
-    if (entry.closePromise) return entry.closePromise;
-    entry.switching?.abort();
-    if (!entry.client) {
-      entry.closed = true;
-      releaseEntry(entry);
-      return Promise.resolve();
-    }
-    entry.closePromise = (async () => {
-      try {
-        await entry.client.close();
-      } finally {
-        entry.closed = true;
-        releaseEntry(entry);
-      }
-    })();
-    return entry.closePromise;
+  const cancelled = () => managerError(closing ? "RUNTIME_MANAGER_CLOSED" : "RUNTIME_CANCELLED");
+  function signalFor(request, preview) {
+    if (request.runtimeSignal !== undefined && !(request.runtimeSignal instanceof AbortSignal))
+      throw TypeError("runtimeSignal must be an AbortSignal");
+    return AbortSignal.any([shutdown.signal, request.runtimeSignal, preview].filter(Boolean));
   }
 
-  async function resolveRoute(profile, request) {
+  async function resolveRoute(request, runtimeSignal) {
     const override = routeSnapshot(request.route);
-    const resolved = routeForProfile && await interruptible(
-      request.runtimeSignal,
-      () => routeForProfile(profile, { ...request, route: override }),
-      () => managerError(closed ? "RUNTIME_MANAGER_CLOSED" : "RUNTIME_CANCELLED"),
-    );
+    const resolved = routeForProfile && await interruptible(runtimeSignal,
+      () => routeForProfile(request.profile, { ...request, route: override, runtimeSignal }), cancelled);
     const route = { ...defaults, ...routeSnapshot(resolved), ...override };
-    nonEmptyString(route.binary, "route.binary");
-    nonEmptyString(route.config, "route.config");
+    path(route.binary, "binary");
+    path(route.config, "config");
     return Object.freeze(route);
   }
 
-  const open = (request = {}) => admit(request);
+  function dispose(entry) {
+    step("release", entry.lease);
+    handles.delete(entry);
+  }
 
-  async function admit(request, replacement) {
-    if (closed) throw managerError("RUNTIME_MANAGER_CLOSED");
-    if (typeof request !== "object" || request === null || Array.isArray(request))
-      throw TypeError("RuntimeManager.open expects an options object");
-    optionalSignal(request.runtimeSignal);
-    const profile = request.profile;
-    const { options: normalized, session, identity } = profileIdentity(profile);
-    const key = sessionKey(normalized.runtimeOwnerId, session);
-    const existing = leases.get(key);
-    const rejection = decide("routing", "admission", {
-      replacing: !!replacement,
-      current: !!existing && existing === replacement?.previous && !existing.closePromise,
-      occupied: !!existing,
-      identical: existing?.identity === identity,
-      full: leases.size >= maxSessions,
-      cancelled: !!request.runtimeSignal?.aborted,
-    });
-    if (rejection) throw managerError(rejection);
+  function retire(entry) {
+    if (!entry.closing) {
+      step("retire", entry.lease);
+      entry.closing = Promise.resolve().then(() => entry.client.close()).finally(() => dispose(entry));
+      entry.preview?.abort();
+    }
+    return entry.closing;
+  }
 
-    const entry = {
-      key,
-      leaseId: randomUUID(),
-      profile,
-      identity,
-      session,
-      client: null,
-      ready: null,
-      closePromise: null,
-      closed: false,
-      request,
-      abortController: new AbortController(),
-    };
-    // Reserve before any await. This makes concurrent opens for the same lane
-    // deterministic and prevents a slow route resolver from being bypassed.
-    leases.set(key, entry);
-
+  // Rust reserves the replacement before the first await. Release is keyed by
+  // generation, so late callbacks can never free another client's reservation.
+  function install(lease, fields, request, runtimeSignal, previous, resolved) {
+    const entry = { lease, request };
+    handles.add(entry);
     entry.ready = (async () => {
       try {
-        const runtimeSignal = AbortSignal.any(
-          [request.runtimeSignal, entry.abortController.signal].filter(Boolean),
-        );
-        // Replace the map entry before draining so another open cannot steal
-        // the session. The previous client stays live throughout preflight.
-        if (replacement) await closeEntry(replacement.previous);
-        const route = replacement?.route ?? await resolveRoute(profile, { ...request, runtimeSignal });
-        if (closed) throw managerError("RUNTIME_MANAGER_CLOSED");
-        if (runtimeSignal.aborted)
-          throw managerError("RUNTIME_CANCELLED");
-        const {
-          profile: _profile,
-          route: _route,
-          binary: _binary,
-          config: _config,
-          env: _env,
-          runtimeOwnerId: _owner,
-          runtimeActorId: _actor,
-          runtimeRevision: _revision,
-          runtimeSpec: _spec,
-          runtimePool: _pool,
-          ...clientRequest
-        } = request;
+        if (previous) await retire(previous);
+        const route = resolved ?? await resolveRoute(request, runtimeSignal);
+        step("check", [lease, runtimeSignal.aborted]);
+        const options = { ...request };
+        for (const key of wire().reserved) delete options[key];
         const client = await createClient({
-          ...clientRequest,
-          ...route,
-          runtimePool: pool,
-          runtimeProfile: profile,
-          runtimeSignal,
+          ...options, ...route, runtimePool: pool, runtimeProfile: fields.profile, runtimeSignal,
         });
-        if (!client || typeof client.close !== "function")
-          throw TypeError("createClient must return a KernelClient");
-        if (closed || runtimeSignal.aborted) {
-          await Promise.resolve().then(() => client.close()).catch(() => {});
-          throw managerError(closed ? "RUNTIME_MANAGER_CLOSED" : "RUNTIME_CANCELLED");
-        }
+        if (typeof client?.close !== "function") throw TypeError("createClient must return a KernelClient");
         entry.client = client;
-        return client;
+        const close = () => retire(entry);
+        const proxy = new Proxy(client, {
+          get(target, key, receiver) {
+            if (key === "close") return close;
+            const value = Reflect.get(target, key, receiver);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+        const result = Object.freeze({
+          leaseId: randomUUID(), ...fields, client: proxy, completion: client.completion, close,
+        });
+        step("ready", [lease, runtimeSignal.aborted]);
+        managed.set(result, entry);
+        return result;
       } catch (error) {
-        releaseEntry(entry);
+        if (entry.client) await retire(entry).catch(() => {});
+        else dispose(entry);
         throw error;
       }
     })();
+    return entry.ready;
+  }
 
+  async function open(input = {}) {
+    if (closing) throw cancelled();
+    if (!isRecord(input))
+      throw TypeError("RuntimeManager.open expects an options object");
+    const request = { ...input };
+    const signal = signalFor(request);
+    const { keys, fields } = plan(request.profile);
+    request.profile = fields.profile;
+    return install(step("open", [keys, signal.aborted]), fields, request, signal);
+  }
+
+  async function continueSession(current, options = {}) {
+    if (closing) throw cancelled();
+    const previous = managed.get(current);
+    // Reject unusable handles before invoking any option getters. The Rust
+    // preview below checks again in case a getter changed the reservation.
+    if (!previous || previous.closing) throw managerError("RUNTIME_UNKNOWN_LEASE");
+    if (previous.preview) throw managerError("RUNTIME_SESSION_BUSY");
+    if (!isRecord(options))
+      throw TypeError("RuntimeManager.continue expects an options object");
+    const { profile, history, transcript, runtimeSignal, route } = options;
+    const next = plan(profile);
+    const { lease, source } = step("preview", [
+      previous.lease, next.keys, history !== undefined, transcript !== undefined,
+    ]);
+    const request = { ...previous.request, profile: next.fields.profile, route, runtimeSignal };
+    const preview = previous.preview = new AbortController();
+    let resolved, spec, signal;
     try {
-      const client = await entry.ready;
-      const close = () => closeEntry(entry);
-      // The proxy keeps manager ownership even when a host calls
-      // managed.client.close() directly. Methods are bound to the real client
-      // so the proxy does not alter KernelClient's `this` semantics.
-      const managedClient = new Proxy(client, {
-        get(target, property, receiver) {
-          if (property === "close") return close;
-          const value = Reflect.get(target, property, receiver);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      });
-      const managed = Object.freeze({
-        leaseId: entry.leaseId,
-        ownerId: normalized.runtimeOwnerId,
-        actorId: normalized.runtimeActorId,
-        revision: normalized.runtimeRevision,
-        sessionId: session,
-        profile,
-        client: managedClient,
-        completion: client.completion,
-        close,
-      });
-      managedEntries.set(managed, entry);
-      return managed;
+      const messages = source === "transcript" ? portableTranscriptToHistory(transcript) : history;
+      spec = continuation(options.start, messages, next.options.runtimeSpec);
+      signal = signalFor(request, preview.signal);
+      if (signal.aborted) throw cancelled();
+      resolved = await resolveRoute(request, signal);
+      if (previewContinuation)
+        await interruptible(signal, () => previewContinuation({
+          pool, route: resolved, identity: next.options, spec: structuredClone(spec), signal, request: { ...request },
+        }), cancelled);
+      step("commit", [lease, signal.aborted]);
     } catch (error) {
-      await entry.ready.catch(() => {});
+      step("rollback", lease);
       throw error;
-    }
-  }
-
-  function stats() {
-    const poolStats = typeof pool.stats === "function" ? pool.stats() : undefined;
-    return Object.freeze({
-      sessions: leases.size,
-      opening: [...leases.values()].filter((entry) => !entry.client).length,
-      active: [...leases.values()].filter((entry) => entry.client).length,
-      closed,
-      pool: poolStats,
-    });
-  }
-
-  async function release(managed) {
-    const entry = managedEntries.get(managed);
-    if (!entry) throw managerError("RUNTIME_UNKNOWN_LEASE");
-    return closeEntry(entry);
-  }
-
-  /**
-   * Continue a logical conversation on a new model and/or harness.
-   *
-   * The old native runtime is closed before admission of the new route. The
-   * caller supplies durable conversation history, so a new harness never
-   * receives a native session id owned by another harness or provider.
-   */
-  async function continueSession(managed, options = {}) {
-    const previous = managedEntries.get(managed);
-    if (closed) throw managerError("RUNTIME_MANAGER_CLOSED");
-    if (!previous || previous.closed || previous.closePromise)
-      throw managerError("RUNTIME_UNKNOWN_LEASE");
-    if (previous.switching) throw managerError("RUNTIME_SESSION_BUSY");
-    if (!options || typeof options !== "object" || Array.isArray(options))
-      throw new TypeError("RuntimeManager.continue expects an options object");
-    const profile = options.profile;
-    const next = profileIdentity(profile);
-    const { history: supplied, transcript } = options;
-    const source = decide("routing", "continue", {
-      sameSession: next.session === previous.session,
-      sameOwner: next.options.runtimeOwnerId === managed.ownerId,
-      sameActor: next.options.runtimeActorId === managed.actorId,
-      history: supplied !== undefined,
-      transcript: transcript !== undefined,
-    });
-    if (source === "scope")
-      throw managerError(
-        "RUNTIME_CONTINUATION_SCOPE",
-        "continuation must keep the same owner, actor and logical session",
-      );
-    if (source === "conflict")
-      throw new TypeError("pass either continuation history or transcript, not both");
-    const history = continuationHistory(
-      source === "transcript" ? portableTranscriptToHistory(transcript) : supplied,
-    );
-    const start = continuationStart(options.start);
-    // Keep nested input identical between the preview and the subsequent start.
-    const spec = structuredClone(continuationSpec(start, next.options.runtimeSpec, history));
-    optionalSignal(options.runtimeSignal);
-    if (options.runtimeSignal?.aborted) throw managerError("RUNTIME_CANCELLED");
-
-    // Preserve the host callbacks and per-client limits from the original
-    // lease. A continuation may override the route or abort signal only.
-    const {
-      profile: _previousProfile,
-      route: _previousRoute,
-      runtimeSignal: _previousSignal,
-      ...continuationRequest
-    } = previous.request;
-    const request = {
-      ...continuationRequest,
-      profile,
-      ...(options.route === undefined ? {} : { route: options.route }),
-      ...(options.runtimeSignal === undefined ? {} : { runtimeSignal: options.runtimeSignal }),
-    };
-    // Resolve once while the old client is still usable. Cancellation of the
-    // switch must not abort that client or wait for a stalled route resolver.
-    previous.switching = new AbortController();
-    const runtimeSignal = AbortSignal.any(
-      [request.runtimeSignal, previous.abortController.signal, previous.switching.signal].filter(Boolean),
-    );
-    let route;
-    try {
-      route = await resolveRoute(profile, { ...request, runtimeSignal });
-      if (previewContinuation) {
-        await interruptible(
-          runtimeSignal,
-          () => previewContinuation({ pool, route, identity: next.options, spec, signal: runtimeSignal, request }),
-          () => managerError(closed ? "RUNTIME_MANAGER_CLOSED" : "RUNTIME_CANCELLED"),
-        );
-      }
-      if (closed) throw managerError("RUNTIME_MANAGER_CLOSED");
-      if (runtimeSignal.aborted) throw managerError("RUNTIME_CANCELLED");
     } finally {
-      previous.switching = null;
+      previous.preview = undefined;
     }
-    let managedNext;
+    const replacement = await install(lease, next.fields, request, signal, previous, resolved);
     try {
-      managedNext = await admit(request, { previous, route });
-      await managedNext.client.start(spec);
-      return managedNext;
+      await interruptible(signal, () => replacement.client.start(spec), cancelled);
+      return replacement;
     } catch (error) {
-      await managedNext?.close().catch(() => {});
+      await replacement.close().catch(() => {});
       throw error;
     }
   }
 
   function close() {
-    if (closePromise) return closePromise;
-    closed = true;
-    for (const entry of leases.values()) entry.abortController.abort(
-      managerError("RUNTIME_MANAGER_CLOSED"),
-    );
-    closePromise = (async () => {
-      // Await admission first. A route resolver or client constructor may be
-      // in flight, and the resulting client must be closed before the pool.
-      await Promise.allSettled([...leases.values()].map((entry) => entry.ready));
-      await Promise.allSettled(
-        [...leases.values()].map((entry) => closeEntry(entry)),
-      );
-      if (closePool && typeof pool.close === "function") await pool.close();
-    })();
-    return closePromise;
+    if (!closing) {
+      step("close");
+      closing = Promise.resolve().then(async () => {
+        await Promise.allSettled([...handles].map(entry => entry.ready.then(() => retire(entry))));
+        if (closePool) await pool.close?.();
+      });
+      shutdown.abort(cancelled());
+    }
+    return closing;
   }
 
   return Object.freeze({
-    open,
-    acquire: open,
-    release,
-    continue: continueSession,
-    switch: continueSession,
-    stats,
-    close,
+    open, acquire: open, continue: continueSession, switch: continueSession, close,
     runtimePool: pool,
+    async release(lease) {
+      const entry = managed.get(lease);
+      if (!entry) throw managerError("RUNTIME_UNKNOWN_LEASE");
+      return retire(entry);
+    },
+    stats: () => Object.freeze({ ...step("stats"), pool: pool.stats?.() }),
   });
 }

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { selectEngines } from "./engine-selection.mjs";
-import { verifyComponents } from "./component-versions.mjs";
+import { verifyComponents, verifySdkPolicy } from "./component-versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sdk = join(root, "bridges/sdk-node");
@@ -34,8 +34,7 @@ try {
   );
   const versions = await verifyComponents(root, version(binary));
   if (engines.packages.length) {
-    const { createDecider } = await import("../bindings/host/rust-policy.mjs");
-    assert.equal(createDecider("settlement")("verify"), true, "Invalid SDK decision runtime");
+    verifySdkPolicy(await import("../bindings/host/rust-policy.mjs"), engines);
     const manifest = await pkg(sdk);
     for (const name of engines.packages) {
       versions[name] = (await pkg(join(modules, name))).version;

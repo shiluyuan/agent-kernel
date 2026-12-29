@@ -1,7 +1,7 @@
 //! Private, session-bound Claude observations. Never deserialize arbitrary SDK
 //! objects, include provider errors in a diagnostic or expose child transcripts.
 use super::{bounded, limit, tools::Tools};
-use crate::session::Session;
+use crate::{decisions::routing::sdk::CLAUDE_ERRORS, session::Session};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -86,20 +86,10 @@ impl NativeActivity {
                 );
                 // Only documented SDKAssistantMessageError codes are public.
                 // Lowercase arbitrary text is still provider-controlled data.
-                let code = match code.as_str() {
-                    known @ ("authentication_failed"
-                    | "oauth_org_not_allowed"
-                    | "account_on_hold"
-                    | "verification_required"
-                    | "billing_error"
-                    | "rate_limit"
-                    | "overloaded"
-                    | "invalid_request"
-                    | "model_not_found"
-                    | "server_error"
-                    | "max_output_tokens"
-                    | "cloud_credential_error") => known,
-                    _ => "unknown",
+                let code = if CLAUDE_ERRORS.contains(&code.as_str()) {
+                    code.as_str()
+                } else {
+                    "unknown"
                 };
                 s.emit(
                     "diagnostic",

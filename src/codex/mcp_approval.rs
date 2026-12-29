@@ -1,4 +1,4 @@
-use crate::session::Session;
+use crate::driver::Connection;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,7 +73,7 @@ impl PendingCalls {
 }
 
 pub(super) async fn answer(
-    s: &Session,
+    s: &Connection,
     req: &str,
     p: &Value,
     call_id: Option<&str>,
@@ -105,10 +105,7 @@ pub(super) async fn answer(
             json!({
                 "requestId":req, "callId":call_id,
                 "title":format!("mcp__{server}__{name}"),
-                "options":[
-                    {"id":"allow","label":"Allow once","effect":"allow","scope":"once"},
-                    {"id":"deny","label":"Deny","effect":"deny","scope":"once"}
-                ]
+                "options":crate::decisions::routing::sdk::mcp_options()
             }),
         )
         .await?;

@@ -1,0 +1,16 @@
+{
+  "target": "kimi-code",
+  "backend": "acp-v1",
+  "certification": "unassessed",
+  "evidence": [],
+  "requiredScenarios": [
+    "auth-required",
+    "interleaved-sessions",
+    "parallel-approvals",
+    "cancel-one"
+  ],
+  "limitations": [
+    "没有获准的实机模型验收记录。",
+    "默认独占，不允许根据多会话声明开放共享。"
+  ]
+}

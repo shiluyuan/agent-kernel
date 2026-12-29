@@ -1,22 +1,9 @@
 // Per-execution admission runs before either the host callback or direct MCP.
 // Keep a marker for every admitted ID even if its reply is too large to cache.
-import { createHash } from "node:crypto";
+import { digest } from "../../bindings/host/store-values.mjs";
 import { field } from "./bridge-channel.mjs";
 import { toolAdmission } from "../../bindings/host/tool-policy.mjs";
 import { policy } from "../../bindings/host/rust-policy.mjs";
-
-// Inputs are JSON from the loopback server. Object key order is immaterial,
-// but array order, the selected transport and the tool itself are significant.
-function signature(remote, tool, input) {
-  if (input === undefined) throw Error("Missing tool input");
-  const value = JSON.stringify([remote, tool, input], (_, v) => {
-    if (typeof v === "number" && !Number.isFinite(v)) throw Error("Invalid number");
-    if (v && typeof v === "object" && !Array.isArray(v))
-      return Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]]));
-    return v;
-  });
-  return createHash("sha256").update(value).digest("hex");
-}
 
 export function createToolDispatch(out, mcp) {
   const calls = new Map();
@@ -54,7 +41,8 @@ export function createToolDispatch(out, mcp) {
     async call(body, remote) {
       const { callId, tool, input } = structuredClone(body);
       if (closed || !field(callId)) throw Error("Invalid callback");
-      const key = signature(remote, tool, input);
+      // Canonical JSON keeps object key order out of callback identity.
+      const key = digest([remote, tool, input]);
       const old = calls.get(callId);
       switch (toolAdmission(old, old?.key === key, old?.pending, old?.reply !== undefined, calls.size)) {
         case "conflict": throw Error("Tool identity conflict");

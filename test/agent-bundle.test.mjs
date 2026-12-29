@@ -169,3 +169,27 @@ test("bundle lists never turn a sparse manifest into a partial grant", () => {
     assert.throws(() => validateAgentBundle({ ...bundle, capabilities: { [name]: Array(1) } }));
   assert.throws(() => validateAgentBundle({ ...bundle, triggers: Array(1) }));
 });
+
+test("assembly never serializes untrusted objects or accepts synthetic private slots", () => {
+  let reads = 0;
+  const profile = { ...bundle.profile };
+  Object.defineProperty(profile, "model", {
+    enumerable: true, get() { reads++; return "private"; },
+  });
+  const injected = { slot: 0, units: 2, toJSON() { reads++; return "x"; } };
+  for (const bad of [
+    { ...bundle, profile },
+    { ...bundle, id: injected },
+    { ...bundle, id: { slot: 0, units: 1 } },
+    { ...bundle, triggers: [{ type: "manual", enabled: NaN }] },
+    { ...bundle, resources: [{ kind: "file", ref: BigInt(1) }] },
+    { ...bundle, capabilities: { skills: ["s", "s"] } },
+    { ...bundle, permissions: Object.create({ approvalMode: "never" }) },
+  ]) assert.throws(() => validateAgentBundle(bad), TypeError);
+  assert.equal(reads, 0);
+  const label = "🙂".repeat(64);
+  assert.equal(validateAgentBundle({ ...bundle, displayName: label }).displayName, label);
+  assert.throws(() => validateAgentBundle({ ...bundle, displayName: label + "a" }), TypeError);
+  assert.throws(() => validateAgentBundle({ ...bundle, displayName: "\ufeff" }), TypeError);
+  assert.equal(validateAgentBundle({ ...bundle, displayName: "\u0085" }).displayName, "\u0085");
+});

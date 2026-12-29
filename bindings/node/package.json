@@ -54,6 +54,10 @@
       "types": "./public-summary.d.ts",
       "import": "./public-summary.mjs"
     },
+    "./managed": {
+      "types": "./managed/index.d.ts",
+      "import": "./managed/index.mjs"
+    },
     "./process-recorder": {
       "types": "./process-recorder.d.ts",
       "import": "./process-recorder.mjs"
@@ -72,7 +76,6 @@
     "runtime-connection.mjs",
     "provider-policy.wasm",
     "workflow-policy.wasm",
-    "task-policy.wasm",
     "rust-policy.mjs",
     "host-callback.mjs",
     "history-text.mjs",
@@ -102,6 +105,7 @@
     "context.d.ts",
     "task-context",
     "local-mcp",
+    "managed",
     "telemetry.mjs",
     "process-recorder.mjs",
     "portable-transcript.mjs",

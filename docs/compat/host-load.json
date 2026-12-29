@@ -1,0 +1,453 @@
+{
+  "kind": "local-echo-calibration",
+  "sourceBase": "5d3962e78bea16a27ead0379f0617a16d6df226b",
+  "sourceState": "local changes, see executable digests",
+  "machine": "Apple M1",
+  "platform": "macOS 26.5.2 arm64",
+  "compiler": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+  "mode": "release, current-thread, fresh SQLite WAL per width, synthetic input, one echo process per turn, no external model, no dedicated CPU or memory isolation",
+  "limits": "Timing includes public replay and database operations. Peak RSS from macOS time -l for the test invocation, not an aggregate process tree. Round 0 is warmup.",
+  "hostSha256": "1ca228ca23d1e7816064ea8877bb1f01d9fd3d4dcc872f8d12819395518bc7ab",
+  "workloadSha256": "4321d02d85be166fdfb59144a8d5878ced8f0b189037a78088fd9b07737496de",
+  "results": [
+    {
+      "series": 1,
+      "concurrency": 8,
+      "processPeakRssBytes": 17645568,
+      "measurements": [
+        {
+          "concurrency": 8,
+          "round": 0,
+          "warmup": true,
+          "ok": 8,
+          "errors": {},
+          "p50ms": 39,
+          "p95ms": 39,
+          "p99ms": 39,
+          "successPerSecond": 199.95376069283978
+        },
+        {
+          "concurrency": 8,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 16,
+          "p95ms": 20,
+          "p99ms": 24,
+          "successPerSecond": 463.7795066893425
+        },
+        {
+          "concurrency": 8,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 18,
+          "p99ms": 19,
+          "successPerSecond": 471.77214293560087
+        },
+        {
+          "concurrency": 8,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 19,
+          "p99ms": 22,
+          "successPerSecond": 450.03553593100594
+        },
+        {
+          "concurrency": 8,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 19,
+          "p99ms": 20,
+          "successPerSecond": 454.6308699733539
+        },
+        {
+          "concurrency": 8,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 20,
+          "p99ms": 23,
+          "successPerSecond": 445.9451159577171
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "concurrency": 32,
+      "processPeakRssBytes": 19660800,
+      "measurements": [
+        {
+          "concurrency": 32,
+          "round": 0,
+          "warmup": true,
+          "ok": 32,
+          "errors": {},
+          "p50ms": 72,
+          "p95ms": 72,
+          "p99ms": 72,
+          "successPerSecond": 440.87154794133653
+        },
+        {
+          "concurrency": 32,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 61,
+          "p95ms": 87,
+          "p99ms": 189,
+          "successPerSecond": 486.39202784010683
+        },
+        {
+          "concurrency": 32,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 65,
+          "p95ms": 72,
+          "p99ms": 74,
+          "successPerSecond": 483.58661686127505
+        },
+        {
+          "concurrency": 32,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 67,
+          "p95ms": 110,
+          "p99ms": 141,
+          "successPerSecond": 414.3056782617918
+        },
+        {
+          "concurrency": 32,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 71,
+          "p95ms": 119,
+          "p99ms": 127,
+          "successPerSecond": 419.8722160897553
+        },
+        {
+          "concurrency": 32,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 68,
+          "p95ms": 73,
+          "p99ms": 75,
+          "successPerSecond": 467.57026178323815
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "concurrency": 100,
+      "processPeakRssBytes": 25493504,
+      "measurements": [
+        {
+          "concurrency": 100,
+          "round": 0,
+          "warmup": true,
+          "ok": 100,
+          "errors": {},
+          "p50ms": 274,
+          "p95ms": 274,
+          "p99ms": 275,
+          "successPerSecond": 363.41269963849527
+        },
+        {
+          "concurrency": 100,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 215,
+          "p95ms": 230,
+          "p99ms": 230,
+          "successPerSecond": 463.30733329796755
+        },
+        {
+          "concurrency": 100,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 237,
+          "p95ms": 327,
+          "p99ms": 327,
+          "successPerSecond": 399.3964386520107
+        },
+        {
+          "concurrency": 100,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 240,
+          "p95ms": 281,
+          "p99ms": 282,
+          "successPerSecond": 408.01130890493846
+        },
+        {
+          "concurrency": 100,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 232,
+          "p95ms": 237,
+          "p99ms": 237,
+          "successPerSecond": 432.2406267524359
+        },
+        {
+          "concurrency": 100,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 243,
+          "p95ms": 385,
+          "p99ms": 385,
+          "successPerSecond": 360.67358867065917
+        }
+      ]
+    },
+    {
+      "series": 2,
+      "concurrency": 8,
+      "processPeakRssBytes": 17612800,
+      "measurements": [
+        {
+          "concurrency": 8,
+          "round": 0,
+          "warmup": true,
+          "ok": 8,
+          "errors": {},
+          "p50ms": 22,
+          "p95ms": 22,
+          "p99ms": 22,
+          "successPerSecond": 358.10940081045527
+        },
+        {
+          "concurrency": 8,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 15,
+          "p95ms": 17,
+          "p99ms": 18,
+          "successPerSecond": 509.7859681862908
+        },
+        {
+          "concurrency": 8,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 16,
+          "p95ms": 17,
+          "p99ms": 18,
+          "successPerSecond": 491.3339541596614
+        },
+        {
+          "concurrency": 8,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 16,
+          "p95ms": 20,
+          "p99ms": 49,
+          "successPerSecond": 456.7071499617967
+        },
+        {
+          "concurrency": 8,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 18,
+          "p99ms": 18,
+          "successPerSecond": 476.7741367316746
+        },
+        {
+          "concurrency": 8,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 17,
+          "p95ms": 18,
+          "p99ms": 19,
+          "successPerSecond": 474.3207676447905
+        }
+      ]
+    },
+    {
+      "series": 2,
+      "concurrency": 32,
+      "processPeakRssBytes": 19906560,
+      "measurements": [
+        {
+          "concurrency": 32,
+          "round": 0,
+          "warmup": true,
+          "ok": 32,
+          "errors": {},
+          "p50ms": 98,
+          "p95ms": 98,
+          "p99ms": 98,
+          "successPerSecond": 324.3225416460295
+        },
+        {
+          "concurrency": 32,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 63,
+          "p95ms": 68,
+          "p99ms": 72,
+          "successPerSecond": 499.48354450413717
+        },
+        {
+          "concurrency": 32,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 68,
+          "p95ms": 75,
+          "p99ms": 76,
+          "successPerSecond": 461.9127796658142
+        },
+        {
+          "concurrency": 32,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 69,
+          "p95ms": 79,
+          "p99ms": 80,
+          "successPerSecond": 451.9934634965277
+        },
+        {
+          "concurrency": 32,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 68,
+          "p95ms": 79,
+          "p99ms": 82,
+          "successPerSecond": 457.269002348626
+        },
+        {
+          "concurrency": 32,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 77,
+          "p95ms": 113,
+          "p99ms": 250,
+          "successPerSecond": 374.04699842857207
+        }
+      ]
+    },
+    {
+      "series": 2,
+      "concurrency": 100,
+      "processPeakRssBytes": 25313280,
+      "measurements": [
+        {
+          "concurrency": 100,
+          "round": 0,
+          "warmup": true,
+          "ok": 100,
+          "errors": {},
+          "p50ms": 221,
+          "p95ms": 222,
+          "p99ms": 222,
+          "successPerSecond": 449.22982421708855
+        },
+        {
+          "concurrency": 100,
+          "round": 1,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 216,
+          "p95ms": 290,
+          "p99ms": 291,
+          "successPerSecond": 427.82919070328177
+        },
+        {
+          "concurrency": 100,
+          "round": 2,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 407,
+          "p95ms": 1041,
+          "p99ms": 1043,
+          "successPerSecond": 231.5863743483219
+        },
+        {
+          "concurrency": 100,
+          "round": 3,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 278,
+          "p95ms": 345,
+          "p99ms": 347,
+          "successPerSecond": 345.27370853175535
+        },
+        {
+          "concurrency": 100,
+          "round": 4,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 338,
+          "p95ms": 415,
+          "p99ms": 415,
+          "successPerSecond": 287.11868921103013
+        },
+        {
+          "concurrency": 100,
+          "round": 5,
+          "warmup": false,
+          "ok": 1000,
+          "errors": {},
+          "p50ms": 243,
+          "p95ms": 298,
+          "p99ms": 299,
+          "successPerSecond": 387.4822565917167
+        }
+      ]
+    }
+  ],
+  "archiveSha256": "bedc72daee168edc65c0ea2317d4ac7a4039d77b1d0050ed217f2531d10cc1bc"
+}

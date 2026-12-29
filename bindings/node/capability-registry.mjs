@@ -1,10 +1,5 @@
+import { freezeDeep as freeze } from "./runtime-connection.mjs";
 import { decide } from "./rust-policy.mjs";
-
-function freeze(value) {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const nested of Object.values(value)) freeze(nested);
-  return Object.freeze(value);
-}
 
 /** Build a product-neutral inventory without launching a process or tool. */
 export function createCapabilityRegistry(client) {

@@ -104,19 +104,17 @@ export async function bindRuntime(settings, sessionId, trusted) {
 
 // Both calls execute under the existing session row lock. Keep guarded IDs out
 // of the v0.7.0 native_id column so an older Host cannot resume an unscoped ID.
-const match = " WHERE owner_id=? AND session_id=?";
-const select = "SELECT * FROM ak_host_v1_native_resume" + match;
 export async function reserveNative(q, lease, row, binding) {
   const ids = scope(lease);
   if (!binding) {
     // Entering history reconstruction (or a direct, unscoped store execution)
     // invalidates native memory, even if this new turn is cancelled.
-    await q("DELETE FROM ak_host_v1_native_resume" + match, ...ids);
+    await q.run("resume.delete", ...ids);
     return row.native_id;
   }
   const { fingerprint, reset } = binding;
   if (typeof reset !== "boolean" || !/^[0-9a-f]{64}$/.test(id(fingerprint))) fail();
-  const [last] = await q(select, ...ids);
+  const last = await q.one("resume.read", ...ids);
   const reservation = policy().session_reserve(
     reset,
     row.native_id != null,
@@ -127,35 +125,20 @@ export async function reserveNative(q, lease, row, binding) {
   );
   if (reservation !== 1 && reservation !== 2) fail("CONFLICT");
   const previous = reservation === 2 ? last.native_id : null;
-  await q(
-    `INSERT INTO ak_host_v1_native_resume
-       (owner_id,session_id,binding_hash,native_id,lease_key,through_seq)
-     VALUES(?,?,?,?,?,?)
-     ON CONFLICT(owner_id,session_id) DO UPDATE SET
-       binding_hash=excluded.binding_hash, native_id=excluded.native_id,
-       lease_key=excluded.lease_key, through_seq=excluded.through_seq`,
-    ...ids,
-    fingerprint,
-    previous,
-    key(lease),
-    row.cursor_seq,
-  );
+  await q.run("resume.reserve", ...ids, fingerprint, previous, key(lease), row.cursor_seq);
   if (row.native_id != null)
-    await q("UPDATE ak_host_v1_sessions SET native_id=NULL" + match, ...ids);
+    await q.run("resume.detach", ...ids);
   return previous;
 }
 
 export async function settleNative(q, lease, status, candidate, through, confirmed) {
   const ids = scope(lease);
-  const [last] = await q(select, ...ids);
+  const last = await q.one("resume.read", ...ids);
   if (!last) return candidate; // Legacy direct-store contract.
   const token = key(lease);
   // If a worker disappeared, cleanup was not verified or an effect remains
   // ambiguous, leave the lease marker in place. Reuse requires an explicit reset.
-  const [unknown] = await q(
-    "SELECT 1 FROM ak_host_v1_tools WHERE lease_key=? AND status='unknown' LIMIT 1",
-    token,
-  );
+  const unknown = await q.one("tools.unknown", token);
   const action = policy().session_settle(
     last.lease_key === token,
     confirmed === true,
@@ -169,16 +152,11 @@ export async function settleNative(q, lease, status, candidate, through, confirm
     case 0: // Hold
       break;
     case 1: // Clear
-      await q("DELETE FROM ak_host_v1_native_resume" + match, ...ids);
+      await q.run("resume.delete", ...ids);
       break;
     case 2: // KeepPrior
     case 3: // BindCandidate
-      await q(
-        "UPDATE ak_host_v1_native_resume SET native_id=?, through_seq=?, lease_key=NULL" + match,
-        action === 2 ? last.native_id : candidate,
-        through,
-        ...ids,
-      );
+      await q.run("resume.settle", action === 2 ? last.native_id : candidate, through, ...ids);
       break;
     default:
       fail("CONFLICT");

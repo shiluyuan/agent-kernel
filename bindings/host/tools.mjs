@@ -1,5 +1,6 @@
 import { validToolReply, toolReplyStatuses } from "./contracts.generated.mjs";
-import { unavailable } from "./results-data.mjs";
+import { interruptible } from "./receipt-policy.mjs";
+import { toolPayload } from "./results-data.mjs";
 
 // A lost response is not proof that a side effect failed. Keep the original
 // operation for reconciliation instead of assigning a second operation ID.
@@ -30,49 +31,26 @@ export function createToolHandler(store, lease, invoke) {
         ? receipt.result
         : unknown();
     }
-    let onAbort;
-    let result, large;
-    try {
-      if (signal.aborted) result = denied();
-      else {
-        const cancelled = new Promise((resolve) => {
-          onAbort = () => resolve(unknown());
-          signal.addEventListener("abort", onAbort, { once: true });
-        });
-        const returned = await Promise.race([
-          invoke(call, signal, lease),
-          cancelled,
-        ]);
-        // An explicit cancellation receipt is authoritative. A signal alone
-        // cannot prove that an external effect was cancelled before commit.
-        if (signal.aborted || !toolReplyStatuses.includes(returned?.status))
-          result = unknown();
-        else {
-          // Persist the same JSON value the Kernel receives, never a mutable
-          // object or an oversized result that cannot cross the RPC boundary.
-          const json = JSON.stringify(returned);
-          const copy = JSON.parse(json);
-          if (!validToolReply(copy) || copy.status !== returned.status) result = unknown();
-          else if (Buffer.byteLength(json) <= 512 * 1024) result = copy;
-          else {
-            result = unavailable(copy.status);
-            if (copy.status === "succeeded" && store.settleLargeTool)
-              large = json;
-          }
+    // A signal before dispatch denies the request. Once dispatched, only
+    // a validated reply can establish the disposition of an external write.
+    let payload;
+    if (signal.aborted) payload = { result: denied() };
+    else {
+      try {
+        const reply = await interruptible(signal, () => invoke(call, signal, lease));
+        if (toolReplyStatuses.includes(reply?.status)) {
+          const body = JSON.stringify(reply);
+          const copy = JSON.parse(body);
+          if (!signal.aborted && validToolReply(copy) && copy.status === reply.status)
+            payload = toolPayload(copy, body, store.settleLargeTool);
         }
+      } catch {
+        payload = undefined;
       }
-    } catch {
-      result = unknown();
-    } finally {
-      if (onAbort) signal.removeEventListener("abort", onAbort);
     }
-    if (large) return store.settleLargeTool(lease, call.operationId, large);
-    const saved = await store.settleTool(
-      lease,
-      call.operationId,
-      result.status,
-      result,
-    );
+    if (payload?.large) return store.settleLargeTool(lease, call.operationId, payload.body);
+    const result = payload?.result ?? unknown();
+    const saved = await store.settleTool(lease, call.operationId, result.status, result);
     return saved ? result : unknown();
   };
 }

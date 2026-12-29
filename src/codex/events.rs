@@ -1,4 +1,4 @@
-use crate::session::Session;
+use crate::driver::Connection;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
@@ -11,14 +11,19 @@ pub(super) fn message_phase(v: &Value) -> Option<&'static str> {
         _ => None,
     }
 }
-pub(super) async fn item(s: &Session, v: &Value, ended: bool, phase: Option<&str>) -> Result<()> {
+pub(super) async fn item(
+    s: &Connection,
+    v: &Value,
+    ended: bool,
+    phase: Option<&str>,
+) -> Result<()> {
     let id = &v["id"];
     let typ = v["type"].as_str().unwrap_or("");
     if ended && let Some(call) = id.as_str() {
         if typ == "fileChange" && s.enabled("file-diffs") {
             for (i, change) in v["changes"].as_array().into_iter().flatten().enumerate() {
                 if let Some(diff) = change["diff"].as_str() {
-                    crate::workspace::patch(s, call, i, change["path"].as_str(), diff).await?;
+                    s.patch(call, i, change["path"].as_str(), diff).await?;
                 }
             }
         }
@@ -26,7 +31,7 @@ pub(super) async fn item(s: &Session, v: &Value, ended: bool, phase: Option<&str
             && s.enabled("terminal-output")
             && let Some(output) = v["aggregatedOutput"].as_str()
         {
-            crate::workspace::terminal(s, call, output, "snapshot").await?;
+            s.terminal(call, output, "snapshot").await?;
         }
     }
     if typ == "agentMessage" && ended {

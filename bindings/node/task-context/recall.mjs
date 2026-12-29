@@ -24,34 +24,24 @@ function check(value, max = Number.MAX_SAFE_INTEGER) {
   return value;
 }
 
-export function idSet(values) {
-  if (!Array.isArray(values))
-    throw new TypeError("Expected context source IDs");
-  const set = new Set();
-  for (const value of values) {
-    if (set.has(check(value, 1024)))
-      throw new TypeError("Duplicate context source ID");
-    set.add(value);
-  }
-  return set;
+function unique(ids, id) {
+  if (ids.has(check(id, 1024))) throw TypeError("Duplicate context source ID");
+  ids.add(id);
 }
 
-export function normalize(sources) {
-  if (!Array.isArray(sources)) throw new TypeError("Expected context sources");
-  const seen = new Set();
+export function idSet(values) {
+  if (!Array.isArray(values)) throw TypeError("Expected context source IDs");
+  const ids = new Set();
+  for (const value of values) unique(ids, value);
+  return ids;
+}
+
+export function normalize(sources, seen = new Set()) {
+  if (!Array.isArray(sources)) throw TypeError("Expected context sources");
   const rows = [];
   for (const source of sources) {
-    const {
-      id,
-      kind,
-      label,
-      text,
-      required = false,
-      whole = false,
-      priority = 0,
-    } = source;
-    if (seen.has(check(id, 1024)))
-      throw new TypeError("Duplicate context source ID");
+    const { id, kind, label, text, required = false, whole = false, priority = 0 } = source;
+    unique(seen, id);
     const code = types.indexOf(kind);
     if (
       code < 0 ||
@@ -61,12 +51,11 @@ export function normalize(sources) {
     ) {
       throw new TypeError("Invalid context source");
     }
-    seen.add(id);
     const data = { id, kind };
     if (label !== undefined) data.label = check(label, 1024);
     data.text = check(text);
     // Deliberately don't spread host records into the model payload.
-    rows.push({ data, required, whole, priority, kind: code, index: rows.length });
+    rows.push({ data, required, whole, priority, kind: code });
   }
   return rows;
 }
@@ -96,14 +85,16 @@ export function matchSources(rows, query) {
   if (typeof query !== "string" || !query.isWellFormed())
     throw new TypeError("Invalid query");
   const terms = decide("recall", "query", input(query));
-  for (const [position, row] of rows.entries()) {
+  const groups = [[], []];
+  rows.forEach((row, index) => {
     const { text, label, kind } = row.data;
-    const measured = decide("recall", "measure", {
+    const { matches, cue, size, minimum, anchor } = decide("recall", "measure", {
       terms, user: kind === "user", whole: row.whole,
       body: terms.length ? input(text) : { text },
       label: terms.length && label ? input(label) : undefined,
     });
-    Object.assign(row, measured, { age: rows.length - 1 - position });
-  }
-  return rows;
+    const overhead = JSON.stringify({ ...row.data, text: "" }).length + 1;
+    groups[Number(row.required)].push([index, row.kind, row.priority, matches, cue, overhead, size, minimum, anchor]);
+  });
+  return groups;
 }

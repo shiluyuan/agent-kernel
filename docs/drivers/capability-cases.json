@@ -1,0 +1,295 @@
+{
+  "kind": "design-vectors/1",
+  "task": "H02",
+  "note": "每例只改变一项条件，假设其余前提均通过。结果为设计预期，不代表已完成驱动认证。preferred 不得承载当前输入依赖。",
+  "cases": [
+    {
+      "id": "C01",
+      "label": "常规直连",
+      "context": {
+        "backend": "codex",
+        "feature": "stream",
+        "need": "required",
+        "route": "native",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "ok",
+        "selectedRoute": "native",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C02",
+      "label": "硬性角色指令",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "system-prompt",
+        "need": "required",
+        "route": "unavailable",
+        "proof": "unknown",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "unsupported_capability",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C03",
+      "label": "握手前无法证明续接",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "native-resume",
+        "need": "required",
+        "route": "native",
+        "proof": "unknown",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "probe_required",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C04",
+      "label": "握手不支持加载旧会话",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "native-resume",
+        "need": "required",
+        "route": "native",
+        "proof": "no",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "unsupported_capability",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C05",
+      "label": "新对话可不续接",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "native-resume",
+        "need": "preferred",
+        "route": "native",
+        "proof": "no",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "degraded",
+        "selectedRoute": "none",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C06",
+      "label": "工具明确拒绝",
+      "context": {
+        "backend": "codex",
+        "feature": "callback-tools",
+        "need": "required",
+        "route": "native",
+        "proof": "yes",
+        "policy": "deny",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "policy_denied",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C07",
+      "label": "策略在预检后变化",
+      "context": {
+        "backend": "codex",
+        "feature": "approval",
+        "need": "required",
+        "route": "native",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "changed"
+      },
+      "expect": {
+        "decision": "revision_changed",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C08",
+      "label": "已批准的受控 MCP 中继",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "callback-tools",
+        "need": "required",
+        "route": "host-mcp",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "ok",
+        "selectedRoute": "host-mcp",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C09",
+      "label": "技能只含获准说明",
+      "context": {
+        "backend": "dsh",
+        "feature": "instructions-skill",
+        "need": "required",
+        "route": "instructions-only",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "ok",
+        "selectedRoute": "instructions-only",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C10",
+      "label": "要求完整原生技能",
+      "context": {
+        "backend": "dsh",
+        "feature": "skills",
+        "need": "required",
+        "route": "instructions-only",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "unsupported_capability",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C11",
+      "label": "只看到子任务通知",
+      "context": {
+        "backend": "claude",
+        "feature": "controlled-delegation",
+        "need": "required",
+        "route": "observed",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "unsupported_capability",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C12",
+      "label": "可选图片能力未探明",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "image-input",
+        "need": "preferred",
+        "route": "native",
+        "proof": "unknown",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "degraded",
+        "selectedRoute": "none",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C13",
+      "label": "显式禁止可选动作",
+      "context": {
+        "backend": "codex",
+        "feature": "steer",
+        "need": "preferred",
+        "route": "native",
+        "proof": "yes",
+        "policy": "deny",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "degraded",
+        "selectedRoute": "none",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C14",
+      "label": "子任务委派由宿主管理",
+      "context": {
+        "backend": "codex",
+        "feature": "controlled-delegation",
+        "need": "required",
+        "route": "managed",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "ok",
+        "selectedRoute": "managed",
+        "canSendBusinessInput": true
+      }
+    },
+    {
+      "id": "C15",
+      "label": "终端缺少结构化审批",
+      "context": {
+        "backend": "pty",
+        "feature": "approval",
+        "need": "required",
+        "route": "terminal",
+        "proof": "yes",
+        "policy": "allow",
+        "revision": "same"
+      },
+      "expect": {
+        "decision": "unsupported_capability",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    },
+    {
+      "id": "C16",
+      "label": "排队期间重配",
+      "context": {
+        "backend": "acp-v1",
+        "feature": "stream",
+        "need": "preferred",
+        "route": "native",
+        "proof": "yes",
+        "policy": "deny",
+        "revision": "changed"
+      },
+      "expect": {
+        "decision": "revision_changed",
+        "selectedRoute": "none",
+        "canSendBusinessInput": false
+      }
+    }
+  ]
+}

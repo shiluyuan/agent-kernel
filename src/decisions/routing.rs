@@ -6,6 +6,8 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod sdk;
+
 pub fn requested<T>(model_ref: Option<T>, model: Option<T>) -> Option<T> {
     model_ref.or(model)
 }
@@ -167,8 +169,19 @@ impl Admission {
     }
 }
 
+pub(super) fn start((plan, native, history): (bool, bool, bool)) -> &'static str {
+    match (plan, native, history) {
+        (true, _, _) => "contextPlan",
+        (_, true, _) => "nativeSessionId",
+        (_, _, true) => "history",
+        _ => "ok",
+    }
+}
+
 pub fn call(op: &str, arg: Value) -> Result<Value> {
     Ok(match op {
+        "sdk.dsh" => sdk::dsh(arg)?,
+        "sdk.claude" => sdk::claude(),
         "route" => serde_json::from_value::<Route>(arg)?.plan(),
         "model" => serde_json::to_value(serde_json::from_value::<Sources>(arg)?.select()?)?,
         "effort" => {
@@ -177,16 +190,7 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
         }
         "admission" => serde_json::from_value::<Admission>(arg)?.rejection().into(),
         "continue" => serde_json::from_value::<Continuation>(arg)?.source().into(),
-        "start" => {
-            let (plan, native, history): (bool, bool, bool) = serde_json::from_value(arg)?;
-            match (plan, native, history) {
-                (true, _, _) => "contextPlan",
-                (_, true, _) => "nativeSessionId",
-                (_, _, true) => "history",
-                _ => "ok",
-            }
-            .into()
-        }
+        "start" => start(serde_json::from_value(arg)?).into(),
         "history" => {
             let (count, bytes): (usize, usize) = serde_json::from_value(arg)?;
             context::valid_history_limit(bytes, count).into()

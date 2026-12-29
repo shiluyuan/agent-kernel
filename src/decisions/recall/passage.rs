@@ -128,9 +128,9 @@ pub(super) fn measure(source: Source) -> Result<Value> {
 
 #[derive(Deserialize)]
 pub(super) struct Window {
-    text: String,
-    budget: u64,
-    anchor: usize,
+    pub(super) text: String,
+    pub(super) budget: u64,
+    pub(super) anchor: usize,
 }
 
 // Scan from the front to avoid quadratic backward grapheme searches in

@@ -16,7 +16,7 @@ import {
 } from "../bindings/node/index.mjs";
 import { createAgentHost, openSqliteStore } from "../bindings/host/index.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
-import { sendTextResponse } from "./fixtures/responses-stream.mjs";
+import { replyToEngine as reply } from "./fixtures/responses-stream.mjs";
 
 const source = resolve(import.meta.dirname, "..");
 const binary = resolve(
@@ -102,46 +102,6 @@ async function load() {
     await llama.dispose();
     throw e;
   }
-}
-
-function reply({ res, body }, text) {
-  const id = randomUUID();
-  if (!body.messages) return sendTextResponse(res, body.model, text, id);
-  const message = {
-    id,
-    role: "assistant",
-    type: "message",
-    model: body.model,
-    content: [],
-    stop_reason: null,
-    stop_sequence: null,
-    usage: { input_tokens: 8, output_tokens: 0 },
-  };
-  res.writeHead(200, { "content-type": "text/event-stream" });
-  const event = (type, payload) =>
-    res.write(
-      "event: " +
-        type +
-        "\ndata: " +
-        JSON.stringify({ type, ...payload }) +
-        "\n\n",
-    );
-  event("message_start", { message });
-  event("content_block_start", {
-    index: 0,
-    content_block: { type: "text", text: "" },
-  });
-  event("content_block_delta", {
-    index: 0,
-    delta: { type: "text_delta", text },
-  });
-  event("content_block_stop", { index: 0 });
-  event("message_delta", {
-    delta: { stop_reason: "end_turn", stop_sequence: null },
-    usage: { output_tokens: 3 },
-  });
-  event("message_stop", {});
-  res.end();
 }
 
 async function exercise(backend, inference) {

@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile, rm } from "node:fs/promises";
+import { privateDir } from "./temp-dir.mjs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../../bindings/node/index.mjs";
@@ -22,7 +22,7 @@ export const tool = {
   inputSchema: schema,
 };
 export async function setup(t, verdict = "allow") {
-  const dir = await mkdtemp(join(tmpdir(), "ak-ext-"));
+  const dir = await privateDir("ak-ext-");
   t.after(() => rm(dir, { force: true, recursive: true }));
   const api = await endpoint("extensions");
   t.after(api.stop);

@@ -1,0 +1,15 @@
+{
+  "target": "qwen-code",
+  "backend": "acp-v1",
+  "certification": "unassessed",
+  "evidence": [],
+  "requiredScenarios": [
+    "standalone-cli",
+    "mode-selection",
+    "late-events"
+  ],
+  "limitations": [
+    "没有获准的实机模型验收记录。",
+    "仅评估独立 CLI，常驻服务必须另行验收。"
+  ]
+}

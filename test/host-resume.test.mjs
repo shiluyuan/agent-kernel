@@ -83,7 +83,7 @@ async function rig(store) {
           const { runId, sessionId, executionId, epoch } = spec;
           const nativeSessionId = spec.nativeSessionId ?? randomUUID();
           let sequence = 0;
-          const send = async (type, data) => {
+          const send = async (type, data, mode) => {
             const event = {
               runId,
               sessionId,
@@ -94,6 +94,8 @@ async function rig(store) {
               scope: "run",
               runtimeSequence: String(++sequence),
             };
+            if (mode === "legacy-notice") delete event.scope;
+            if (mode === "session-notice") Object.assign(event, { scope:"session", runId:null });
             await options.commitEvent(event);
             return event;
           };
@@ -103,6 +105,15 @@ async function rig(store) {
             await send("runtime.session_bound", { nativeSessionId });
           await send("run.input_accepted", {});
           calls.push({ spec, nativeSessionId, options });
+          if (spec.input === "concurrent") {
+            await Promise.all([
+              send("diagnostic", { code: "answer.incomplete.context" }),
+              finish("succeeded"),
+            ]);
+            return;
+          }
+          if (spec.input.endsWith("-notice"))
+            await send("diagnostic", { code: "answer.incomplete.length" }, spec.input);
           if (spec.input === "wait") return;
           if (spec.input === "lost") return finish("failed", "unconfirmed");
           await finish(
@@ -131,6 +142,37 @@ async function rig(store) {
 
 for (const db of databases) {
   const database = (t) => pair(t, db === "PostgreSQL");
+  test(db + " distinguishes unversioned run diagnostics from unrelated session notices", async t => {
+    const { a } = await database(t);
+    const { host, turn } = await rig(a);
+    try {
+      await turn("legacy-notice");
+      assert.deepEqual((await host.history(scope)).events.at(-1).data,
+        { code: "answer.incomplete.length", status: "interrupted" });
+      await turn("concurrent");
+      assert.deepEqual((await host.history(scope)).events.at(-1).data,
+        { code: "answer.incomplete.context", status: "interrupted" });
+      await turn("session-notice");
+      assert.deepEqual((await host.history(scope)).events.at(-1).data, { status: "succeeded" });
+    } finally { await host.close(); }
+  });
+
+  test(db + " rejects a false successful close before consuming the sequence or binding a resume ID", async t => {
+    const { a } = await database(t);
+    const { lease } = await a.begin(request());
+    const event = { ...lease, runtimeSequence: "1", type: "run.closed", scope: "run" };
+    for (const data of [
+      { outcome: "failed", cleanup: "confirmed" },
+      { outcome: "succeeded", cleanup: "unconfirmed" },
+      {},
+    ]) {
+      await assert.rejects(a.commit(lease, { ...event, eventVersion: 1, data }, [],
+        { status: "succeeded", nativeSessionId: "wrong" }), conflict);
+    }
+    assert.equal(await success(a, lease, "verified"), true);
+    assert.equal((await a.begin(request())).nativeSessionId, "verified");
+  });
+
   test(
     db + " resumes only the prior successful native ID after cancellation and interruption",
     async (t) => {

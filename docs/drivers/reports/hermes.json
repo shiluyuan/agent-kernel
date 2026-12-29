@@ -1,0 +1,16 @@
+{
+  "target": "hermes",
+  "backend": "acp-v1",
+  "certification": "unassessed",
+  "evidence": [],
+  "requiredScenarios": [
+    "dependencies",
+    "ab-profile-isolation",
+    "gateway-ownership",
+    "detach-other-client"
+  ],
+  "limitations": [
+    "没有获准的实机模型验收记录。",
+    "共享网关退出与单客户端解绑必须分开核验。"
+  ]
+}

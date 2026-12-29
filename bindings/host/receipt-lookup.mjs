@@ -1,31 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { decide } from "./rust-policy.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { lookupWithDeadline } from "./receipt-policy.mjs";
+import { lookupWithDeadline, matchesReceipt } from "./receipt-policy.mjs";
 
 // The reservation is shared by all processes opening this SQLite store.
 // Only an encrypted record contains tool identifiers. No SQLite transaction
 // is held during a network request, backoff or follower wait.
 export function receiptReconciler({
-  lookupReceipt,
-  policy,
-  now,
-  warn,
-  transaction,
-  current,
-  permit,
-  permitContinuation,
-  copy,
-  id,
-  check,
-  conflict,
-  commit,
-  read,
-  write,
-  remove,
-  cleanup,
-  closed,
-  standalone,
+  lookupReceipt, policy, now, warn, transaction, authorization, copy, id, check,
+  commit, read, write, remove, cleanup, dispatchSignal,
 }) {
   const active = new Set();
   const notify = (code) => {
@@ -34,118 +17,63 @@ export function receiptReconciler({
     } catch {}
   };
 
-  function verify(ticket, result) {
-    const tool = ticket.kind === "tool";
-    const status = tool && result.status;
-    const matches =
-      result.kind === ticket.kind &&
-      (tool
-        ? ticket.toolCallId === result.id
-        : result.turn?.events?.[0]?.runId === ticket.nextRunId);
-    check(
-      decide("recovery", "verify", {
-        kind: ticket.kind,
-        matches,
-        claim: tool && ticket.claim === result.claim,
-        status: typeof status === "string" && /^[a-z]{1,16}$/.test(status) ? status : null,
-      }),
-      tool ? "Mismatched tool receipt" : "Mismatched continuation receipt",
-    );
+  function unknown() {
+    notify("receipt_unknown");
+    return "unknown";
   }
 
-  function authorization(s, k, head, runId, toolCallId, prior) {
-    if (toolCallId === undefined) {
-      permit(s, "continue");
-      // A competing process already committed the reserved continuation.
-      if (prior && head.active === prior.nextRunId) return null;
-      const r = current(k, head, runId);
-      if (decide("recovery", "ticket", { kind: "continuation", next: !!r.next }) !== "lookup")
-        throw new conflict("No reserved continuation");
-      permitContinuation(s, head, r, head.version);
-      return { kind: "continuation", runId, nextRunId: r.next.runId };
-    }
-    const r = current(k, head, runId);
-    const job = r.jobs.find((j) => j.kind === "tool" && j.id === id(toolCallId));
-    check(job, "Unknown tool");
-    permit(s, "present", job);
-    permit(s, "reconcile", job);
-    const action = decide("recovery", "ticket", {
-      kind: "tool",
-      answered: !!job.answer,
-      claimed: !!job.claim,
-      next: !!r.next,
-    });
-    if (action === "settled") return null;
-    if (action !== "lookup") throw new conflict("No claimed action");
-    return {
-      kind: "tool",
-      runId,
-      toolCallId,
-      name: job.name,
-      claim: job.claim,
-    };
+  function verify(ticket, result) {
+    const tool = ticket.kind === "tool";
+    const matches = result.kind === ticket.kind && (tool
+      ? ticket.toolCallId === result.id
+      : result.turn?.events?.[0]?.runId === ticket.nextRunId);
+    const valid = matchesReceipt(ticket.kind, matches, tool && result.status, tool && ticket.claim === result.claim);
+    check(valid, tool ? "Mismatched tool receipt" : "Mismatched continuation receipt");
   }
 
   async function reconcile(scope, run, options = {}) {
-    standalone();
-    const s = copy(scope),
-      runId = id(run),
-      { toolCallId } = options;
-    const signal = options.signal ? AbortSignal.any([options.signal, closed]) : closed;
+    const signal = dispatchSignal(options.signal);
+    const s = copy(scope), runId = id(run), { toolCallId } = options;
     check(typeof lookupReceipt === "function", "Missing receipt lookup");
-    signal.throwIfAborted();
     const name = "receipt:" + runId,
       item = toolCallId ?? null;
     const token = randomUUID(),
       expires = now() + policy.leaseMs;
-    let ticket;
+    // One locked read serves initial reservation, follower polling and
+    // settlement. A follower can observe the winner but never take over.
+    let ticket, role;
     function inspect(k) {
       const entries = read(k, name) ?? [];
-      const lease = entries.find((e) => e.item === item);
-      const others = entries.filter((e) => e.item !== item && e.until > now());
+      const lease = entries.find(e => e.item === item);
+      const others = entries.filter(e => e.item !== item && e.until > now());
       return { lease, others };
     }
-    const role = transaction(s, "reconcile", (k, head) => {
-      ticket = authorization(s, k, head, runId, toolCallId);
+    const visit = result => transaction(s, "reconcile", (k, head) => {
+      const currentTicket = authorization(s, k, head, runId, toolCallId, ticket);
       const { lease, others } = inspect(k);
-      const action = decide("recovery", "reserve", {
-        pending: !!ticket,
-        active: lease?.until > now(),
-        token: !!lease?.token,
+      const action = decide("recovery", "visit", {
+        role, pending: !!currentTicket, active: lease?.until > now(),
+        token: !!lease?.token, owns: lease?.token === token, result: !!result,
       });
-      if (action === "leader") write(k, name, [...others, { item, token, until: expires }]);
-      return action;
+      if (!role) {
+        ticket = currentTicket;
+        if (action === "leader") write(k, name, [...others, { item, token, until: expires }]);
+      }
+      if (action !== "commit") return action;
+      commit(s, runId, result);
+      return "settled";
     });
-    if (role === "settled") return "settled";
+    role = visit();
+    if (role === "settled") return role;
     if (role === "cooldown") return "unknown";
-    const inspectResult = (result) =>
-      transaction(s, "reconcile", (k, head) => {
-        const currentTicket = authorization(s, k, head, runId, toolCallId, ticket);
-        const { lease } = inspect(k);
-        const action = decide("recovery", "inspect", {
-          pending: !!currentTicket,
-          active: lease?.until > now(),
-          token: !!lease?.token,
-          role,
-          owns: lease?.token === token,
-          result: !!result,
-        });
-        if (action !== "commit") return action;
-        commit(s, runId, result);
-        return "settled";
-      });
     if (role === "wait") {
-      // A follower never takes over by itself. In particular, a missing
-      // receipt does not fan out into a fresh lookup from every subscriber.
       const end = performance.now() + policy.leaseMs;
-      for (
-        let delay = decide("recovery", "poll", {});
-        performance.now() < end;
-        delay = decide("recovery", "poll", { delay })
-      ) {
+      let delay;
+      while (performance.now() < end) {
+        delay = decide("recovery", "poll", { delay });
         await sleep(delay, undefined, { signal });
         signal.throwIfAborted();
-        const status = inspectResult();
+        const status = visit();
         if (status !== "wait") return status;
       }
       return "unknown";
@@ -176,14 +104,10 @@ export function receiptReconciler({
         },
         lookup: (stop) =>
           lookupReceipt({ ownerId, agentId, threadId, provider }, copy(ticket), stop),
-        checkLease: () => inspectResult() === "leader",
+        checkLease: () => visit() === "leader",
       });
       signal.throwIfAborted();
-      if (result.receipt == null) {
-        if (inspectResult() === "settled") return "settled";
-        notify("receipt_unknown");
-        return "unknown";
-      }
+      if (result.receipt == null) return visit() === "settled" ? "settled" : unknown();
       let receipt;
       try {
         receipt = copy(result.receipt);
@@ -191,7 +115,7 @@ export function receiptReconciler({
         throw new TypeError("Invalid receipt");
       }
       verify(ticket, receipt);
-      return inspectResult(receipt);
+      return visit(receipt);
     } finally {
       release();
     }
@@ -199,10 +123,7 @@ export function receiptReconciler({
 
   return {
     reconcile,
-    unknown() {
-      notify("receipt_unknown");
-      return "unknown";
-    },
+    unknown,
     close() {
       for (const release of active) release();
     },

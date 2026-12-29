@@ -7,3 +7,7 @@ node_modules/
 
 /bindings/*/*-policy.wasm
 /bindings/gateway/gateway.wasm
+
+/crates/agent-kernel-host/target/
+/crates/agent-kernel-pi/target/
+.DS_Store

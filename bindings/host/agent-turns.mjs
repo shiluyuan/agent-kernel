@@ -3,9 +3,9 @@ import {
   receiptPolicy as validatePolicy,
 } from "./receipt-policy.mjs";
 import { receiptReconciler } from "./receipt-lookup.mjs";
-import { policy as kernelPolicy } from "./rust-policy.mjs";
+import { decide } from "./rust-policy.mjs";
 import { isDeepStrictEqual as equal } from "node:util";
-import { DatabaseSync } from "node:sqlite";
+import { privateStore } from "./private-store.mjs";
 import {
   createCipheriv,
   createDecipheriv,
@@ -18,24 +18,14 @@ const check = (ok, message = "Invalid turn") => {
   if (!ok) throw new TypeError(message);
 };
 function id(value) {
-  check(
-    typeof value === "string" &&
-      value.trim() &&
-      value.length <= 512 &&
-      !value.includes("\0"),
-    "Invalid identity",
-  );
+  check(typeof value === "string" && value.trim() && value.length <= 512 && !value.includes("\0"),
+    "Invalid identity");
   return value;
 }
 function json(v) {
   const value = JSON.stringify(v, (_, x) => {
-    if (
-      typeof x === "bigint" ||
-      typeof x === "function" ||
-      typeof x === "symbol" ||
-      (typeof x === "number" && !Number.isFinite(x))
-    )
-      throw new TypeError("Invalid JSON");
+    if (typeof x === "bigint" || typeof x === "function" || typeof x === "symbol" ||
+        (typeof x === "number" && !Number.isFinite(x))) throw new TypeError("Invalid JSON");
     return x;
   });
   check(
@@ -49,117 +39,84 @@ const copy = (v) => JSON.parse(json(v));
 function identity(s) {
   return json([s.ownerId, s.agentId, s.provider, s.threadId].map(id));
 }
-function privateHistory(messages, events, warn) {
-  const history = copy(messages);
-  check(
-    Array.isArray(history) &&
-      new Set(history.map((m) => id(m.id))).size === history.length,
-    "Invalid message history",
-  );
-  const byId = new Map(history.map((m) => [m.id, m])),
-    calls = new Map();
-  for (const m of history)
-    for (const call of m.toolCalls ?? []) {
-      check(!calls.has(id(call.id)), "Duplicate tool call");
-      calls.set(call.id, call);
-    }
-  // The SDK's reconciled final history is authoritative. Later snapshots can
-  // replace or withdraw earlier opaque values, including nested tool values.
-  for (const event of events) {
-    if (event.type === "MESSAGES_SNAPSHOT") {
-      for (const m of event.messages) {
-        const target = byId.get(m.id);
-        if (!target) continue;
-        delete target.encryptedValue;
-        if (m.encryptedValue !== undefined)
-          target.encryptedValue = m.encryptedValue;
-        for (const c of m.toolCalls ?? []) {
-          const call = calls.get(c.id);
-          if (!call) continue;
-          delete call.encryptedValue;
-          if (c.encryptedValue !== undefined)
-            call.encryptedValue = c.encryptedValue;
-        }
-      }
-    }
-    if (event.type !== "REASONING_ENCRYPTED_VALUE") continue;
-    check(
-      ["tool-call", "message"].includes(event.subtype) &&
-        typeof event.encryptedValue === "string",
-    );
-    const target = (event.subtype === "message" ? byId : calls).get(
-      event.entityId,
-    );
-    if (!target || target.role === "activity") {
-      warn("opaque_target_unavailable");
-      continue;
-    }
-    target.encryptedValue = event.encryptedValue;
-  }
-  return { history, calls };
+function turn(op, facts) {
+  const result = decide("turns", op, facts);
+  if (result.conflict) throw new TurnConflict(result.conflict);
+  check(!result.error, result.error);
+  return result;
 }
-function pendingJobs(events, terminal, calls, history) {
-  const started = new Set(),
-    answered = new Set();
-  let fragment;
-  for (const e of events) {
-    if (e.subagentRunId !== undefined) continue;
-    if (e.type === "TOOL_CALL_START" || e.type === "TOOL_CALL_CHUNK") {
-      fragment = e.toolCallId ?? fragment;
-      started.add(id(fragment));
-    } else if (e.type === "TOOL_CALL_RESULT") answered.add(id(e.toolCallId));
-  }
-  const open = [...started].filter((k) => !answered.has(k));
-  const named = terminal.outcome?.pendingToolCallIds;
-  if (named?.length) check(equal(named, open), "Pending call order mismatch");
-  const requests =
-    terminal.outcome?.type === "interrupt" ? terminal.outcome.interrupts : [];
-  check(
-    Array.isArray(requests) &&
-      new Set(requests.map((q) => id(q.id))).size === requests.length,
-  );
-  if (terminal.outcome?.type === "interrupt")
-    check(requests.length, "Missing interrupts");
-  return [
-    ...requests.map((q) => ({
-      kind: "interrupt",
-      id: q.id,
-      prompt: q.message ?? q.reason,
-      reason: q.reason,
-      expiresAt: q.expiresAt,
-      schema: q.responseSchema,
-    })),
-    ...open.map((k) => {
-      const call = calls.get(k);
-      check(
-        call && !history.some((m) => m.role === "tool" && m.toolCallId === k),
-        "Unresolved tool/history mismatch",
-      );
-      return {
-        kind: "tool",
-        id: k,
-        name: id(call.function.name),
-        input: JSON.parse(call.function.arguments || "{}"),
-      };
-    }),
-  ];
-}
-function toolsResponse(job, reply) {
-  const content = reply.content ?? "";
-  check(
-    typeof content === "string" || Array.isArray(content),
-    "Invalid tool content",
-  );
-  if (reply.status !== "resolved")
-    check(reply.content === undefined, "Failed tool cannot supply a result");
-  return {
-    id: randomUUID(),
-    role: "tool",
-    toolCallId: job.id,
-    content,
-    ...(reply.status === "resolved" ? {} : { error: reply.status }),
+
+// Only local indices cross the boundary. The SDK's final messages are already
+// isolated by record(). Keep provider text and opaque values in that copy.
+function assemble(scope, events, history, warn) {
+  const start = events[0],
+    end = events.at(-1),
+    runId = id(start.runId);
+  const same = e => e.threadId === scope.threadId && e.runId === runId;
+  check(start.type === "RUN_STARTED" && end.type === "RUN_FINISHED" && same(start) && same(end),
+    "Invalid run boundaries");
+  check(Array.isArray(history), "Invalid message history");
+  const outcome = end.outcome,
+    cancelled = outcome?.type === "cancelled";
+  const requests = outcome?.type === "interrupt" ? outcome.interrupts : null;
+  if (outcome?.type === "interrupt") check(Array.isArray(requests));
+  const named = cancelled ? null : outcome?.pendingToolCallIds;
+  if (named?.length) check(Array.isArray(named), "Pending call order mismatch");
+  const ids = new Map(),
+    values = [],
+    stream = [];
+  const tag = (k) => {
+    if (!ids.has(k)) ids.set(k, ids.size);
+    return ids.get(k);
   };
+  const ref = (v) => [tag(v.id), values.push(v.encryptedValue) - 1];
+  for (let i = 1; i < events.length - 1; i++) {
+    const e = events[i];
+    check(
+      !["RUN_STARTED", "RUN_FINISHED", "RUN_ERROR"].includes(e.type) &&
+        (e.threadId === undefined || e.threadId === scope.threadId) &&
+        (e.runId === undefined || e.runId === runId),
+      "Mixed runs",
+    );
+    if (e.type === "MESSAGES_SNAPSHOT") {
+      stream.push({ snapshot: e.messages.map((m) => [...ref(m), (m.toolCalls ?? []).map(ref)]) });
+    } else if (e.type === "REASONING_ENCRYPTED_VALUE") {
+      check(["tool-call", "message"].includes(e.subtype) && typeof e.encryptedValue === "string");
+      stream.push({
+        opaque: [e.subtype === "tool-call", tag(e.entityId), values.push(e.encryptedValue) - 1],
+      });
+    } else if (!cancelled && e.subagentRunId === undefined) {
+      if (e.type === "TOOL_CALL_START" || e.type === "TOOL_CALL_CHUNK")
+        stream.push({ start: e.toolCallId == null ? null : tag(id(e.toolCallId)) });
+      if (e.type === "TOOL_CALL_RESULT") stream.push({ result: tag(id(e.toolCallId)) });
+    }
+  }
+  const calls = history.flatMap((m) => m.toolCalls ?? []);
+  const targets = history.concat(calls);
+  const target = (m) => [tag(id(m.id)), m.role === "activity"];
+  const plan = turn("history", {
+    messages: history.map((m) => [...target(m), m.role === "tool" ? tag(m.toolCallId) : null]),
+    calls: calls.map(target),
+    events: stream,
+    cancelled,
+    named: named?.length ? named.map(tag) : [],
+    interrupts: requests?.map((q) => tag(id(q.id))),
+  });
+  for (let i = 0; i < plan.warnings; i++) warn("opaque_target_unavailable");
+  for (const [slot, value] of plan.writes) {
+    if (values[value] === undefined) delete targets[slot].encryptedValue;
+    else targets[slot].encryptedValue = values[value];
+  }
+  const jobs = (requests ?? []).map(({ id, message, reason, expiresAt, responseSchema }) => ({
+    kind: "interrupt", id, prompt: message ?? reason, reason, expiresAt, schema: responseSchema,
+  }));
+  for (const slot of plan.tools) {
+    const { id: key, function: fn } = targets[slot];
+    jobs.push({ kind: "tool", id: key, name: id(fn.name), input: JSON.parse(fn.arguments || "{}") });
+  }
+  return { runId, history, jobs };
 }
+
 /** Host only. Scope is built from authenticated server context, never request JSON.
  * Pass SDK-validated events and final history, not presentation rows. */
 export function openAgentTurns({
@@ -173,62 +130,40 @@ export function openAgentTurns({
   now = Date.now,
   warn = () => {},
 }) {
-  check(
-    key instanceof Uint8Array &&
-      key.length === 32 &&
-      typeof authorize === "function" &&
-      typeof validate === "function" &&
-      typeof validateState === "function",
-    "Host policy and a 32-byte key are required",
-  );
+  check(key instanceof Uint8Array && key.length === 32 &&
+    [authorize, validate, validateState].every(f => typeof f === "function"),
+    "Host policy and a 32-byte key are required");
   const policy = validatePolicy(receiptPolicy);
   const shutdown = new AbortController();
   const cleanup = Symbol();
   const secret = Buffer.from(key);
-  const db = new DatabaseSync(filename, { timeout: 3000 });
-  db.exec(`CREATE TABLE IF NOT EXISTS single_agent_records(
-  scope TEXT NOT NULL, name TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(scope,name)
- ) WITHOUT ROWID`);
-  const erase = db.prepare(
-    "DELETE FROM single_agent_records WHERE scope=? AND name=?",
-  );
-  function standalone() {
+  const { db, atomic, commands } = privateStore(filename, "records", { timeout: 3000 });
+  function dispatchSignal(signal) {
     shutdown.signal.throwIfAborted();
     check(!db.isTransaction, "Dispatch inside a transaction");
+    const stop = signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal;
+    stop.throwIfAborted();
+    return stop;
   }
-  const select = db.prepare(
-    "SELECT payload FROM single_agent_records WHERE scope=? AND name=?",
-  );
-  const upsert = db.prepare(
-    "INSERT INTO single_agent_records VALUES(?,?,?) ON CONFLICT(scope,name) DO UPDATE SET payload=excluded.payload",
-  );
   function read(scope, name) {
-    const row = select.get(scope, name);
+    const row = commands.read(scope, name);
     if (!row) return;
     const data = Buffer.from(row.payload),
       cipher = createDecipheriv("aes-256-gcm", secret, data.subarray(0, 12));
     cipher.setAAD(Buffer.from(json([scope, name])));
     cipher.setAuthTag(data.subarray(12, 28));
-    return JSON.parse(
-      Buffer.concat([
-        cipher.update(data.subarray(28)),
-        cipher.final(),
-      ]).toString("utf8"),
-    );
+    return JSON.parse(Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString("utf8"));
   }
   function write(scope, name, value) {
     const iv = randomBytes(12),
       cipher = createCipheriv("aes-256-gcm", secret, iv);
     cipher.setAAD(Buffer.from(json([scope, name])));
-    const data = Buffer.concat([
-      cipher.update(json(value), "utf8"),
-      cipher.final(),
-    ]);
-    upsert.run(scope, name, Buffer.concat([iv, cipher.getAuthTag(), data]));
+    const data = Buffer.concat([cipher.update(json(value), "utf8"), cipher.final()]);
+    commands.write(scope, name, Buffer.concat([iv, cipher.getAuthTag(), data]));
   }
+  const allowed = (s, op, job) => authorize(copy(s), op, job && copy(job)) === true;
   function permit(s, op, job) {
-    if (authorize(copy(s), op, job ? copy(job) : undefined) !== true)
-      throw Error("Access denied");
+    if (!allowed(s, op, job)) throw Error("Access denied");
   }
   function permitResolution(s, job) {
     permit(s, "present", job);
@@ -236,104 +171,94 @@ export function openAgentTurns({
     if (job.expiresAt !== undefined)
       check(Date.parse(job.expiresAt) > now(), "Expired action");
   }
-  function checkReservation(h, r, expectedVersion) {
-    if (!kernelPolicy().session_continuation(
-      expectedVersion === h.version,
-      r.reservedVersion !== undefined,
-      r.reservedVersion === h.version,
-      equal(r.next.state, h.value),
-    ))
-      throw new TurnConflict("Stale reservation");
-  }
-  function permitContinuation(s, h, r, expectedVersion) {
-    if (r.next) checkReservation(h, r, expectedVersion);
-    for (const job of r.jobs)
-      if (job.answer?.status === "resolved") permitResolution(s, job);
+  function continuation(s, op, h, r, version, nextRunId, reused = false) {
+    const plan = turn(op, {
+      current: h.version === version, reused,
+      reserved: r?.next && {
+        matches: r.next.runId === nextRunId,
+        version: r.reservedVersion === undefined ? null : r.reservedVersion === h.version,
+        state: equal(r.next.state, h.value),
+      },
+      jobs: r?.jobs.map(j => [j.kind === "tool", j.answer?.status]) ?? [],
+    });
+    for (const slot of plan.authorize ?? []) permitResolution(s, r.jobs[slot]);
+    return plan;
   }
   function transaction(s, op, fn) {
     const scope = identity(s);
     if (op !== cleanup) permit(s, op);
-    // A stage can commit a turn, its tool result and its projection together.
-    const nested = db.isTransaction;
-    db.exec(nested ? "SAVEPOINT agent_stage" : "BEGIN IMMEDIATE");
-    try {
-      const head = read(scope, "head") ?? {
-        version: 0,
-        value: {},
-        active: null,
-      };
-      const result = fn(scope, head);
-      db.exec(nested ? "RELEASE agent_stage" : "COMMIT");
-      return result;
-    } catch (e) {
-      db.exec(
-        nested ? "ROLLBACK TO agent_stage; RELEASE agent_stage" : "ROLLBACK",
-      );
-      throw e;
-    }
+    return atomic(() => fn(scope, read(scope, "head") ?? { version: 0, value: {}, active: null }));
   }
-  function update(s, scope, head, version, value) {
+  function update(s, head, version, value) {
     if (version !== head.version) throw new TurnConflict("State changed");
     check(validateState(copy(value), copy(s)) === true, "Invalid shared state");
     head.version++;
     head.value = copy(value);
-    write(scope, "head", head);
   }
   const state = (h) => copy({ version: h.version, value: h.value });
   function view(s, record) {
-    const pending = record.jobs.filter((job) => !job.answer);
-    return copy({
-      runId: record.runId,
-      closed: !!record.next,
-      pending: pending.map((job) => {
-        const allowed = authorize(copy(s), "present", copy(job)) === true;
-        // No hidden question, schema, tool name or input crosses this boundary.
-        const { claim, ...publicJob } = job;
-        return allowed
-          ? { ...publicJob, ...(claim ? { claimed: true } : {}) }
-          : { kind: job.kind, id: job.id, denied: true };
-      }),
-    });
+    const pending = [];
+    for (const job of record.jobs) {
+      if (job.answer) continue;
+      const { claim, ...visible } = job;
+      if (claim) visible.claimed = true;
+      pending.push(allowed(s, "present", job) ? visible : { kind: job.kind, id: job.id, denied: true });
+    }
+    return copy({ runId: record.runId, closed: !!record.next, pending });
   }
   function current(scope, head, runId) {
     const r = read(scope, "run:" + id(runId));
     if (!r || head.active !== runId) throw new TurnConflict("Turn unavailable");
     return r;
   }
+  function inRun(s, op, runId, fn) {
+    return transaction(s, op, (k, h) => fn(k, h, current(k, h, runId)));
+  }
   const recovery = Symbol();
+  // A dispatch, direct claim and read-only lookup all inspect the same
+  // encrypted action under lock. No private input goes to a receipt lookup.
+  function tool(s, k, r, toolCallId, op, execute) {
+    const job = r.jobs.find(j => j.kind === "tool" && j.id === id(toolCallId));
+    if (job) {
+      permit(s, "present", job);
+      if (op !== "dispatch") permit(s, op === "claim" ? "execute" : "reconcile", job);
+    }
+    const action = turn(op, {
+      executor: typeof execute === "function", found: !!job,
+      answered: !!job?.answer, claimed: !!job?.claim, next: !!r.next,
+    });
+    if (op === "receipt") return action === "settled" ? null : {
+      kind: "tool", runId: r.runId, toolCallId, name: job.name, claim: job.claim,
+    };
+    if (action !== "claim") return action;
+    // Re-read and authorize under the same write lock after callbacks.
+    if (op === "dispatch") return api.claim(s, r.runId, toolCallId);
+    job.claim = randomUUID();
+    write(k, "run:" + r.runId, r);
+    const { name, input, claim } = job;
+    return { id: job.id, name, input, claim };
+  }
   const receipts = receiptReconciler({
-    lookupReceipt,
-    policy,
-    now,
-    warn,
-    read,
-    write,
-    cleanup,
-    standalone,
-    closed: shutdown.signal,
-    remove: (scope, name) => erase.run(scope, name),
-    transaction,
-    current,
-    permit,
-    permitContinuation,
-    copy,
-    id,
-    check,
-    conflict: TurnConflict,
+    lookupReceipt, policy, now, warn, read, write, cleanup, dispatchSignal,
+    remove: commands.erase, transaction, copy, id, check,
+    authorization(s, k, h, runId, call, prior) {
+      if (call !== undefined) return tool(s, k, current(k, h, runId), call, "receipt");
+      permit(s, "continue");
+      if (prior && h.active === prior.nextRunId) return null;
+      const r = current(k, h, runId), nextRunId = r.next?.runId;
+      continuation(s, "reservation", h, r, h.version, nextRunId);
+      return { kind: "continuation", runId, nextRunId };
+    },
     commit: (s, run, result) =>
       result.kind === "tool"
         ? api.answer(s, run, result, recovery)
         : api.record(s, result.turn),
   });
+  const checkpoint = (k, key) => read(k, key) ?? { revision: 0, value: null };
   const api = {
     reconcile: receipts.reconcile,
     checkpoint(s, name) {
-      return transaction(
-        s,
-        "read",
-        (k) =>
-          read(k, "checkpoint:" + id(name)) ?? { revision: 0, value: null },
-      );
+      return transaction(s, "read", k => checkpoint(k, "checkpoint:" + id(name)));
     },
     commitCheckpoint(s, name, expected, change) {
       check(
@@ -344,12 +269,12 @@ export function openAgentTurns({
       return transaction(s, "write", (k) => {
         permit(s, "read");
         const key = "checkpoint:" + id(name);
-        const prev = read(k, key) ?? { revision: 0, value: null };
+        const prev = checkpoint(k, key);
         if (prev.revision !== expected)
           throw new TurnConflict("Checkpoint changed");
         const value = change(prev.value);
         check(!value?.then, "Async mutation");
-        if ((read(k, key)?.revision ?? 0) !== expected)
+        if (checkpoint(k, key).revision !== expected)
           throw new TurnConflict("Nested checkpoint changed");
         const next = { revision: expected + 1, value: copy(value) };
         write(k, key, next);
@@ -357,55 +282,24 @@ export function openAgentTurns({
       });
     },
     async executeTool(s, runId, toolCallId, execute, signal) {
-      standalone();
+      signal = dispatchSignal(signal);
       s = copy(s);
-      signal = signal
-        ? AbortSignal.any([signal, shutdown.signal])
-        : shutdown.signal;
-      signal.throwIfAborted();
-      // Read and reserve atomically so that two processes cannot both
-      // observe an unclaimed job and then race to deliver it.
-      const ticket = transaction(s, "read", (k, h) => {
-        const r = current(k, h, runId);
-        const job = r.jobs.find(
-          (j) => j.kind === "tool" && j.id === id(toolCallId),
-        );
-        if (!job) throw new TurnConflict("Tool not pending");
-        permit(s, "present", job);
-        if (job.answer) return "settled";
-        if (job.claim) return "lookup";
-        check(typeof execute === "function", "Executor required");
-        return api.claim(s, runId, toolCallId);
-      });
-      if (ticket === "settled") return "settled";
-      if (ticket === "lookup") {
-        if (!lookupReceipt) return receipts.unknown();
-        return api.reconcile(s, runId, { toolCallId, signal });
-      }
+      const ticket = inRun(s, "read", runId, (k, _, r) => tool(s, k, r, toolCallId, "dispatch", execute));
+      const lookup = () => lookupReceipt ? api.reconcile(s, runId, { toolCallId, signal }) : receipts.unknown();
+      if (ticket === "settled") return ticket;
+      if (ticket === "lookup") return lookup();
       // The claim doubles as an idempotency key. Never issue the write again,
       // even after abort or a lost response. Only query its receipt.
       let content;
       try {
-        content = await interruptible(signal, (stop) =>
-          execute(copy(ticket), stop),
-        );
-        check(
-          typeof content === "string" || Array.isArray(content),
-          "Missing tool result",
-        );
+        content = await interruptible(signal, stop => execute(copy(ticket), stop));
+        check(typeof content === "string" || Array.isArray(content), "Missing tool result");
       } catch {
-        signal?.throwIfAborted();
-        if (!lookupReceipt) return receipts.unknown();
-        return api.reconcile(s, runId, { toolCallId, signal });
+        signal.throwIfAborted();
+        return lookup();
       }
-      signal?.throwIfAborted();
-      api.answer(s, runId, {
-        id: toolCallId,
-        kind: "tool",
-        status: "resolved",
-        claim: ticket.claim,
-        content,
-      });
+      signal.throwIfAborted();
+      api.answer(s, runId, { id: toolCallId, kind: "tool", status: "resolved", claim: ticket.claim, content });
       return "settled";
     },
     loadState(s) {
@@ -413,52 +307,20 @@ export function openAgentTurns({
     },
     saveState(s, version, value) {
       return transaction(s, "write", (k, h) => {
-        update(s, k, h, version, value);
+        update(s, h, version, value);
+        write(k, "head", h);
         return state(h);
       });
     },
     record(s, input) {
       const { events, messages, baseVersion, state: value } = copy(input);
-      const start = events[0],
-        end = events.at(-1),
-        runId = id(start.runId);
-      check(
-        start.type === "RUN_STARTED" &&
-          start.threadId === s.threadId &&
-          end.type === "RUN_FINISHED" &&
-          end.threadId === s.threadId &&
-          end.runId === runId,
-        "Invalid run boundaries",
-      );
-      check(
-        !events
-          .slice(1, -1)
-          .some(
-            (e) =>
-              ["RUN_STARTED", "RUN_FINISHED", "RUN_ERROR"].includes(e.type) ||
-              (e.threadId !== undefined && e.threadId !== s.threadId) ||
-              (e.runId !== undefined && e.runId !== runId),
-          ),
-        "Mixed runs",
-      );
-      const { history, calls } = privateHistory(messages, events, warn);
-      const jobs =
-        end.outcome?.type === "cancelled"
-          ? []
-          : pendingJobs(events, end, calls, history);
+      const record = assemble(s, events, messages, warn);
+      const { runId } = record;
       return transaction(s, "record", (k, h) => {
-        if (read(k, "run:" + runId)) throw new TurnConflict("Duplicate run");
-        if (h.active) {
-          const previous = current(k, h, h.active);
-          if (
-            (previous.jobs.length && !previous.next) ||
-            (previous.next && previous.next.runId !== runId)
-          )
-            throw new TurnConflict("Pending or reserved turn");
-          if (previous.next) checkReservation(h, previous, h.version);
-        }
-        if (value !== undefined) update(s, k, h, baseVersion, value);
-        const record = { runId, history, jobs };
+        const reused = !!read(k, "run:" + runId);
+        const previous = !reused && h.active ? current(k, h, h.active) : undefined;
+        continuation(s, "record", h, previous, h.version, runId, reused);
+        if (value !== undefined) update(s, h, baseVersion, value);
         write(k, "run:" + runId, record);
         h.active = runId;
         write(k, "head", h);
@@ -466,84 +328,49 @@ export function openAgentTurns({
       });
     },
     pending(s, runId) {
-      return transaction(s, "read", (k, h) => view(s, current(k, h, runId)));
+      return inRun(s, "read", runId, (_, h, r) => view(s, r));
     },
     claim(s, runId, toolCallId) {
-      return transaction(s, "claim", (k, h) => {
-        const r = current(k, h, runId),
-          job = r.jobs.find(
-            (j) => j.kind === "tool" && j.id === id(toolCallId),
-          );
-        check(job, "Unknown tool");
-        permit(s, "present", job);
-        permit(s, "execute", job);
-        if (job.claim || job.answer || r.next)
-          throw new TurnConflict("Action already claimed");
-        job.claim = randomUUID();
-        write(k, "run:" + runId, r);
-        return {
-          id: job.id,
-          name: job.name,
-          input: job.input,
-          claim: job.claim,
-        };
-      });
+      return inRun(s, "claim", runId, (k, _, r) => tool(s, k, r, toolCallId, "claim"));
     },
     answer(s, runId, answer, mode) {
       const reply = copy(answer);
-      return transaction(s, "answer", (k, h) => {
-        const r = current(k, h, runId),
-          job = r.jobs.find((j) => j.id === reply.id && j.kind === reply.kind);
+      return inRun(s, "answer", runId, (k, _, r) => {
+        const job = r.jobs.find((j) => j.id === reply.id && j.kind === reply.kind);
         check(job, "Unknown action");
         if (mode === recovery) {
           permit(s, "reconcile", job);
           permit(s, "present", job);
         }
-        if (job.answer) {
-          if (!equal(job.answer, reply)) {
-            if (
-              job.kind !== "interrupt" ||
-              reply.status !== "cancelled" ||
-              r.next
-            )
-              throw new TurnConflict("Already answered");
-          } else return view(s, r);
-        }
-        if (r.next) throw new TurnConflict("Already continued");
-        check(
-          [
-            "resolved",
-            "cancelled",
-            ...(job.kind === "tool" ? ["failed", "denied", "timeout"] : []),
-          ].includes(reply.status),
-          "Invalid status",
-        );
-        const allowed =
-          job.kind === "tool"
-            ? ["kind", "id", "status", "content", "claim"]
-            : ["kind", "id", "status", "payload"];
-        check(
-          Object.keys(reply).every((k) => allowed.includes(k)),
-          "Invalid answer fields",
-        );
-        if (job.kind === "tool") {
-          if (["resolved", "failed"].includes(reply.status))
-            check(job.claim && reply.claim === job.claim, "Missing tool claim");
-          else if (job.claim)
-            throw new TurnConflict("External result requires reconciliation");
-        }
-        if (reply.status === "resolved") {
+        const { status, content } = reply;
+        const action = turn("answer", {
+          tool: job.kind === "tool",
+          next: !!r.next,
+          same: job.answer && equal(job.answer, reply),
+          claim: job.claim && reply.claim === job.claim,
+          status: ["resolved", "cancelled", "failed", "denied", "timeout"].find((s) => s === status),
+          fields: Object.keys(reply).map((k) =>
+            ["kind", "id", "status", "content", "payload", "claim"].includes(k) ? k : "other",
+          ),
+        });
+        if (action === "replay") return view(s, r);
+        if (action === "resolve") {
           permitResolution(s, job);
-          check(
-            validate(copy(job), copy(reply), copy(s)) === true,
-            "Invalid answer",
-          );
-        } else
-          check(
-            reply.payload === undefined && reply.content === undefined,
-            "Cancellation cannot grant permission",
-          );
-        if (job.kind === "tool") job.result = toolsResponse(job, reply);
+          check(validate(copy(job), copy(reply), copy(s)) === true, "Invalid answer");
+          if (job.kind === "tool")
+            check(
+              content == null || typeof content === "string" || Array.isArray(content),
+              "Invalid tool content",
+            );
+        }
+        if (job.kind === "tool")
+          job.result = {
+            id: randomUUID(),
+            role: "tool",
+            toolCallId: job.id,
+            content: content ?? "",
+            ...(action === "resolve" ? {} : { error: status }),
+          };
         job.answer = reply;
         write(k, "run:" + runId, r);
         return view(s, r);
@@ -553,34 +380,15 @@ export function openAgentTurns({
     // is distinguishable so a caller never repeats a non-idempotent POST.
     prepare(s, runId, nextRunId, expectedVersion) {
       id(nextRunId);
-      return transaction(s, "continue", (k, h) => {
-        const r = current(k, h, runId);
-        if (r.next) {
-          if (r.next.runId !== nextRunId)
-            throw new TurnConflict("Already continued");
-          permitContinuation(s, h, r, expectedVersion);
-          return { fresh: false, input: r.next };
-        }
-        if (h.version !== expectedVersion)
-          throw new TurnConflict("State changed");
-        if (read(k, "run:" + nextRunId)) throw new TurnConflict("Reused run");
-        check(
-          r.jobs.every((j) => j.answer),
-          "Outstanding actions",
-        );
-        permitContinuation(s, h, r, expectedVersion);
-        const messages = [...r.history],
-          resume = [];
-        for (const job of r.jobs) {
-          const a = job.answer;
-          if (job.kind === "tool") messages.push(job.result);
-          else
-            resume.push({
-              interruptId: job.id,
-              status: a.status,
-              ...(a.payload !== undefined ? { payload: a.payload } : {}),
-            });
-        }
+      return inRun(s, "continue", runId, (k, h, r) => {
+        const reused = !r.next && !!read(k, "run:" + nextRunId);
+        const plan = continuation(s, "prepare", h, r, expectedVersion, nextRunId, reused);
+        if (!plan.fresh) return { fresh: false, input: r.next };
+        const messages = r.history.concat(plan.tools.map((i) => r.jobs[i].result));
+        const resume = plan.resume.map(i => {
+          const { id, answer: { status, payload } } = r.jobs[i];
+          return { interruptId: id, status, ...(payload !== undefined ? { payload } : {}) };
+        });
         r.reservedVersion = expectedVersion;
         r.next = {
           threadId: s.threadId,

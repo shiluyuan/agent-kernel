@@ -1,0 +1,4608 @@
+{
+  "base": "5d3962e78bea16a27ead0379f0617a16d6df226b",
+  "worktree": true,
+  "os": "macOS 26.5.2 arm64",
+  "rust": "1.92.0",
+  "node": "24.24.0",
+  "python": "3.13.5",
+  "codex": "0.178.0",
+  "dsh": "0.3.0-rc.2",
+  "claude": "0.3.348",
+  "litellm": "1.82.0",
+  "builds": {
+    "before": {
+      "file": "agent-kernel-managed-0.1.0-darwin-aarch64.tar.gz",
+      "sha256": "7149ad8fa1706ac1774d70f5b0e49e5841d6b498ca4cdd06664c50ca001ec874",
+      "host": "02d077bd0d9286042fe53e4f9bfa87425bc6dbc7c4493feccec8337ad475a95d",
+      "client": "f7110673f3d611dc770438347ab63a41181c52276fe3d920582a1c116d241bad",
+      "wheel": "df8e4215ef73e4c24e655cfd920475403352c9c5306cb2b042383740a797063b"
+    },
+    "final": {
+      "file": "agent-kernel-managed-0.1.0-darwin-aarch64.tar.gz",
+      "sha256": "16f1300955d14e24f103e4b0a512c3445f9edc35c3dc9d35dc3b353518752233",
+      "host": "10b8d3802816dd86d7bd7301e3281dc8f2cbe1ce3b05f335052d3d82dbe1e6d9",
+      "client": "f7110673f3d611dc770438347ab63a41181c52276fe3d920582a1c116d241bad",
+      "wheel": "9d8e20f8b9b84a87f5e8c98bb3edb6a0edd2ee255d212763f79a43ccc5e1ffba"
+    }
+  },
+  "fileSha256": {
+    "target/release/agent-kernel": "beda2bf11da95612a251281c711672e9f2c026c9f64044589fecbb7fe655a8da",
+    "target/release/examples/durable-events": "9adfeba95b2418971be985999dc6fbe625bad13dadaa33173aceb85730935de9",
+    "bindings/node/kernel-policy.wasm": "e846db0703b41f046e79856489f9f71d2878cf1b56ba4eed1b5a387aff7e43ea",
+    "crates/agent-kernel-host/src/client/transport.rs": "1cf309794dd5d0ed09e512438825f9d9caa63af6a54dd29d87721a68e039d743",
+    "crates/agent-kernel-host/tests/client_protocol.rs": "80530772b5f13cd5948c7fa788ef7bd7e708e16d120c0f33c70902d373db3c6b",
+    "test/live-relay.test.mjs": "11ba4c61e654455895b2af30ce4cf18c7bd279b6e79aeccae975b8afb6c23f7f",
+    "test/managed-native.mjs": "15009ff687925e738fae1772c091ddbfcb4ccc6b7a315b689e4430e892c43810",
+    "test/fixtures/responses-stream.mjs": "ce8d5d0b3e11449f14998af8b52c5dbca8ee177876a69abeab4b6796620750f7",
+    "test/live-managed.mjs": "b2e62ef0685f962bff3cb639fc93543d0fed77b7cf38f7fa415e72d018b483cd",
+    "test/live-provider-extensions.mjs": "4d314a1f15e300392b88505113858d7c70b170d814d05a6ae7dec13d87998dfe",
+    "test/live-extensions.mjs": "d949a97a167c711ae9394178b222e575d374d82fb993b8f38341bc07209bf3c3",
+    "test/live-native-host.mjs": "b77c02004e89d30de1f57a998ecd96068140e429d8a9f95f9756713434f18fa2",
+    "test/live-gewu.mjs": "d095f304571609e1ec9d281034952eb4297f610e771e0b2736889f52096c2d23",
+    "test/live-context.mjs": "1b7a579da5eae190168e83739d1a8e22f61d9809d7ed4c835a7921433e4ae7ac",
+    "test/live-queue.mjs": "e22ecfd485c8ef4daf494844410b5cf88fd8a836402c1b2f70cf1cae7d77740f",
+    "test/live-host-policy.mjs": "bf35dc686979b16dea586245890eda134697ae71c75794a382c298e6313c7408",
+    "test/live-inbox.mjs": "56635155fccb0b08697443f3222b18bddc00854b61355ab220638155043e2bfc",
+    "test/live-governance.mjs": "71b7b8be68bb4cb4da9db22d4cf13facc086cf195ddef7a2f485920fa62d43c7",
+    "test/live-server.mjs": "e2ead110d262cd246bde3a8248d84076c01553891839decac337b038cece46b5",
+    "test/support/live-gewu.py": "1930699f9f586ac9ad17d8973e6abd65d932656179fe79abbf210498719ba5b0",
+    "test/support/test_gewu_guard.py": "f3d0269043a80c1d334ab82cdf475d0def4e6f55eed6f2d418d9aff20097bf48",
+    "test/support/live-route.mjs": "0aac52ac60ae2ea39bed50de96da11e482372ec884953f2d035421d17d6c31ef",
+    "test/support/live-messages.py": "59fe9a2296509f8801e3be58c813c01bb52fb8a12620e917dd40e60db133e078",
+    "test/support/live-controls.mjs": "09de9437a16ee20821a547a1a43b00f80d77f5024f75e4563666a53b6db47e83",
+    "test/support/live-stream.mjs": "1f68abb0b4e426d28211d42a025d0b07b855f7531b2d274ddb1234cb37f875bd",
+    "test/support/go-relay.mjs": "d125ace11bda035fa1bd2fe259aa0e14447df424ac8105353dac9af3ca974418",
+    "test/support/go-runtime.mjs": "b1ff1888225aed9f380d07ad9c8d16962f73ba359f2ffcfdc68d694590d0ea31"
+  },
+  "earlierTestVersions": {
+    "first/go-relay.mjs": "c2b752692acedd61946785369a26258c93ebac45436d1eec1c67314957aba0b0",
+    "first/live-gewu.mjs": "5ca318d23d489454258382078efb3da9a07c4ff63f8e0091f5b7c5a44b313280",
+    "first/live-gewu.py": "641a6000fe9392ecbf780c7860e00041c5692459e34153d44e0bcd769a58ad1f",
+    "first/live-managed.mjs": "ca0feaafb82f78cd612c97c7c0045aa9db502011bd6a82266b3e1903ec10a951",
+    "first/live-stream.mjs": "8c236c1fbd47b77bfd9b4e728bd91d37887dc0cc45c086ba62cd946e3d7105b3",
+    "pre-stream/go-relay.mjs": "ad09b50a0a1e7ffeae6b3761ed5a26facde6929bd7b8ab2d0b5fbf76c86cad53",
+    "pre-stream/live-managed.mjs": "209cff8227eb50357ee1de791fb38b71e6cbcb6401c82d672cc2788fe53a9884"
+  },
+  "counts": {
+    "worker": {
+      "attempts": 53,
+      "http200": 53,
+      "completedMetered": 53,
+      "reportedInput": 128092,
+      "reportedOutput": 2979,
+      "byProvider": {
+        "luna": 25,
+        "deepseek": 28
+      }
+    },
+    "before": {
+      "attempts": 61,
+      "http200": 60,
+      "completedMetered": 55,
+      "reportedInput": 140971,
+      "reportedOutput": 21095,
+      "byProvider": {
+        "luna": 33,
+        "deepseek": 27
+      }
+    },
+    "final": {
+      "attempts": 52,
+      "http200": 52,
+      "completedMetered": 47,
+      "reportedInput": 109852,
+      "reportedOutput": 19265,
+      "byProvider": {
+        "luna": 27,
+        "deepseek": 25
+      }
+    },
+    "all": {
+      "attempts": 166,
+      "http200": 165,
+      "completedMetered": 155,
+      "reportedInput": 378915,
+      "reportedOutput": 43339,
+      "byProvider": {
+        "luna": 85,
+        "deepseek": 80
+      }
+    }
+  },
+  "models": {
+    "luna": "gpt-5.6-luna",
+    "deepseek": "deepseek-v4.1-flash"
+  },
+  "failedCaseAttempts": [
+    [
+      "final-stream-deepseek",
+      "dsh"
+    ],
+    [
+      "gewu",
+      null
+    ],
+    [
+      "stream-deepseek",
+      "dsh"
+    ],
+    [
+      "stream-luna",
+      "codex"
+    ]
+  ],
+  "runs": {
+    "main-deepseek": {
+      "startUtc": "2026-12-29T16:53:57Z",
+      "endUtc": "2026-12-29T16:54:27Z",
+      "build": "before",
+      "sha256": "8e0acc871fe4814ee3c6891750e435df7cd7d09cedd415c49475549ce2340521",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 3,
+              "firstTextMs": 8663,
+              "ms": 8895,
+              "status": "succeeded",
+              "events": 18,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 4,
+              "restartReplay": true,
+              "firstTextMs": 3606,
+              "ms": 3713,
+              "status": "succeeded",
+              "events": 33,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 104,
+              "inputTokens": 1979,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 92,
+              "inputTokens": 2177,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 153,
+              "inputTokens": 2302,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 3,
+              "firstTextMs": 2834,
+              "ms": 2916,
+              "status": "succeeded",
+              "events": 10,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 5,
+              "restartReplay": true,
+              "firstTextMs": 5907,
+              "ms": 6098,
+              "status": "succeeded",
+              "events": 16,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 87,
+              "inputTokens": 429,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 90,
+              "inputTokens": 610,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 102,
+              "inputTokens": 724,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 5,
+              "firstTextMs": 2919,
+              "ms": 3194,
+              "status": "succeeded",
+              "events": 9,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 1,
+              "resolved": 1,
+              "deltas": 4,
+              "restartReplay": true,
+              "firstTextMs": 3256,
+              "ms": 3473,
+              "status": "succeeded",
+              "events": 11,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 679,
+              "outputTokens": 136,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 399,
+              "outputTokens": 109,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 276,
+              "outputTokens": 52,
+              "completed": true
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        }
+      ]
+    },
+    "main-luna": {
+      "startUtc": "2026-12-29T16:54:09Z",
+      "endUtc": "2026-12-29T16:54:38Z",
+      "build": "before",
+      "sha256": "190cd97ec00dada2253919836400eb25f0db9d2f303dfe4cda38965120baff14",
+      "results": [
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 2,
+              "firstTextMs": 3920,
+              "ms": 3927,
+              "status": "succeeded",
+              "events": 9,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 2,
+              "restartReplay": true,
+              "firstTextMs": 6129,
+              "ms": 6138,
+              "status": "succeeded",
+              "events": 13,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 52,
+              "inputTokens": 3735,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 56,
+              "inputTokens": 3883,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 34,
+              "inputTokens": 3960,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 16,
+              "firstTextMs": 3256,
+              "ms": 3275,
+              "status": "succeeded",
+              "events": 22,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 27,
+              "restartReplay": true,
+              "firstTextMs": 5263,
+              "ms": 5334,
+              "status": "succeeded",
+              "events": 36,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 59,
+              "inputTokens": 4925,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 47,
+              "inputTokens": 5078,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 41,
+              "inputTokens": 5152,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 20,
+              "firstTextMs": 2773,
+              "ms": 2956,
+              "status": "succeeded",
+              "events": 24,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 1,
+              "resolved": 1,
+              "deltas": 34,
+              "restartReplay": true,
+              "firstTextMs": 5548,
+              "ms": 5630,
+              "status": "succeeded",
+              "events": 41,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 49,
+              "inputTokens": 230,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 57,
+              "inputTokens": 352,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 59,
+              "inputTokens": 403,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        }
+      ]
+    },
+    "extensions-deepseek": {
+      "startUtc": "2026-12-29T16:55:01Z",
+      "endUtc": "2026-12-29T16:55:40Z",
+      "build": "worker",
+      "sha256": "99002c532ddd9f42da7f1e4f088fd2be468f75242f383f933c1afc3d241d4331",
+      "results": [
+        {
+          "provider": "deepseek",
+          "backend": "dsh",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "dsh",
+            "kind": "mcp",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 67,
+              "inputTokens": 409,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 33,
+              "inputTokens": 500,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "deepseek",
+          "backend": "dsh",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "dsh",
+            "kind": "tool",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "callback",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 59,
+              "inputTokens": 409,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 68,
+              "inputTokens": 488,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "deepseek",
+          "backend": "claude",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "claude",
+            "kind": "mcp",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "inputTokens": 637,
+              "outputTokens": 113,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "inputTokens": 261,
+              "outputTokens": 107,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "deepseek",
+          "backend": "claude",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "claude",
+            "kind": "tool",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "host-mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "inputTokens": 645,
+              "outputTokens": 66,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "inputTokens": 221,
+              "outputTokens": 85,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "deepseek",
+          "backend": "codex",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "codex",
+            "kind": "mcp",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 124,
+              "inputTokens": 3157,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 37,
+              "inputTokens": 3317,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "deepseek",
+          "backend": "codex",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "codex",
+            "kind": "tool",
+            "model": "deepseek-v4.1-flash",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "callback",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 202,
+              "inputTokens": 1975,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 124,
+              "inputTokens": 2206,
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "extensions-luna": {
+      "startUtc": "2026-12-29T16:55:29Z",
+      "endUtc": "2026-12-29T16:56:13Z",
+      "build": "worker",
+      "sha256": "0b9310eee60bd6445b9ff05669094ef2bdf78b9ca8ac69a9817baf09d181392e",
+      "results": [
+        {
+          "provider": "luna",
+          "backend": "dsh",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "dsh",
+            "kind": "mcp",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 70,
+              "inputTokens": 3707,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 43,
+              "inputTokens": 3799,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "luna",
+          "backend": "dsh",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "dsh",
+            "kind": "tool",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "callback",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 91,
+              "inputTokens": 3710,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 45,
+              "inputTokens": 3821,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "luna",
+          "backend": "claude",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "claude",
+            "kind": "mcp",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 35,
+              "inputTokens": 192,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 44,
+              "inputTokens": 241,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "luna",
+          "backend": "claude",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "claude",
+            "kind": "tool",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "host-mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 35,
+              "inputTokens": 198,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 48,
+              "inputTokens": 248,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "luna",
+          "backend": "codex",
+          "kind": "mcp",
+          "code": 0,
+          "detail": {
+            "backend": "codex",
+            "kind": "mcp",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 1,
+            "route": "mcp",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 83,
+              "inputTokens": 5962,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 69,
+              "inputTokens": 6080,
+              "completed": true
+            }
+          ]
+        },
+        {
+          "provider": "luna",
+          "backend": "codex",
+          "kind": "tool",
+          "code": 0,
+          "detail": {
+            "backend": "codex",
+            "kind": "tool",
+            "model": "gpt-5.6-luna",
+            "toolCalls": 1,
+            "approvals": 0,
+            "route": "callback",
+            "verifiedSkill": true,
+            "verifiedTool": true,
+            "disabledRunRejected": true
+          },
+          "receipts": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 88,
+              "inputTokens": 4944,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 89,
+              "inputTokens": 5060,
+              "completed": true
+            }
+          ]
+        }
+      ]
+    },
+    "controls-deepseek": {
+      "startUtc": "2026-12-29T16:56:15Z",
+      "endUtc": "2026-12-29T16:56:38Z",
+      "build": "before",
+      "sha256": "87d407825c4412810f5b94b537390bb1c1dd102146047608f01844fd2e09cfd9",
+      "results": [
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 656,
+              "outputTokens": 117,
+              "completed": true
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 1,
+            "terminal": 1,
+            "status": "cancelled",
+            "lateRejected": true,
+            "replay": true,
+            "denied": 0,
+            "calls": 0,
+            "hooks": 0
+          }
+        },
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 99,
+              "inputTokens": 416,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 71,
+              "inputTokens": 531,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 83,
+              "inputTokens": 1964,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 110,
+              "inputTokens": 2069,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        }
+      ]
+    },
+    "controls-luna": {
+      "startUtc": "2026-12-29T16:56:37Z",
+      "endUtc": "2026-12-29T16:56:56Z",
+      "build": "before",
+      "sha256": "d414791a7c0cb330c01e1f8c4aa6531acb208bdc54849fb2f13693dcb269d4d1",
+      "results": [
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 51,
+              "inputTokens": 207,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 1,
+            "terminal": 1,
+            "status": "cancelled",
+            "lateRejected": true,
+            "replay": true,
+            "denied": 0,
+            "calls": 0,
+            "hooks": 0
+          }
+        },
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 83,
+              "inputTokens": 3716,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 47,
+              "inputTokens": 3814,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 44,
+              "inputTokens": 4902,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 24,
+              "inputTokens": 4967,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        }
+      ]
+    },
+    "native-deepseek": {
+      "startUtc": "2026-12-29T16:56:38Z",
+      "endUtc": "2026-12-29T16:56:46Z",
+      "build": "before",
+      "sha256": "5f34b7468c9ba25474802c472881aea68e1074cd432b123a371b7002b5250370",
+      "results": [
+        {
+          "phase": "passed",
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 74,
+              "inputTokens": 1860,
+              "completed": true
+            }
+          ],
+          "samePreview": true,
+          "status": "succeeded",
+          "labels": true,
+          "task": true
+        }
+      ]
+    },
+    "native-luna": {
+      "startUtc": "2026-12-29T16:56:56Z",
+      "endUtc": "2026-12-29T16:56:59Z",
+      "build": "before",
+      "sha256": "d6291fa0cd730d62a137a19da8338c4f80e348140c874536b0b41b6f149b3146",
+      "results": [
+        {
+          "phase": "passed",
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 56,
+              "inputTokens": 4854,
+              "completed": true
+            }
+          ],
+          "samePreview": true,
+          "status": "succeeded",
+          "labels": true,
+          "task": true
+        }
+      ]
+    },
+    "gewu": {
+      "startUtc": "2026-12-29T16:57:26Z",
+      "endUtc": "2026-12-29T16:58:05Z",
+      "build": "before",
+      "sha256": "b67e016f1f6d87c26ef2d74cb52b7b2a9b222b2552045758b3034c6b0d4022f6",
+      "results": [
+        {
+          "phase": "python",
+          "dsh": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 13,
+              "inputTokens": 3925,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 281,
+              "inputTokens": 4008,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 132,
+              "inputTokens": 4414,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 106,
+              "inputTokens": 3793,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 329,
+              "inputTokens": 3943,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 158,
+              "inputTokens": 4900,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 193,
+              "inputTokens": 5088,
+              "completed": true
+            }
+          ],
+          "codex": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 204,
+              "inputTokens": 1959,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 244,
+              "inputTokens": 2221,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 1074,
+              "inputTokens": 2487,
+              "completed": true
+            }
+          ],
+          "sdk": {
+            "phase": "children",
+            "allowed": 4,
+            "denied": 2,
+            "direct": true,
+            "status": "succeeded",
+            "terminal": 1,
+            "callbacks": 2,
+            "roles": [
+              "analyst",
+              "reviewer",
+              "reviewer",
+              "reviewer"
+            ],
+            "line": 83,
+            "code": "AssertionError"
+          },
+          "line": "179"
+        }
+      ]
+    },
+    "continuity": {
+      "startUtc": "2026-12-29T16:58:10Z",
+      "endUtc": "2026-12-29T16:58:49Z",
+      "build": "worker",
+      "sha256": "a4b5671cb8e5aa67d64735b478be581304b4c51031c8885b957c3bef7920155c",
+      "results": [
+        {
+          "name": "context",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "effort": "low",
+                "outputTokens": 5,
+                "inputTokens": 4799,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "effort": "low",
+                "outputTokens": 14,
+                "inputTokens": 4831,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "effort": "medium",
+                "outputTokens": 14,
+                "inputTokens": 4892,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "effort": "low",
+                "outputTokens": 14,
+                "inputTokens": 5072,
+                "completed": true
+              }
+            ],
+            "alternate": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "medium": true,
+                "outputTokens": 57,
+                "inputTokens": 1953,
+                "completed": true
+              }
+            ],
+            "dsh": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 33,
+                "inputTokens": 253,
+                "completed": true
+              }
+            ],
+            "claude": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "inputTokens": 532,
+                "outputTokens": 89,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "round": 1,
+              "backend": "codex",
+              "model": "gpt-5.6-luna",
+              "action": "fresh",
+              "reason": "empty_history",
+              "events": 10,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 2,
+              "backend": "codex",
+              "model": "gpt-5.6-luna",
+              "action": "resume",
+              "reason": "binding_matched",
+              "events": 19,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 3,
+              "backend": "codex",
+              "model": "gpt-5.6-luna",
+              "action": "replay",
+              "reason": "route_changed",
+              "events": 19,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 4,
+              "backend": "codex",
+              "model": "deepseek-v4.1-flash",
+              "action": "replay",
+              "reason": "route_changed",
+              "events": 17,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 5,
+              "backend": "dsh",
+              "model": "deepseek-v4.1-flash",
+              "action": "replay",
+              "reason": "route_changed",
+              "events": 16,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 6,
+              "backend": "claude",
+              "model": "deepseek-v4.1-flash",
+              "action": "replay",
+              "reason": "route_changed",
+              "events": 11,
+              "verified": true,
+              "durableReplay": true
+            },
+            {
+              "round": 7,
+              "backend": "codex",
+              "model": "gpt-5.6-luna",
+              "action": "replay",
+              "reason": "route_changed",
+              "events": 19,
+              "verified": true,
+              "durableReplay": true
+            }
+          ],
+          "code": 0
+        },
+        {
+          "name": "queue",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 11,
+                "inputTokens": 4792,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 12,
+                "inputTokens": 4793,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "backend": "codex",
+              "model": "gpt-5.6-luna",
+              "staleHeadRejected": true,
+              "reordered": true,
+              "cancelled": true,
+              "launches": 2
+            }
+          ],
+          "code": 0
+        },
+        {
+          "name": "host-policy",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 5,
+                "inputTokens": 4796,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 5,
+                "inputTokens": 4793,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 11,
+                "inputTokens": 4818,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 25,
+                "inputTokens": 4821,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 5,
+                "inputTokens": 4793,
+                "completed": true
+              }
+            ],
+            "dsh": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 27,
+                "inputTokens": 3640,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "gpt-5.6-luna"
+                ],
+                "metered": true,
+                "outputTokens": 12,
+                "inputTokens": 3624,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "owners": 2,
+              "peak": 2,
+              "sqliteReopen": true,
+              "verified": true
+            },
+            {
+              "backend": "dsh",
+              "checkpointReused": true,
+              "verified": true
+            },
+            {
+              "deniedPolicy": true,
+              "originalUsable": true,
+              "switched": true,
+              "verified": true
+            }
+          ],
+          "code": 0
+        }
+      ]
+    },
+    "operations": {
+      "startUtc": "2026-12-29T17:00:57Z",
+      "endUtc": "2026-12-29T17:01:31Z",
+      "build": "worker",
+      "sha256": "975642f610106bed9356732f758bfdd7dab8d933496c4d506b40f707322e7e23",
+      "results": [
+        {
+          "name": "inbox-dsh",
+          "phase": "passed",
+          "requests": {
+            "dsh": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 40,
+                "inputTokens": 325,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 59,
+                "inputTokens": 404,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "backend": "dsh",
+              "model": "deepseek-v4.1-flash",
+              "calls": 1,
+              "launches": 1,
+              "delivery": "applied",
+              "verified": true
+            }
+          ],
+          "code": 0
+        },
+        {
+          "name": "inbox-codex",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 108,
+                "inputTokens": 1863,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 141,
+                "inputTokens": 2017,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "backend": "codex",
+              "model": "deepseek-v4.1-flash",
+              "calls": 1,
+              "launches": 1,
+              "delivery": "applied",
+              "verified": true
+            }
+          ],
+          "code": 0
+        },
+        {
+          "name": "governance",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 69,
+                "inputTokens": 1860,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 117,
+                "inputTokens": 1956,
+                "completed": true
+              }
+            ],
+            "dsh": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 68,
+                "inputTokens": 74,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [
+            {
+              "id": "collect",
+              "backend": "codex",
+              "model": "deepseek-v4.1-flash",
+              "events": 33,
+              "verified": true
+            },
+            {
+              "id": "verify",
+              "backend": "dsh",
+              "model": "deepseek-v4.1-flash",
+              "events": 16,
+              "verified": true
+            },
+            {
+              "approval": true,
+              "replay": true,
+              "callbacks": 1,
+              "verified": true
+            }
+          ],
+          "code": 0
+        },
+        {
+          "name": "server-claude",
+          "phase": "passed",
+          "requests": {
+            "claude": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "inputTokens": 299,
+                "outputTokens": 36,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "inputTokens": 69,
+                "outputTokens": 34,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [],
+          "code": 0
+        },
+        {
+          "name": "server-dsh",
+          "phase": "passed",
+          "requests": {
+            "dsh": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 65,
+                "inputTokens": 70,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 32,
+                "inputTokens": 97,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [],
+          "code": 0
+        },
+        {
+          "name": "server-codex",
+          "phase": "passed",
+          "requests": {
+            "codex": [
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 23,
+                "inputTokens": 1814,
+                "completed": true
+              },
+              {
+                "status": 200,
+                "stream": true,
+                "models": [
+                  "deepseek-v4.1-flash"
+                ],
+                "metered": true,
+                "outputTokens": 23,
+                "inputTokens": 1855,
+                "completed": true
+              }
+            ]
+          },
+          "checked": [],
+          "code": 0
+        }
+      ]
+    },
+    "gewu-fixed": {
+      "startUtc": "2026-12-29T17:02:27Z",
+      "endUtc": "2026-12-29T17:02:58Z",
+      "build": "before",
+      "sha256": "2fad1a24bc42289e6ebaa8a0733684771b9a65c7774acf4076ad359eedcb2b19",
+      "results": [
+        {
+          "phase": "passed",
+          "dsh": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 13,
+              "inputTokens": 3953,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 282,
+              "inputTokens": 4035,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 130,
+              "inputTokens": 4440,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 105,
+              "inputTokens": 3794,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 174,
+              "inputTokens": 3954,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 143,
+              "inputTokens": 5017,
+              "completed": true
+            }
+          ],
+          "codex": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 210,
+              "inputTokens": 1943,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 563,
+              "inputTokens": 2237,
+              "completed": true
+            }
+          ],
+          "sdk": {
+            "phase": "passed",
+            "allowed": 2,
+            "denied": 0,
+            "duplicatesDenied": 0,
+            "callbacks": 2,
+            "direct": true,
+            "status": "succeeded",
+            "terminal": 1,
+            "roles": [
+              "analyst",
+              "reviewer"
+            ],
+            "toolStates": [
+              "succeeded",
+              "succeeded"
+            ],
+            "reserved": 6000,
+            "evidence": true,
+            "amount": true,
+            "percent": true,
+            "caveat": true
+          }
+        }
+      ]
+    },
+    "stream-deepseek": {
+      "startUtc": "2026-12-29T17:04:57Z",
+      "endUtc": "2026-12-29T17:06:46Z",
+      "build": "before",
+      "sha256": "a704e22812e43b6875b2fdee0d503a7260b268f8ccfe0c7f490c4ab81d512da3",
+      "results": [
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "streaming",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 32,
+                "maxGapMs": 223,
+                "firstMs": 34327,
+                "lastMs": 35497
+              },
+              "sdk": {
+                "count": 27,
+                "maxGapMs": 227,
+                "firstMs": 34334,
+                "lastMs": 35503
+              },
+              "dispatchMs": 11951,
+              "ms": 35749,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 515
+            }
+          ],
+          "requests": [
+            {
+              "status": 0,
+              "stream": false,
+              "models": [],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium"
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 3906,
+              "inputTokens": 416,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "error": "ERR_ASSERTION",
+          "line": "live-stream.mjs:80"
+        },
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 30,
+                "maxGapMs": 174,
+                "firstMs": 14891,
+                "lastMs": 15907
+              },
+              "sdk": {
+                "count": 30,
+                "maxGapMs": 174,
+                "firstMs": 14894,
+                "lastMs": 15910
+              },
+              "dispatchMs": 841,
+              "ms": 16479,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 476,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 1,
+                "maxGapMs": 0,
+                "firstMs": 24759,
+                "lastMs": 24759
+              },
+              "sdk": {
+                "count": 1,
+                "maxGapMs": 0,
+                "firstMs": 24761,
+                "lastMs": 24761
+              },
+              "dispatchMs": 26,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 24782,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 21,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 3659,
+              "inputTokens": 1963,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        },
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 28,
+                "maxGapMs": 213,
+                "firstMs": 8321,
+                "lastMs": 10000
+              },
+              "sdk": {
+                "count": 28,
+                "maxGapMs": 214,
+                "firstMs": 8335,
+                "lastMs": 10002
+              },
+              "dispatchMs": 928,
+              "ms": 11103,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 370,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 26,
+                "maxGapMs": 213,
+                "firstMs": 18854,
+                "lastMs": 19790
+              },
+              "sdk": {
+                "count": 1,
+                "maxGapMs": 0,
+                "firstMs": 18862,
+                "lastMs": 18862
+              },
+              "dispatchMs": 226,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 19913,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 1051,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 661,
+              "outputTokens": 334,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 0
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    },
+    "stream-luna": {
+      "startUtc": "2026-12-29T17:06:06Z",
+      "endUtc": "2026-12-29T17:06:56Z",
+      "build": "before",
+      "sha256": "bad694bc8344eb1bbf4e0fc1581ffa890e2dd8d18a91e55d74960e2e8e1be179",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "streaming",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 198,
+                "maxGapMs": 1,
+                "firstMs": 10376,
+                "lastMs": 10379
+              },
+              "sdk": {
+                "count": 4,
+                "maxGapMs": 7,
+                "firstMs": 10383,
+                "lastMs": 10390
+              },
+              "dispatchMs": 91,
+              "ms": 10390,
+              "status": "interrupted",
+              "terminal": 1
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "error": "ERR_ASSERTION",
+          "line": "live-stream.mjs:71"
+        },
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 297,
+                "maxGapMs": 62,
+                "firstMs": 8767,
+                "lastMs": 8939
+              },
+              "sdk": {
+                "count": 297,
+                "maxGapMs": 28,
+                "firstMs": 8804,
+                "lastMs": 8950
+              },
+              "dispatchMs": 432,
+              "ms": 9114,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 419,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 341,
+                "maxGapMs": 147,
+                "firstMs": 10558,
+                "lastMs": 10716
+              },
+              "sdk": {
+                "count": 18,
+                "maxGapMs": 7,
+                "firstMs": 10566,
+                "lastMs": 10583
+              },
+              "dispatchMs": 194,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 11598,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 1032,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 353,
+              "inputTokens": 215,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 411,
+              "inputTokens": 215,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING"
+        },
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 320,
+                "maxGapMs": 53,
+                "firstMs": 9054,
+                "lastMs": 9110
+              },
+              "sdk": {
+                "count": 4,
+                "maxGapMs": 43,
+                "firstMs": 9072,
+                "lastMs": 9137
+              },
+              "dispatchMs": 844,
+              "ms": 9141,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 429,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 19,
+                "maxGapMs": 9,
+                "firstMs": 7962,
+                "lastMs": 7971
+              },
+              "sdk": {
+                "count": 2,
+                "maxGapMs": 1,
+                "firstMs": 7970,
+                "lastMs": 7971
+              },
+              "dispatchMs": 60,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 7980,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 10,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 382,
+              "inputTokens": 3725,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium"
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    },
+    "stream-recheck": {
+      "startUtc": "2026-12-29T17:06:40Z",
+      "endUtc": "2026-12-29T17:07:30Z",
+      "build": "before",
+      "sha256": "d41147e4ed96a0fdfb2b2fd5f408c4a786e2694b42b6c2c28259cfb8bea7a9f3",
+      "results": [
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 84,
+                "maxGapMs": 208,
+                "firstMs": 31775,
+                "lastMs": 33240
+              },
+              "sdk": {
+                "count": 56,
+                "maxGapMs": 212,
+                "firstMs": 31784,
+                "lastMs": 33244
+              },
+              "dispatchMs": 550,
+              "ms": 33411,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 517,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 2,
+                "maxGapMs": 0,
+                "firstMs": 16501,
+                "lastMs": 16501
+              },
+              "sdk": {
+                "count": 2,
+                "maxGapMs": 1,
+                "firstMs": 16504,
+                "lastMs": 16505
+              },
+              "dispatchMs": 52,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 16510,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 6,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 5458,
+              "inputTokens": 416,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium"
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    },
+    "final-stream-luna": {
+      "startUtc": "2026-12-29T17:13:19Z",
+      "endUtc": "2026-12-29T17:14:22Z",
+      "build": "final",
+      "sha256": "35bd04f2b776770f4d998d51a786cef8ec846bde227ab37d002ad1720e6756c2",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 353,
+                "maxGapMs": 362,
+                "firstMs": 11420,
+                "lastMs": 11920
+              },
+              "sdk": {
+                "count": 353,
+                "maxGapMs": 312,
+                "firstMs": 11431,
+                "lastMs": 11987
+              },
+              "dispatchMs": 746,
+              "ms": 11989,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 475,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 195,
+                "maxGapMs": 0,
+                "firstMs": 9233,
+                "lastMs": 9237
+              },
+              "sdk": {
+                "count": 39,
+                "maxGapMs": 6,
+                "firstMs": 9245,
+                "lastMs": 9263
+              },
+              "dispatchMs": 18,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 9264,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 18,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 412,
+              "inputTokens": 4922,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        },
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 311,
+                "maxGapMs": 80,
+                "firstMs": 10050,
+                "lastMs": 10286
+              },
+              "sdk": {
+                "count": 18,
+                "maxGapMs": 74,
+                "firstMs": 10062,
+                "lastMs": 10293
+              },
+              "dispatchMs": 912,
+              "ms": 10346,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 427,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 356,
+                "maxGapMs": 11,
+                "firstMs": 9546,
+                "lastMs": 9565
+              },
+              "sdk": {
+                "count": 2,
+                "maxGapMs": 2,
+                "firstMs": 9565,
+                "lastMs": 9567
+              },
+              "dispatchMs": 54,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 9580,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 15,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 358,
+              "inputTokens": 3725,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium"
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        },
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 301,
+                "maxGapMs": 148,
+                "firstMs": 8726,
+                "lastMs": 8901
+              },
+              "sdk": {
+                "count": 301,
+                "maxGapMs": 101,
+                "firstMs": 8734,
+                "lastMs": 8938
+              },
+              "dispatchMs": 462,
+              "ms": 9100,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 423,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 362,
+                "maxGapMs": 136,
+                "firstMs": 8957,
+                "lastMs": 9174
+              },
+              "sdk": {
+                "count": 9,
+                "maxGapMs": 3,
+                "firstMs": 8968,
+                "lastMs": 8976
+              },
+              "dispatchMs": 214,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 10014,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 1046,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 347,
+              "inputTokens": 216,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 414,
+              "inputTokens": 216,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    },
+    "final-main-deepseek": {
+      "startUtc": "2026-12-29T17:13:26Z",
+      "endUtc": "2026-12-29T17:13:58Z",
+      "build": "final",
+      "sha256": "441f866d48fa46bcc456bda57101d490ea0b96564c4eefefae7b467fe6f57f71",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 2,
+              "firstTextMs": 9157,
+              "ms": 9177,
+              "status": "succeeded",
+              "events": 14,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 3,
+              "restartReplay": true,
+              "firstTextMs": 5969,
+              "ms": 6614,
+              "status": "succeeded",
+              "events": 30,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 75,
+              "inputTokens": 1951,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 76,
+              "inputTokens": 2120,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 150,
+              "inputTokens": 2227,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 3,
+              "firstTextMs": 2017,
+              "ms": 2104,
+              "status": "succeeded",
+              "events": 10,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 4,
+              "restartReplay": true,
+              "firstTextMs": 3912,
+              "ms": 4058,
+              "status": "succeeded",
+              "events": 15,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 98,
+              "inputTokens": 433,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 103,
+              "inputTokens": 626,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 109,
+              "inputTokens": 754,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 5,
+              "firstTextMs": 4286,
+              "ms": 5497,
+              "status": "succeeded",
+              "events": 9,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 1,
+              "resolved": 1,
+              "deltas": 4,
+              "restartReplay": true,
+              "firstTextMs": 3448,
+              "ms": 3571,
+              "status": "succeeded",
+              "events": 11,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 679,
+              "outputTokens": 240,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 248,
+              "outputTokens": 87,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "inputTokens": 359,
+              "outputTokens": 123,
+              "completed": true
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        }
+      ]
+    },
+    "final-controls-deepseek": {
+      "startUtc": "2026-12-29T17:13:58Z",
+      "endUtc": "2026-12-29T17:14:16Z",
+      "build": "final",
+      "sha256": "ea893ddea503faa5369c72f0add7925f16efcc6026df476a05bcc73a845d59e5",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 153,
+              "inputTokens": 1929,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 126,
+              "inputTokens": 2104,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 144,
+              "inputTokens": 414,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 118,
+              "inputTokens": 574,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 659,
+              "outputTokens": 103,
+              "completed": true
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 1,
+            "terminal": 1,
+            "status": "cancelled",
+            "lateRejected": true,
+            "replay": true,
+            "denied": 0,
+            "calls": 0,
+            "hooks": 0
+          }
+        }
+      ]
+    },
+    "final-native-deepseek": {
+      "startUtc": "2026-12-29T17:14:16Z",
+      "endUtc": "2026-12-29T17:14:24Z",
+      "build": "final",
+      "sha256": "46df65e334777aa3d436155cfd76f4a5c649e94bb0b2bbf53199c21173428758",
+      "results": [
+        {
+          "phase": "passed",
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "outputTokens": 90,
+              "inputTokens": 1832,
+              "completed": true
+            }
+          ],
+          "samePreview": true,
+          "status": "succeeded",
+          "labels": true,
+          "task": true
+        }
+      ]
+    },
+    "final-main-luna": {
+      "startUtc": "2026-12-29T17:14:22Z",
+      "endUtc": "2026-12-29T17:15:02Z",
+      "build": "final",
+      "sha256": "5e455bfe2325a307c18751ff2a4841980f8650047e19061ad3c7a3cd420d73df",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 17,
+              "firstTextMs": 3327,
+              "ms": 3389,
+              "status": "succeeded",
+              "events": 21,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 32,
+              "restartReplay": true,
+              "firstTextMs": 6786,
+              "ms": 6822,
+              "status": "succeeded",
+              "events": 43,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 58,
+              "inputTokens": 4924,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 129,
+              "inputTokens": 5077,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 66,
+              "inputTokens": 5236,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 2,
+              "firstTextMs": 3169,
+              "ms": 3175,
+              "status": "succeeded",
+              "events": 9,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 2,
+              "restartReplay": true,
+              "firstTextMs": 8084,
+              "ms": 8097,
+              "status": "succeeded",
+              "events": 13,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 53,
+              "inputTokens": 3735,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 80,
+              "inputTokens": 3883,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "effort": "medium",
+              "outputTokens": 77,
+              "inputTokens": 3983,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        },
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [
+            {
+              "turn": 1,
+              "approvals": 0,
+              "resolved": 0,
+              "deltas": 17,
+              "firstTextMs": 3470,
+              "ms": 4683,
+              "status": "succeeded",
+              "events": 21,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 0,
+              "hooks": 0,
+              "replay": true
+            },
+            {
+              "turn": 2,
+              "approvals": 1,
+              "resolved": 1,
+              "deltas": 31,
+              "restartReplay": true,
+              "firstTextMs": 11201,
+              "ms": 11559,
+              "status": "succeeded",
+              "events": 38,
+              "codes": [],
+              "role": true,
+              "skill": true,
+              "task": true,
+              "calls": 1,
+              "hooks": 1,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 49,
+              "inputTokens": 226,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 56,
+              "inputTokens": 342,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": true,
+              "outputTokens": 56,
+              "inputTokens": 394,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING",
+          "sharedNativeBinding": true
+        }
+      ]
+    },
+    "final-stream-deepseek": {
+      "startUtc": "2026-12-29T17:14:24Z",
+      "endUtc": "2026-12-29T17:16:31Z",
+      "build": "final",
+      "sha256": "83411b6ce57ae08adf4da42b95738c3cbdf7ff0ceb83eaa732b0c5f7d2a19258",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 33,
+                "maxGapMs": 115,
+                "firstMs": 18569,
+                "lastMs": 19842
+              },
+              "sdk": {
+                "count": 33,
+                "maxGapMs": 119,
+                "firstMs": 18571,
+                "lastMs": 19847
+              },
+              "dispatchMs": 83,
+              "ms": 20083,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 461,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 1,
+                "maxGapMs": 0,
+                "firstMs": 15051,
+                "lastMs": 15051
+              },
+              "sdk": {
+                "count": 1,
+                "maxGapMs": 0,
+                "firstMs": 15054,
+                "lastMs": 15054
+              },
+              "dispatchMs": 24,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 15073,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 19,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 3234,
+              "inputTokens": 1932,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        },
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "cancel streaming",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 48,
+                "maxGapMs": 212,
+                "firstMs": 8591,
+                "lastMs": 11136
+              },
+              "sdk": {
+                "count": 47,
+                "maxGapMs": 212,
+                "firstMs": 8600,
+                "lastMs": 11138
+              },
+              "dispatchMs": 790,
+              "ms": 11200,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 406,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 85,
+                "maxGapMs": 0,
+                "firstMs": 42556,
+                "lastMs": 42560
+              },
+              "sdk": {
+                "count": 2,
+                "maxGapMs": 4,
+                "firstMs": 42575,
+                "lastMs": 42579
+              },
+              "dispatchMs": 41,
+              "upstreamOpen": false,
+              "ack": "requested",
+              "ms": 42580,
+              "status": "cancelled",
+              "terminal": 1
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 357,
+              "inputTokens": 415,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 4954,
+              "inputTokens": 415,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "error": "ERR_ASSERTION",
+          "line": "live-stream.mjs:69"
+        },
+        {
+          "backend": "claude",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 78,
+                "maxGapMs": 134,
+                "firstMs": 17072,
+                "lastMs": 18590
+              },
+              "sdk": {
+                "count": 78,
+                "maxGapMs": 137,
+                "firstMs": 17082,
+                "lastMs": 18595
+              },
+              "dispatchMs": 199,
+              "ms": 18646,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 492,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 60,
+                "maxGapMs": 144,
+                "firstMs": 18703,
+                "lastMs": 19741
+              },
+              "sdk": {
+                "count": 12,
+                "maxGapMs": 4,
+                "firstMs": 18714,
+                "lastMs": 18726
+              },
+              "dispatchMs": 214,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 19771,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 1057,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 663,
+              "outputTokens": 3815,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "inputTokens": 0
+            }
+          ],
+          "transport": "messages",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    },
+    "final-gewu": {
+      "startUtc": "2026-12-29T17:14:39Z",
+      "endUtc": "2026-12-29T17:15:13Z",
+      "build": "final",
+      "sha256": "43ef2e74421dda17e69aeccd6f8b445543b5582bef5ea9c404cb2ed17a10d6a9",
+      "results": [
+        {
+          "phase": "passed",
+          "dsh": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 50,
+              "inputTokens": 3953,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 320,
+              "inputTokens": 4039,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 196,
+              "inputTokens": 4486,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 123,
+              "inputTokens": 3815,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": true,
+              "definition": false,
+              "outputTokens": 223,
+              "inputTokens": 3992,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "delegate": true,
+              "metrics": true,
+              "definition": true,
+              "outputTokens": 153,
+              "inputTokens": 5286,
+              "completed": true
+            }
+          ],
+          "codex": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 135,
+              "inputTokens": 1975,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "delegate": false,
+              "metrics": false,
+              "definition": true,
+              "outputTokens": 549,
+              "inputTokens": 2193,
+              "completed": true
+            }
+          ],
+          "sdk": {
+            "phase": "passed",
+            "allowed": 2,
+            "denied": 0,
+            "duplicatesDenied": 0,
+            "callbacks": 2,
+            "direct": true,
+            "status": "succeeded",
+            "terminal": 1,
+            "roles": [
+              "analyst",
+              "reviewer"
+            ],
+            "toolStates": [
+              "succeeded",
+              "succeeded"
+            ],
+            "reserved": 6000,
+            "evidence": true,
+            "amount": true,
+            "percent": true,
+            "caveat": true
+          }
+        }
+      ]
+    },
+    "final-controls-luna": {
+      "startUtc": "2026-12-29T17:15:02Z",
+      "endUtc": "2026-12-29T17:15:21Z",
+      "build": "final",
+      "sha256": "c78ea28744093cdba1194f3d76803f823629eeef51689cc39513a1c3fd2e172e",
+      "results": [
+        {
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 57,
+              "inputTokens": 4904,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 47,
+              "inputTokens": 4982,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "dsh",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 101,
+              "inputTokens": 3714,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 42,
+              "inputTokens": 3830,
+              "completed": true
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 0,
+            "terminal": 1,
+            "status": "succeeded",
+            "replay": true,
+            "denied": 1,
+            "calls": 0,
+            "hooks": 1
+          }
+        },
+        {
+          "backend": "claude",
+          "model": "gpt-5.6-luna",
+          "phase": "passed",
+          "turns": [],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "outputTokens": 48,
+              "inputTokens": 208,
+              "completed": true
+            }
+          ],
+          "transport": "messages-litellm-responses",
+          "rejection": "BINDING_MISSING",
+          "control": {
+            "approvals": 1,
+            "terminal": 1,
+            "status": "cancelled",
+            "lateRejected": true,
+            "replay": true,
+            "denied": 0,
+            "calls": 0,
+            "hooks": 0
+          }
+        }
+      ]
+    },
+    "final-native-luna": {
+      "startUtc": "2026-12-29T17:15:21Z",
+      "endUtc": "2026-12-29T17:15:25Z",
+      "build": "final",
+      "sha256": "52fb349cf528537a60968562487ccd22dc07cbba04cfdf221d0de2c27e0826e6",
+      "results": [
+        {
+          "phase": "passed",
+          "backend": "codex",
+          "model": "gpt-5.6-luna",
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "gpt-5.6-luna"
+              ],
+              "metered": true,
+              "outputTokens": 63,
+              "inputTokens": 4847,
+              "completed": true
+            }
+          ],
+          "samePreview": true,
+          "status": "succeeded",
+          "labels": true,
+          "task": true
+        }
+      ]
+    },
+    "final-stream-dsh-deepseek": {
+      "startUtc": "2026-12-29T17:17:16Z",
+      "endUtc": "2026-12-29T17:17:43Z",
+      "build": "final",
+      "sha256": "389308fba847eed9f8515408e71230d4419195377931b14140ffca4b4211b103",
+      "results": [
+        {
+          "backend": "dsh",
+          "model": "deepseek-v4.1-flash",
+          "phase": "passed",
+          "turns": [
+            {
+              "cancel": false,
+              "wire": {
+                "count": 31,
+                "maxGapMs": 419,
+                "firstMs": 10952,
+                "lastMs": 12245
+              },
+              "sdk": {
+                "count": 14,
+                "maxGapMs": 422,
+                "firstMs": 10961,
+                "lastMs": 12256
+              },
+              "dispatchMs": 868,
+              "ms": 13494,
+              "status": "succeeded",
+              "terminal": 1,
+              "characters": 449,
+              "replay": true
+            },
+            {
+              "cancel": true,
+              "wire": {
+                "count": 5,
+                "maxGapMs": 0,
+                "firstMs": 13328,
+                "lastMs": 13329
+              },
+              "sdk": {
+                "count": 2,
+                "maxGapMs": 2,
+                "firstMs": 13337,
+                "lastMs": 13339
+              },
+              "dispatchMs": 54,
+              "upstreamOpen": true,
+              "ack": "requested",
+              "ms": 13347,
+              "status": "cancelled",
+              "terminal": 1,
+              "cancelMs": 10,
+              "replay": true
+            }
+          ],
+          "requests": [
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": true,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium",
+              "outputTokens": 848,
+              "inputTokens": 415,
+              "completed": true
+            },
+            {
+              "status": 200,
+              "stream": true,
+              "models": [
+                "deepseek-v4.1-flash"
+              ],
+              "metered": false,
+              "role": true,
+              "skill": true,
+              "reference": false,
+              "effort": "medium"
+            }
+          ],
+          "transport": "responses",
+          "rejection": "BINDING_MISSING"
+        }
+      ]
+    }
+  }
+}

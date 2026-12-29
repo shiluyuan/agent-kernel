@@ -1,12 +1,12 @@
 import { logicalRef as checkRef } from "./resource-manager.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
+import { isRecord, plainRecord, freezeDeep, wire } from "./runtime-connection.mjs";
+import { assemble } from "./runtime-profile.mjs";
 
-const transports = new Set(["stdio", "http", "sse", "callback"]);
-const capabilities = new Set(["mcp", "callback-tools"]);
-const sensitiveKey = /^(?:url|uri|endpoint|headers?|authorization|command|args?|env|cwd|(?:api[_-]?)?key|token|secret|password|credential|cookie)$/i;
+const rules = () => wire().mcp.snapshot;
 const sensitiveValue = /(?:https?:\/\/|file:\/\/|(?:^|[^a-z])sk-[a-z0-9])/i;
 
-function text(value, field, max = 256) {
+function text(value, field, max) {
   if (
     typeof value !== "string" ||
     !value.trim() ||
@@ -18,118 +18,40 @@ function text(value, field, max = 256) {
   return value.trim();
 }
 
-function logicalRef(value, field) {
-  return checkRef(text(value, field, 512), "MCP snapshot " + field, sensitiveValue);
-}
-
 function safeValue(value, seen = new Set()) {
-  if (seen.size >= 64) throw new TypeError("MCP snapshot schema too deep");
+  const { depth, items, textUnits, keyUnits, restricted } = rules();
+  if (seen.size >= depth) throw new TypeError("MCP snapshot schema too deep");
   if (value === null || typeof value === "boolean" || typeof value === "number") {
     if (typeof value === "number" && !Number.isFinite(value))
       throw new TypeError("MCP snapshot values must be finite");
     return value;
   }
   if (typeof value === "string") {
-    if (value.length > 4096 || /[\u0000-\u001f]/.test(value) || sensitiveValue.test(value))
+    if (value.length > textUnits || /[\u0000-\u001f]/.test(value) || sensitiveValue.test(value))
       throw new TypeError("MCP snapshot contains a restricted value");
     return value;
   }
   if (!value || typeof value !== "object" || seen.has(value))
     throw new TypeError("MCP snapshot values must be acyclic JSON");
   seen.add(value);
+  // Tool schemas are plain JSON. Never run getters or user-defined iterators.
+  const child = key => safeValue(Object.getOwnPropertyDescriptor(value, key)?.value, seen);
+  let result;
   if (Array.isArray(value)) {
-    if (value.length > 256) throw new TypeError("MCP snapshot array is too large");
-    const result = Array.from(value, (entry) => safeValue(entry, seen));
-    seen.delete(value);
-    return result;
-  }
-  if (![null, Object.prototype].includes(Object.getPrototypeOf(value)))
-    throw new TypeError("MCP snapshot values must be plain JSON");
-  const result = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (key.length > 128 || key === "__proto__" || sensitiveKey.test(key))
-      throw new TypeError(`MCP snapshot field ${key} is restricted`);
-    result[key] = safeValue(entry, seen);
+    const { length } = value;
+    if (!Number.isSafeInteger(length) || length < 0 || length > items) throw TypeError("MCP snapshot array is too large");
+    result = Array.from({ length }, (_, i) => child(i));
+  } else {
+    if (!plainRecord(value)) throw TypeError("MCP snapshot values must be plain JSON");
+    result = {};
+    for (const key of Object.keys(value)) {
+      if (key.length > keyUnits || key === "__proto__" || restricted.includes(key.toLowerCase()))
+        throw TypeError(`MCP snapshot field ${key} is restricted`);
+      result[key] = child(key);
+    }
   }
   seen.delete(value);
   return result;
-}
-
-function assertSnapshotKeys(snapshot) {
-  const allowed = new Set([
-    "kind", "version", "policyRef", "workspaceRef", "revision",
-    "servers", "tools", "permissions", "hash",
-  ]);
-  for (const key of Object.keys(snapshot))
-    if (!allowed.has(key)) throw new TypeError(`Unknown MCP snapshot field ${key}`);
-}
-
-function normalizeServer(server) {
-  if (!server || typeof server !== "object" || Array.isArray(server))
-    throw new TypeError("Invalid MCP snapshot server");
-  const allowed = new Set(["id", "name", "transport", "version"]);
-  for (const key of Object.keys(server))
-    if (!allowed.has(key)) throw new TypeError(`Unknown MCP server field ${key}`);
-  const transport = text(server.transport, "server transport", 32).toLowerCase();
-  if (!transports.has(transport)) throw new TypeError("Unsupported MCP server transport");
-  return Object.freeze({
-    id: logicalRef(server.id, "server id"),
-    name: text(server.name, "server name"),
-    transport,
-    ...(server.version === undefined ? {} : { version: text(server.version, "server version", 64) }),
-  });
-}
-
-function normalizeTool(tool, serverIds) {
-  if (!tool || typeof tool !== "object" || Array.isArray(tool))
-    throw new TypeError("Invalid MCP snapshot tool");
-  const allowed = new Set(["name", "description", "serverId", "inputSchema", "requiredCapability"]);
-  for (const key of Object.keys(tool))
-    if (!allowed.has(key)) throw new TypeError(`Unknown MCP tool field ${key}`);
-  const serverId = logicalRef(tool.serverId, "tool serverId");
-  if (!serverIds.has(serverId)) throw new TypeError(`Unknown MCP tool server ${serverId}`);
-  const requiredCapability = text(tool.requiredCapability ?? "mcp", "tool capability", 64);
-  if (!capabilities.has(requiredCapability)) throw new TypeError("Unsupported MCP tool capability");
-  const inputSchema = safeValue(tool.inputSchema ?? { type: "object" });
-  if (!inputSchema || Array.isArray(inputSchema) || typeof inputSchema !== "object")
-    throw new TypeError("MCP tool inputSchema must be an object");
-  return Object.freeze({
-    name: logicalRef(tool.name, "tool name"),
-    description: text(tool.description, "tool description", 4096),
-    serverId,
-    inputSchema: Object.freeze(inputSchema),
-    requiredCapability,
-  });
-}
-
-function normalizePermissions(permissions = {}) {
-  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions))
-    throw new TypeError("Invalid MCP snapshot permissions");
-  const allowed = new Set(["allowedCapabilities", "deniedCapabilities"]);
-  for (const key of Object.keys(permissions))
-    if (!allowed.has(key)) throw new TypeError(`Unknown MCP permission field ${key}`);
-  const normalize = (value, field) => {
-    if (!Array.isArray(value) || value.length > capabilities.size)
-      throw new TypeError(`Invalid MCP permission ${field}`);
-    const result = [...new Set(value.map((entry) => text(entry, field, 64)))];
-    for (const capability of result)
-      if (!capabilities.has(capability)) throw new TypeError(`Unsupported MCP permission ${capability}`);
-    return result.sort();
-  };
-  const allowedCapabilities = normalize(permissions.allowedCapabilities ?? [], "allowedCapabilities");
-  const deniedCapabilities = normalize(permissions.deniedCapabilities ?? [], "deniedCapabilities");
-  if (allowedCapabilities.some((capability) => deniedCapabilities.includes(capability)))
-    throw new TypeError("MCP permissions cannot allow and deny the same capability");
-  return Object.freeze({
-    allowedCapabilities,
-    deniedCapabilities,
-  });
-}
-
-function freezeDeep(value) {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const nested of Object.values(value)) freezeDeep(nested);
-  return Object.freeze(value);
 }
 
 /**
@@ -137,39 +59,31 @@ function freezeDeep(value) {
  * only logical server IDs and tool schemas. The trusted adapter owns endpoint,
  * headers, process commands and credentials, and this value has no execution API.
  */
-export function createMcpCapabilitySnapshot({
-  policyRef,
-  workspaceRef,
-  revision = 0,
-  servers = [],
-  tools = [],
-  permissions,
-} = {}) {
-  const policy = logicalRef(policyRef, "policyRef");
-  const workspace = logicalRef(workspaceRef, "workspaceRef");
-  if (!Number.isSafeInteger(revision) || revision < 0)
-    throw new TypeError("MCP snapshot revision must be a non-negative integer");
-  if (!Array.isArray(servers) || servers.length > 64)
-    throw new TypeError("Invalid MCP snapshot servers");
-  if (!Array.isArray(tools) || tools.length > 256)
-    throw new TypeError("Invalid MCP snapshot tools");
-  const normalizedServers = Array.from(servers, normalizeServer);
-  const serverIds = new Set(normalizedServers.map((server) => server.id));
-  if (serverIds.size !== normalizedServers.length) throw new TypeError("Duplicate MCP snapshot server");
-  const normalizedTools = Array.from(tools, (tool) => normalizeTool(tool, serverIds));
-  const toolNames = new Set(normalizedTools.map((tool) => tool.name));
-  if (toolNames.size !== normalizedTools.length) throw new TypeError("Duplicate MCP snapshot tool");
-  normalizedServers.sort((a, b) => a.id.localeCompare(b.id));
-  normalizedTools.sort((a, b) => a.name.localeCompare(b.name));
+export function createMcpCapabilitySnapshot(input = {}) {
+  const { policyRef, workspaceRef, revision = 0, servers = [], tools = [], permissions } = input;
+  // Keep schemas private. Only a local index crosses the assembly boundary.
+  const schemas = [];
+  function local(value, field, max, reference) {
+    if (field === "schema") {
+      const schema = safeValue(value);
+      if (!isRecord(schema))
+        throw new TypeError("MCP tool inputSchema must be an object");
+      return schemas.push(schema) - 1;
+    }
+    const normalized = text(value, field, max);
+    if (reference) return checkRef(normalized, "MCP snapshot " + field, sensitiveValue);
+    return field === "server transport" ? normalized.toLowerCase() : normalized;
+  }
+  const inventory = assemble("mcp", {
+    policyRef, workspaceRef, revision, servers, tools, permissions,
+  }, false, local);
+  if (inventory.rejection) throw new TypeError(inventory.rejection + " " + inventory.argument);
   const snapshot = {
-    kind: "agent-kernel.mcp-capability-snapshot",
-    version: 1,
-    policyRef: policy,
-    workspaceRef: workspace,
-    revision,
-    servers: normalizedServers,
-    tools: normalizedTools,
-    permissions: normalizePermissions(permissions),
+    ...inventory,
+    servers: inventory.servers.toSorted((a, b) => a.id.localeCompare(b.id)),
+    tools: inventory.tools.map(tool => ({
+      ...tool, inputSchema: tool.inputSchema === null ? { type: "object" } : schemas[tool.inputSchema],
+    })).sort((a, b) => a.name.localeCompare(b.name)),
   };
   const hash = hashCanonical(snapshot);
   return freezeDeep({ ...snapshot, hash });
@@ -180,17 +94,12 @@ export function hashMcpCapabilitySnapshot(snapshot) {
 }
 
 export function validateMcpCapabilitySnapshot(snapshot) {
-  if (
-    !snapshot ||
-    typeof snapshot !== "object" ||
-    Array.isArray(snapshot) ||
-    snapshot.kind !== "agent-kernel.mcp-capability-snapshot" ||
-    snapshot.version !== 1 ||
-    typeof snapshot.hash !== "string" ||
-    !/^[a-f0-9]{64}$/.test(snapshot.hash)
-  )
-    throw new TypeError("Invalid MCP capability snapshot");
-  assertSnapshotKeys(snapshot);
+  const { kind, version, keys } = rules();
+  if (!isRecord(snapshot) || snapshot.kind !== kind || snapshot.version !== version ||
+      typeof snapshot.hash !== "string" || !/^[a-f0-9]{64}$/.test(snapshot.hash))
+    throw TypeError("Invalid MCP capability snapshot");
+  for (const key of Object.keys(snapshot))
+    if (!keys.includes(key)) throw TypeError("Unknown MCP snapshot field " + key);
   const { hash, ...body } = snapshot;
   const rebuilt = createMcpCapabilitySnapshot(body);
   if (rebuilt.hash !== hash) throw new Error("mcp_snapshot_hash_mismatch");

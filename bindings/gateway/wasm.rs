@@ -115,7 +115,7 @@ impl Instance {
 
 // The caller copies only into the allocated slice. There are no arbitrary
 // pointer arguments or references across calls. A zero result denotes failure.
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "gateway", unsafe(no_mangle))]
 pub extern "C" fn input(len: usize) -> *mut u8 {
     INSTANCE.with_borrow_mut(|s| {
         if len > 16 * 1024 * 1024 {
@@ -125,7 +125,7 @@ pub extern "C" fn input(len: usize) -> *mut u8 {
         s.input.as_mut_ptr()
     })
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "gateway", unsafe(no_mangle))]
 pub extern "C" fn run(op: u32) -> *const u8 {
     INSTANCE.with_borrow_mut(|s| {
         s.output.clear();
@@ -140,11 +140,11 @@ pub extern "C" fn run(op: u32) -> *const u8 {
         }
     })
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "gateway", unsafe(no_mangle))]
 pub extern "C" fn length() -> usize {
     INSTANCE.with_borrow(|s| s.output.len())
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "gateway", unsafe(no_mangle))]
 pub extern "C" fn interval(units: u32) -> u32 {
     gateway::snapshot_interval_ms(units)
 }

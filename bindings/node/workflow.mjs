@@ -1,170 +1,86 @@
-import { outcomes, invalid, receipt, fields, plan, statusOf, statuses, approvals, restore, extend, decisionFor } from "./workflow-plan.mjs";
+import { wire } from "./runtime-connection.mjs";
+import { identifier, plan } from "./workflow-plan.mjs";
 
-/** Host scheduler. Only the single writer in pump() changes and commits the DAG. */
+const outcome = value => wire().workflow.outcomes.includes(value);
+
+/** The Rust execution owns transitions and proposals. JS supplies a durable
+ * compare-and-swap callback, clocks, opaque receipts and cancellable I/O. */
 export function createWorkflow(options) {
-  fields(options, ["id", "version", "steps", "run", "save", "resume", "extendFrom", "reconcile", "concurrency",
-    "cancelTimeoutMs", "planVersion", "approvalDecision", "maxSteps", "maxCost", "deadlineMs"], "options");
-  const { id, version, run, save, resume, reconcile, concurrency = 4, cancelTimeoutMs = 30_000,
-    approvalDecision, deadlineMs } = options;
-  if (typeof run !== "function" || typeof save !== "function" ||
-      (reconcile !== undefined && typeof reconcile !== "function")) invalid();
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64 ||
-      !Number.isSafeInteger(cancelTimeoutMs) || cancelTimeoutMs < 1 || cancelTimeoutMs > 2_147_483_647)
-    throw new RangeError("Invalid workflow concurrency or cancelTimeoutMs");
-  const graph = plan(options);
-  const { byId, order, api, index, planHash } = graph;
-  const previous = options.extendFrom === undefined ? undefined : extend(options, graph);
-  if (resume !== undefined) restore(resume, options, graph);
-  const decision = decisionFor(approvalDecision, resume, graph);
-  let cancelled = resume?.cancelled ?? false, stopping = false;
-  let stopReason = resume?.stopReason;
-  function snapshot(revision) {
-    if (!Number.isSafeInteger(revision)) throw new RangeError("Workflow revision exhausted");
-    return Object.freeze({
-      schemaVersion: 1, id, version, revision, cancelled, status: statusOf(graph, cancelled),
-      ...(planHash && { planVersion: 2, planHash }),
-      ...(stopReason && { stopReason }),
-      steps: Object.freeze(order.map(step => Object.freeze({ ...step }))),
-    });
-  }
-  let committed = previous ?? snapshot(resume?.revision ?? 0);
-  const active = new Map(), results = [];
-  const check = new Set(reconcile ? order.filter(s =>
-    s.status === "running" || s.status === "unconfirmed") : []);
-  let wake, deadlineTimer, finished = false;
-  function stop(reason) {
-    if (stopping || finished) return;
-    // A final result is immutable even while its last save is still in flight.
-    if (!active.size && !check.size &&
-        !order.some(s => s.status === "pending" || s.status === "running")) return;
-    stopping = true;
-    stopReason ??= reason;
-    for (const ctrl of active.values()) ctrl.abort();
+  const { api, statuses, rows, refs, names, initial, snapshot, controlled } = plan(options);
+  const { run, save, reconcile, cancelTimeoutMs = 30_000, deadlineMs } = options;
+  const active = new Set();
+  let committed = initial, wake, timer;
+
+  function abort() {
+    for (const ctrl of active) ctrl.abort();
     wake?.();
   }
-  function cancel() { stop(); }
-  function checkDeadline() {
-    if (!cancelled && deadlineMs !== undefined && Date.now() >= deadlineMs) stop("deadline");
+  function cancel() {
+    if (api.wf_cancel()) abort();
   }
   function armDeadline() {
-    if (deadlineMs === undefined || cancelled || finished || stopping) return;
-    const remaining = deadlineMs - Date.now();
-    if (remaining <= 0) stop("deadline");
-    else deadlineTimer = setTimeout(armDeadline, Math.min(remaining, 2_147_483_647));
+    if (deadlineMs === undefined || api.wf_cancelled()) return;
+    const now = Date.now();
+    if (api.wf_expire(now)) abort();
+    else if (deadlineMs > now) timer = setTimeout(armDeadline, Math.min(deadlineMs - now, 2_147_483_647));
   }
-  async function launch(step, callback) {
-    const ctrl = new AbortController();
-    active.set(step.id, ctrl);
+
+  async function launch(i, callback) {
+    const step = rows[i], ctrl = new AbortController();
     const { signal } = ctrl;
-    let timer, onAbort;
-    const uncertain = { status: "unconfirmed" };
-    const timeout = new Promise(resolve => {
-      onAbort = () => { timer = setTimeout(() => resolve(uncertain), cancelTimeoutMs); };
-      signal.addEventListener("abort", onAbort, { once: true });
-    });
-    let outcome;
+    active.add(ctrl);
+    let timeout, status = "unconfirmed";
+    const expired = Promise.withResolvers();
+    const onAbort = () => { timeout = setTimeout(expired.resolve, cancelTimeoutMs); };
+    signal.addEventListener("abort", onAbort, { once: true });
     try {
       const job = callback({
         id: step.id, operationId: step.operationId, signal,
-        ...(planHash && { sourceId: step.sourceId, iteration: step.iteration }),
-        dependencies: step.dependsOn.map(key => {
-          const { id, operationId, resultRef, status } = byId.get(key);
-          return { id, operationId, resultRef, ...(planHash && { status }) };
+        ...(controlled && { sourceId: step.sourceId, iteration: step.iteration }),
+        dependencies: step.dependsOn.map(id => {
+          const j = names.get(id);
+          return { id, operationId: rows[j].operationId, resultRef: refs[j],
+            ...(controlled && { status: statuses[api.wf_state(j)] }) };
         }),
       });
-      outcome = receipt(await Promise.race([job, timeout]));
+      const receipt = await Promise.race([job, expired.promise]);
+      const result = receipt?.status, ref = receipt?.resultRef;
+      if (outcome(result) && (ref === undefined || result === "succeeded")) {
+        if (ref !== undefined) refs[i] = identifier(ref);
+        status = result;
+      }
     } catch {
-      // A transport failure can arrive after an external commit.
-      outcome = uncertain;
+      // Callback exceptions and malformed receipts cannot disprove a write.
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timeout);
       signal.removeEventListener("abort", onAbort);
+      active.delete(ctrl);
+      if (api.wf_settle(i, statuses.indexOf(status))) wake?.();
     }
-    results.push({ step, outcome });
-    wake?.();
   }
+
   async function pump() {
     armDeadline();
-    let dirty = false;
-    api.wf_recover();
-    function settle(step, status) {
-      if (!api.wf_settle(index.get(step.id), statuses.indexOf(status))) invalid();
-    }
     try {
-      while (true) {
-        checkDeadline();
-        if (stopping && !cancelled) cancelled = dirty = true;
-        while (results.length) {
-          const { step, outcome } = results.shift();
-          active.delete(step.id);
-          settle(step, outcome.status);
-          if (step.status !== outcome.status) {
-            Object.assign(step, outcome);
-            dirty = true;
-          }
-        }
-        const batch = [];
-        const limit = api.wf_advance(cancelled, concurrency - active.size,
-          decision?.index ?? -1, decision?.allow ?? false);
-        const exhausted = [undefined, "step-limit", "cost-limit"][limit];
-        // Materialize proposals only. Dispatch still waits for save() below.
-        for (const step of order) {
-          const i = index.get(step.id);
-          const status = statuses[api.wf_state(i)], approval = approvals[api.wf_approval(i)];
-          if (status !== step.status) {
-            if (status === "running") batch.push(step);
-            step.status = status;
-            dirty = true;
-          }
-          if (approval !== step.approval) {
-            if (approval === undefined) delete step.approval;
-            else step.approval = approval;
-            if (approval === "approved" || approval === "denied") step.decisionRevision = committed.revision;
-            dirty = true;
-          }
-        }
-        // Never skip an expensive eligible step to dispatch a later cheaper
-        // one. Let already admitted work settle before closing the plan.
-        // Reconciliation queries already charged operations, even when the
-        // next new admission would exceed the remaining budget.
-        if (exhausted && !check.size && !active.size && !batch.length) {
-          stop(exhausted);
-          continue;
-        }
-        // Persist admission before starting any effect. A failed CAS stops all new work.
-        if (dirty) {
-          const next = snapshot(committed.revision + 1);
+      for (;;) {
+        const action = api.wf_advance(Date.now());
+        if (action >= 0) void launch(action % 512, action < 512 ? run : reconcile);
+        else if (action === -1) {
+          const next = snapshot();
           const saved = await save(next, committed.revision);
-          if (saved === false || (planHash && saved !== true && saved !== undefined))
-            throw new Error("Workflow snapshot conflict");
+          const accepted = controlled ? saved === true || saved === undefined : saved !== false;
+          if (!api.wf_commit(committed.revision, accepted)) throw Error("Workflow snapshot conflict");
           committed = next;
-          dirty = false;
-        }
-        checkDeadline();
-        for (const step of batch) {
-          if (stopping) {
-            settle(step, "cancelled");
-            step.status = "cancelled";
-            dirty = true;
-          } else {
-            void launch(step, run);
-            checkDeadline();
-          }
-        }
-        for (const step of check) {
-          if (active.size >= concurrency || stopping) break;
-          check.delete(step);
-          void launch(step, reconcile);
-        }
-        if (dirty || results.length || (stopping && !cancelled)) continue;
-        if (!active.size) return committed;
-        await new Promise(resolve => { wake = resolve; });
-        wake = undefined;
+        } else if (action === -2) {
+          await new Promise(resolve => { wake = resolve; });
+          wake = undefined;
+        } else if (action === -3) return committed;
+        else if (action === -4) abort();
+        else throw new RangeError("Workflow revision exhausted");
       }
     } finally {
-      finished = true;
-      clearTimeout(deadlineTimer);
-      for (const ctrl of active.values()) ctrl.abort();
+      clearTimeout(timer);
+      abort();
     }
   }
   const completion = Promise.resolve().then(pump);
@@ -186,10 +102,8 @@ export async function runWorkflowWorker(signal, client, execution) {
     else {
       await client.start(execution);
       const event = await client.completion;
-      if (event.type === "run.closed" && event.executionId === execution.executionId &&
-          event.epoch === execution.epoch && event.sessionId === execution.sessionId &&
-          event.runId === execution.runId && event.data.cleanup === "confirmed" &&
-          outcomes.has(event.data.outcome)) status = event.data.outcome;
+      if (event.type === "run.closed" && wire().workflow.lease.every(key => event[key] === execution[key]) &&
+          event.data.cleanup === "confirmed" && outcome(event.data.outcome)) status = event.data.outcome;
     }
   } catch {
     // Includes lost start responses and interrupted executions.

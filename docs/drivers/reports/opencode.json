@@ -1,0 +1,16 @@
+{
+  "target": "opencode",
+  "backend": "acp-v1",
+  "certification": "unassessed",
+  "evidence": [],
+  "requiredScenarios": [
+    "unauthenticated",
+    "authorized",
+    "expired",
+    "resume"
+  ],
+  "limitations": [
+    "没有获准的实机模型验收记录。",
+    "登录状态、原生加载及写入断线对账仍未核验。"
+  ]
+}

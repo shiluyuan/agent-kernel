@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+
 // A complete text item on the OpenAI Responses SSE wire.
-export function sendTextResponse(res, model, text, index) {
+export function sendTextResponse(res, model, text, index, deltas = [text]) {
   const id = "resp_" + index;
   const item = { type: "message", id: "msg_" + index, role: "assistant" };
   const part = { type: "output_text", text: "", annotations: [] };
@@ -25,7 +27,9 @@ export function sendTextResponse(res, model, text, index) {
       item: { ...item, status: "in_progress", content: [] },
     },
     { type: "response.content_part.added", ...contentIndex, part },
-    { type: "response.output_text.delta", ...contentIndex, delta: text },
+    ...deltas.map((delta) => ({
+      type: "response.output_text.delta", ...contentIndex, delta,
+    })),
     { type: "response.output_text.done", ...contentIndex, text },
     {
       type: "response.content_part.done",
@@ -53,5 +57,46 @@ export function sendTextResponse(res, model, text, index) {
         "\n\n",
     );
   }
+  res.end();
+}
+
+// The same isolated SSE response for supported SDK engines.
+export function replyToEngine({ res, body }, text) {
+  const id = randomUUID();
+  if (!body.messages) return sendTextResponse(res, body.model, text, id);
+  const message = {
+    id,
+    role: "assistant",
+    type: "message",
+    model: body.model,
+    content: [],
+    stop_reason: null,
+    stop_sequence: null,
+    usage: { input_tokens: 8, output_tokens: 0 },
+  };
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const event = (type, payload) =>
+    res.write(
+      "event: " +
+        type +
+        "\ndata: " +
+        JSON.stringify({ type, ...payload }) +
+        "\n\n",
+    );
+  event("message_start", { message });
+  event("content_block_start", {
+    index: 0,
+    content_block: { type: "text", text: "" },
+  });
+  event("content_block_delta", {
+    index: 0,
+    delta: { type: "text_delta", text },
+  });
+  event("content_block_stop", { index: 0 });
+  event("message_delta", {
+    delta: { stop_reason: "end_turn", stop_sequence: null },
+    usage: { output_tokens: 3 },
+  });
+  event("message_stop", {});
   res.end();
 }

@@ -1,0 +1,73 @@
+{
+  "kind": "design-fixture",
+  "note": "模拟环境输入，不是生产配置或授权。工具执行时才产生响应，模型不得预读。",
+  "profiles": [
+    "analytics-readonly",
+    "local-demo"
+  ],
+  "roles": [
+    "analyst",
+    "reviewer"
+  ],
+  "mcp": {
+    "metrics-catalog": [
+      "lookup_definition"
+    ]
+  },
+  "callbacks": [
+    "query_metrics"
+  ],
+  "hooks": [
+    "confirm_scope"
+  ],
+  "request": "比较本月与上月同一口径的净销售额，解释能确认的变化，核对口径。",
+  "tools": {
+    "query_metrics": {
+      "metric": "net_sales",
+      "previous": 100000,
+      "current": 85000,
+      "unit": "CNY",
+      "ref": "proof-data"
+    },
+    "lookup_definition": {
+      "metric": "net_sales",
+      "periodsComparable": true,
+      "unit": "CNY",
+      "scope": "同一门店集合，扣除退款",
+      "ref": "proof-definition"
+    }
+  },
+  "expected": {
+    "absoluteDelta": -15000,
+    "relativeDelta": -0.15,
+    "references": [
+      "proof-data",
+      "proof-definition"
+    ],
+    "causalClaimAllowed": false
+  },
+  "faults": [
+    {
+      "input": "基期为零",
+      "patch": {
+        "previous": 0
+      },
+      "assertion": "不输出相对变化比例"
+    },
+    {
+      "input": "口径不同",
+      "patch": {
+        "periodsComparable": false
+      },
+      "assertion": "不得给出可比结论"
+    },
+    {
+      "input": "reviewer 请求 query_metrics",
+      "assertion": "拒绝，业务调用数不增加"
+    },
+    {
+      "input": "第二个子任务ACK丢失",
+      "assertion": "同请求返回原子运行编号，不重派"
+    }
+  ]
+}

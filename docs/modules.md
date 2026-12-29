@@ -34,6 +34,8 @@
 | 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs` | 原生服务与 Node 适配器各自负责进程生命周期。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
 | 队列顺序、取消、插入回执 | `src/policy/queue.rs` | `bindings/host/operations-queue.mjs` 与 `operations-injections.mjs` 在持久化事务中应用决策。见 `test/queue-operations.test.mjs` |
 | 工具去重、结算与只读重试 | `src/policy/tool.rs` | DSH 保存进程内回执，Host 绑定租约、请求摘要和下游凭证。见 `test/contract-parity.test.mjs` 与 `test/receipt-recovery.test.mjs` |
+| 工作区、会话与队列 | `src/decisions/storage.rs`、`src/decisions/storage/`、`src/decisions/workspace/` | Rust 根据数据库类型和已核准的查询形状生成参数化语句。宿主负责业务身份和事务。见 [Host 存储](host-store.md)及 `test/workspace-store.test.mjs` |
+| 兼容客户端和 SDK | `src/decisions/node/`、`src/decisions/routing/sdk.rs`、`src/decisions/ledger/observer.rs` | Rust 管理输入边界、回执和事件投影。Node 对接进程、厂商 SDK 和业务回调。见 [迁移验收](compat/coverage.md) |
 | 续接与上下文 | `src/policy/session.rs`、`context.rs` | 宿主解析账户与模型路由，校验授权并分页保存历史和摘要。见 `test/host-resume.test.mjs` 与 `test/context-store.test.mjs` |
 | 事件、审批与完成证据 | `src/policy/contracts.rs` | 宿主校验对象形状和执行身份，提交事件后再确认。见 `test/contract-parity.test.mjs` |
 | 工作流依赖、预算和恢复 | `src/policy/workflow.rs` | 宿主生成操作 ID、保存快照、调用外部操作和对账。见 `test/workflow-compatibility.test.mjs` |
@@ -45,7 +47,7 @@
 | 模型重试与回执恢复 | `src/decisions/recovery.rs` | 宿主在事务中重查授权、租约与版本，按 Rust 返回的动作读取或提交回执。结果不明时仍需确认。见 `test/recovery-p0.test.mjs` |
 | 能力依赖与选择 | `src/decisions/capabilities.rs` | 宿主提供图中编号，保留资源、授权、版本和提示。Rust 检查缺失、循环、冲突和显式依赖。见 `test/capabilities.test.mjs` |
 
-原生 Rust 使用 `agent_kernel::decisions` 和 `agent_kernel::gateway`。Client、Host 和 SDK 通过 `bindings/decisions/wasm.rs` 共用 `kernel-policy.wasm`。有状态的消息和用量投影各自使用独立实例。无状态查询共享编译产物和临时内存。单次决策的 JSON 输入上限为 32 MiB，实例线性内存上限为 256 MiB。异常终止或临时内存超过 16 MiB 时丢弃共享实例，下一次调用重新创建，不重放请求。
+原生 Rust 使用 `agent_kernel::decisions` 和 `agent_kernel::gateway`。Client 和 Host 从同一个 `bindings/decisions/wasm.rs` 构建各自的 `kernel-policy.wasm`。Client 含调度、遥测与上下文，Host 含工作区、持久化、网关和 SDK 桥所需策略。共用的领域仍使用同一份 Rust 源码。构建和发布检查会调用各自的专有接口，并核对两份文件的配对摘要。两个模块不能互换。有状态的消息和用量投影各自使用独立实例。无状态查询共享编译产物和临时内存。单次决策的 JSON 输入上限为 32 MiB，实例线性内存上限为 256 MiB。异常终止或临时内存超过 16 MiB 时丢弃共享实例，下一次调用重新创建，不重放请求。
 
 修改策略后执行 `node scripts/build-policy.mjs`。修改网关后还需执行 `node scripts/build-gateway.mjs`。修改协议、共享加载器、路由或网关适配层后运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中各功能的 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
 

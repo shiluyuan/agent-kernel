@@ -124,6 +124,28 @@ for (const db of dbs) {
     await assert.rejects(invoke(call, signal, lease), { code: "CONFLICT" });
     assert.equal(writes, 1);
   });
+  test(db + " only the current request hash and reservation may settle an unknown write", async (t) => {
+    const store = await (await connect(t, db))();
+    const lease = await begin(store);
+    await store.claimTool(lease, call);
+    await finish(store, lease);
+    const audit = store.supervisor;
+    const [issue] = await audit.issues(user, lease.runId);
+    assert.equal(await audit.reserve({ ...issue, requestHash: "wrong" }, 5000), null);
+    const ticket = await audit.reserve(issue, 5000);
+    for (const invalid of [{ requestHash: "wrong" }, { token: "expired" }]) {
+      const other = { ...ticket, ...invalid };
+      assert.equal(await audit.current(other), false);
+      assert.equal(await audit.settle(other, { status: "succeeded" }), false);
+    }
+    assert.equal(await audit.current(ticket), true);
+    assert.equal(await audit.settle(ticket, { status: "failed", output: "x".repeat(524288) }), true);
+    assert.equal(await audit.current(ticket), false);
+    assert.deepEqual(await store.toolReceipt(lease, call.operationId), {
+      status: "failed", result: { status: "failed", output: { availability: "unavailable" } },
+    });
+  });
+
   for (const keyed of [true, false]) {
     test(
       db +

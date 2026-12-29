@@ -65,13 +65,13 @@ test("only explicit final Claude limits interrupt an otherwise successful result
 });
 
 test("Claude adapter sends only selected fields and requires a compatible worker", () => {
-  function packets(claudeProjection) {
+  function packets(claudeProjection, input = "unsafe") {
     const prepare = {
       op: "prepare", version: 1, backend: "claude", claudeProjection,
       cwd: process.cwd(), capabilities: [], tools: [],
     };
     const child = spawnSync(process.execPath, args, {
-      input: [prepare, { op: "run", input: "unsafe" }]
+      input: [prepare, { op: "run", input }]
         .map((p) => JSON.stringify(p) + "\n").join(""),
       env: {}, encoding: "utf8", timeout: 10000,
     });
@@ -80,6 +80,8 @@ test("Claude adapter sends only selected fields and requires a compatible worker
     return child.stdout.trim().split("\n").map((s) => JSON.parse(s));
   }
   assert.deepEqual(packets().map((p) => p.op), ["error"]);
+  const unknown = packets(1, "unknown-code").find((f) => f.type === "api_error");
+  assert.deepEqual(unknown.data, { code: "unknown" });
   const frames = packets(1);
   assert.equal(frames[0].op, "ready");
   const notices = frames.filter((p) => p.op === "claude.notice");

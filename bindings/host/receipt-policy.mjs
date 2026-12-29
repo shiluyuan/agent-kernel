@@ -2,14 +2,21 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { decide } from "./rust-policy.mjs";
 
 export function receiptPolicy(options = {}) {
-  const timeoutMs = options.timeoutMs ?? 5000;
-  const maxAttempts = options.maxAttempts ?? 2;
-  const backoffMs = options.backoffMs ?? 200;
-  if (![timeoutMs, maxAttempts, backoffMs].every(Number.isSafeInteger))
-    throw TypeError("Invalid receipt policy");
-  const leaseMs = decide("recovery", "receiptLease", { timeoutMs, maxAttempts, backoffMs });
-  if (!leaseMs) throw TypeError("Invalid receipt policy");
-  return { timeoutMs, maxAttempts, backoffMs, leaseMs };
+  const fields = {};
+  for (const name of ["timeoutMs", "maxAttempts", "backoffMs"]) {
+    const value = options[name];
+    if (value != null) fields[name] = Number.isSafeInteger(value) ? value : false;
+  }
+  const policy = decide("recovery", "policy", fields);
+  if (!policy) throw TypeError("Invalid receipt policy");
+  return policy;
+}
+
+// Verify correlated receipts using only identity comparisons and protocol
+// tags, never pass an arbitrary provider status string or tool output.
+export function matchesReceipt(kind, matches, status, claim = false) {
+  const tag = typeof status === "string" && /^[a-z]{1,16}$/.test(status) ? status : null;
+  return decide("recovery", "verify", { kind, matches, claim, status: tag });
 }
 
 export async function interruptible(signal, invoke) {
@@ -20,7 +27,8 @@ export async function interruptible(signal, invoke) {
     signal.addEventListener("abort", abort, { once: true });
   });
   try {
-    const value = await Promise.race([cancelled, invoke(signal)]);
+    // A synchronous throw after abort must still enter the same race.
+    const value = await Promise.race([cancelled, Promise.try(invoke, signal)]);
     signal.throwIfAborted();
     return value;
   } finally {
@@ -44,49 +52,32 @@ export function failureFacts(error) {
 // Only the read-only callback can be retried. Never return a transport
 // exception, URL, provider payload or original AbortSignal reason to a client.
 export async function lookupWithDeadline({
-  signal,
-  lookup,
-  checkLease,
-  notify,
-  now,
-  policy,
-  expires,
-  rememberCooldown,
+  lookup, notify, policy, rememberCooldown,
+  signal = new AbortController().signal, checkLease, now = Date.now, expires = now() + policy.leaseMs,
 }) {
-  const { maxAttempts, backoffMs, timeoutMs } = policy;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
     signal.throwIfAborted();
-    if (!checkLease()) return {};
+    if (checkLease && !checkLease()) return {};
     const controller = new AbortController();
-    const stop = () => controller.abort();
-    signal.addEventListener("abort", stop, { once: true });
-    const timer = setTimeout(stop, timeoutMs);
+    const stop = AbortSignal.any([signal, controller.signal]);
+    const timer = setTimeout(() => controller.abort(), policy.timeoutMs);
+    let plan;
     try {
-      return { receipt: await interruptible(controller.signal, lookup) };
+      return { receipt: await interruptible(stop, lookup) };
     } catch (error) {
       signal.throwIfAborted();
-      const timeout = controller.signal.aborted;
-      const { cooldown, delay } = decide("recovery", "retry", {
-        ...failureFacts(error),
-        timeout,
-        aborted: error?.name === "AbortError",
-        now: now(),
-        expires,
-        attempt,
-        policy: { timeoutMs, maxAttempts, backoffMs },
+      plan = decide("recovery", "retry", {
+        ...failureFacts(error), timeout: controller.signal.aborted,
+        aborted: error?.name === "AbortError", now: now(), expires, attempt, policy,
       });
-      rememberCooldown(cooldown);
-      notify(timeout ? "receipt_timeout" : "receipt_unavailable");
-      // A longer server cooldown survives process restarts. We never sleep
-      // beyond our lease or resume a write while waiting for one.
-      if (!delay) return {};
-      clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
-      await sleep(delay, undefined, { signal });
-      if (cooldown > now()) return {};
     } finally {
       clearTimeout(timer);
-      signal.removeEventListener("abort", stop);
     }
+    // Persist the provider cooldown even if the subscriber cancels a wait.
+    rememberCooldown(plan.cooldown);
+    notify(plan.warning);
+    if (!plan.delay) return {};
+    await sleep(plan.delay, undefined, { signal });
+    if (plan.cooldown > now()) return {};
   }
 }

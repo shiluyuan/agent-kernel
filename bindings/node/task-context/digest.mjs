@@ -14,8 +14,8 @@ function resolve(mode, { sources, maxItems = 24, previous, authorizedIds }) {
   const allowed = authorizedIds === undefined ? null : idSet(authorizedIds);
   if (previous !== undefined && !allowed)
     throw new TypeError("Reauthorize previous context IDs");
-  const rows = normalize(sources);
-  const replaced = new Set(rows.map(({ data }) => data.id));
+  const replaced = new Set();
+  const rows = normalize(sources, replaced);
   const input = [
     ...normalize(previous ?? []).filter(({ data }) => !replaced.has(data.id)),
     ...rows,

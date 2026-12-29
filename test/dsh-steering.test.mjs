@@ -32,6 +32,13 @@ test("DSH host exposes durable injection step and apply routes", async (t) => {
       },
       body: JSON.stringify({ sessionId: "session-1", ...body }),
     });
+  // The old frame endpoint allows an implicit single session. Neither inbox endpoint does.
+  for (const action of ["step", "apply"]) {
+    const res = await endpoint("/v1/inject/" + action, {
+      sessionId: undefined, clientRequestIds: ["host-inject-1"],
+    });
+    assert.equal(res.status, 404);
+  }
   const step = await endpoint("/v1/inject/step", {}).then((response) => response.json());
   assert.deepEqual(step, [{ clientRequestId: "host-inject-1", text: "来自 host" }]);
   const applied = await endpoint("/v1/inject/apply", {

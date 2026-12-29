@@ -67,6 +67,23 @@ test("explicit cancellation survives replay, while an aborted write requires a r
   assert.equal(writes, 2);
 });
 
+test("a synchronous abort and throw leaves only one uncertain receipt", async (t) => {
+  const { store, lease } = await open(t);
+  const controller = new AbortController();
+  let writes = 0;
+  const handle = createToolHandler(store, lease, () => {
+    writes++;
+    controller.abort();
+    throw Error("private failure");
+  });
+  const call = { ...source, operationId: "write", callId: "a", tool: "save", input: {} };
+  const first = await handle(call, controller.signal);
+  assert.equal(first.status, "unknown");
+  assert.doesNotMatch(JSON.stringify(first), /private/);
+  assert.deepEqual(await handle(call, new AbortController().signal), first);
+  assert.equal(writes, 1);
+});
+
 test("host commit and client reject the same bad envelopes before advancing the cursor", async (t) => {
   const { store, lease } = await open(t);
   const event = {

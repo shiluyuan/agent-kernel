@@ -1,33 +1,11 @@
-import { digest, fail, id } from "./store-values.mjs";
+import { decide } from "./rust-policy.mjs";
+import { digest, fail, id, number } from "./store-values.mjs";
 import { coordinates } from "./results-data.mjs";
-import { allowed } from "./workspace-validation.mjs";
+import { draft } from "./workspace-validation.mjs";
 
-function list(values, min = 0) {
-  if (!Array.isArray(values) || values.length < min || values.length > 64) fail();
+function list(values) {
+  if (!Array.isArray(values) || values.length > 64) fail();
   return values;
-}
-function notes(values, min = 0) {
-  return list(values, min).map((x) => id(x));
-}
-function checkDraft(value) {
-  allowed(value, [
-    "name",
-    "useWhen",
-    "parameters",
-    "steps",
-    "requiredTools",
-    "outputs",
-    "acceptance",
-  ]);
-  return {
-    name: id(value.name),
-    useWhen: id(value.useWhen),
-    steps: notes(value.steps, 1),
-    parameters: notes(value.parameters ?? []),
-    requiredTools: notes(value.requiredTools ?? []),
-    outputs: notes(value.outputs, 1),
-    acceptance: notes(value.acceptance, 1),
-  };
 }
 export function deliveryChecks({ store, requirements }, guard) {
   const db = store.supervisor;
@@ -35,54 +13,37 @@ export function deliveryChecks({ store, requirements }, guard) {
     const input = { sessionId: s.sessionId, runId: id(runId, true) };
     await guard(s, "checkDelivery", input);
     const state = await store.results.delivery(s, { runId });
-    const checks = [
-      {
-        id: "delivery",
-        state:
-          state.delivery === "complete"
-            ? "passed"
-            : state.status === "running"
-              ? "waiting"
-              : "failed",
-      },
-    ];
     const policy = requirements
       ? await requirements({ ...s }, runId)
       : { revision: "default" };
     if (!policy) fail("DENIED");
     const policyId = id(policy.revision);
-    const seen = new Set(["delivery"]);
-    const add = (key, status) => {
-      if (seen.has(id(key)) || !["waiting", "failed", "passed"].includes(status)) fail();
-      seen.add(key);
-      checks.push({ id: key, state: status });
-    };
     const files = list(policy.files ?? []);
+    const criteria = list(policy.criteria ?? []);
+    const ids = ["delivery", ...files.map(rule => id(rule.id)), ...criteria.map(rule => id(rule.id))];
+    if (new Set(ids).size !== ids.length) fail();
     const versions = files.length ? await store.results.listVersions(s, { runId }) : [];
-    for (const rule of files) {
-      const ref = coordinates(rule);
-      if (rule.mediaType !== undefined) id(rule.mediaType);
-      if (
-        rule.minBytes !== undefined &&
-        (!Number.isSafeInteger(rule.minBytes) || rule.minBytes < 0)
-      )
-        fail();
-      const file = versions.find(
-        (v) => v.resourceId === ref.resourceId && v.version === ref.version,
-      );
-      const valid =
-        file &&
-        file.bytes >= (rule.minBytes ?? 1) &&
-        (!rule.mediaType || file.mediaType === rule.mediaType);
-      add(rule.id, valid ? "passed" : state.status === "running" ? "waiting" : "failed");
-    }
-    for (const rule of list(policy.criteria ?? [])) {
-      add(rule.id, rule.state);
-    }
+    const report = decide("delivery", "checks", {
+      running: state.status === "running",
+      complete: state.delivery === "complete",
+      files: files.map(rule => {
+        const ref = coordinates(rule);
+        const file = versions.find(v => v.resourceId === ref.resourceId && v.version === ref.version);
+        return {
+          bytes: file ? number(file.bytes) : null,
+          minimum: rule.minBytes === undefined ? 1 : number(rule.minBytes),
+          matches: rule.mediaType === undefined || id(rule.mediaType) === file?.mediaType,
+        };
+      }),
+      criteria: criteria.map(({ state }) =>
+        ["waiting", "failed", "passed"].includes(state) ? state : null),
+    });
+    if (!report) fail();
+    const checks = ids.map((id, i) => ({ id, state: report.states[i] }));
     await guard(s, "checkDelivery", input);
     return {
       runId,
-      passed: checks.every((c) => c.state === "passed"),
+      passed: report.passed,
       checks,
       revision: digest([s.ownerId, s.sessionId, runId, policyId, files, checks]),
     };
@@ -98,7 +59,7 @@ export function deliveryChecks({ store, requirements }, guard) {
       if (requirements) await verified(s, runId);
     },
     async draftSkill(s, p) {
-      const proposal = checkDraft(p.proposal);
+      const proposal = draft(p.proposal);
       const report = await verified(s, p.runId);
       const source = await db.source(s, p.runId);
       await guard(s, "draftSkill", p);

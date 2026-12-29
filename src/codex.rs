@@ -2,7 +2,7 @@ mod events;
 mod mcp_approval;
 mod requests;
 
-use crate::{native::Native, session::Session};
+use crate::{driver::Connection, native::Native};
 use anyhow::{Context, Result, bail, ensure};
 use events::{item, message_phase};
 use requests::reverse;
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio::time::{Duration, Instant, sleep_until};
 
-pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
+pub async fn run(s: &Connection, mut rpc: Native) -> Result<&'static str> {
     rpc.request(1,"initialize",json!({"clientInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.write(json!({"method":"initialized","params":{}}))
         .await?;
@@ -80,8 +80,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
         "native session identity drift"
     );
     rpc.bind(&thread)?;
-    s.barrier("runtime.session_bound", json!({"nativeSessionId":thread}))
-        .await?;
+    s.bind(&thread).await?;
     let mut turn_options = json!({"threadId":thread,"input":input});
     if let Some(effort) = &spec.reasoning_effort {
         // Codex app-server calls the normalized thinking budget `effort`.
@@ -99,8 +98,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     let mut next_request = 5_u64;
     let mut calls = mcp_approval::PendingCalls::default();
     let mut phases = std::collections::HashMap::new();
-    s.emit("run.input_accepted", json!({"nativeTurnId":turn}))
-        .await?;
+    s.accepted(&turn).await?;
     let mut pending = JoinSet::<(Option<String>, Value)>::new();
     let mut buffered = std::collections::VecDeque::from(rpc.take_buffer());
     let mut plan = crate::plan::Plan::new("turn-plan");
@@ -219,7 +217,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             });
             continue;
         }
-        if data["threadId"] != thread || (data["turnId"] != turn && data["turn"]["id"] != turn) {
+        if !owns_notice(data, &thread, &turn) {
             continue;
         }
         match method {
@@ -270,6 +268,10 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     if ended {
                         phase = phase.or(phases.remove(id));
                     } else if let Some(phase) = phase {
+                        ensure!(
+                            id.len() <= 2048 && phases.len() < 4096,
+                            "Codex item overflow"
+                        );
                         phases.insert(id.to_owned(), phase);
                     }
                 }
@@ -277,12 +279,12 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             }
             "turn/diff/updated" if s.enabled("file-diffs") => {
                 if let Some(diff) = data["diff"].as_str() {
-                    crate::workspace::turn_patch(s, &turn, diff).await?;
+                    s.turn_patch(&turn, diff).await?;
                 }
             }
             "item/commandExecution/outputDelta" if s.enabled("terminal-output") => {
                 if let (Some(id), Some(delta)) = (data["itemId"].as_str(), data["delta"].as_str()) {
-                    crate::workspace::terminal(s, id, delta, "delta").await?;
+                    s.terminal(id, delta, "delta").await?;
                 }
             }
             "item/mcpToolCall/progress" => {
@@ -293,7 +295,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 .await?;
             }
             "turn/plan/updated" => {
-                plan.update(s, &data["plan"], "step", "inProgress").await?;
+                s.update_plan(&mut plan, &data["plan"]).await?;
             }
             "turn/completed" => {
                 let outcome = match data["turn"]["status"].as_str() {
@@ -302,7 +304,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     Some("failed") => "failed",
                     _ => bail!("unknown Codex outcome"),
                 };
-                plan.finish(s, outcome).await?;
+                s.finish_plan(plan, outcome).await?;
                 return if outcome == "failed" {
                     bail!("Codex reported a failed turn")
                 } else {
@@ -312,4 +314,32 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             _ => {}
         }
     }
+}
+
+// Some app-server versions send only the nested ID. If both are
+// supplied, a conflicting identity must not complete another turn.
+fn owns_notice(data: &Value, thread: &str, turn: &str) -> bool {
+    let direct = data.get("turnId");
+    let nested = data["turn"].get("id");
+    data["threadId"] == thread
+        && (direct.is_some() || nested.is_some())
+        && direct.is_none_or(|v| v == turn)
+        && nested.is_none_or(|v| v == turn)
+}
+
+#[cfg(test)]
+#[test]
+fn late_or_conflicting_completion_cannot_close_the_current_turn() {
+    let current = |v: Value| owns_notice(&v, "thread", "current");
+    assert!(current(
+        json!({"threadId":"thread","turn":{"id":"current"}})
+    ));
+    assert!(current(json!({"threadId":"thread","turnId":"current"})));
+    assert!(!current(json!({"threadId":"thread","turn":{"id":"prior"}})));
+    assert!(!current(
+        json!({"threadId":"thread","turn":{"id":"prior"},"turnId":"current"})
+    ));
+    assert!(!current(
+        json!({"threadId":"other","turn":{"id":"current"}})
+    ));
 }

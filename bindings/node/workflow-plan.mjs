@@ -1,28 +1,18 @@
-import { createHash } from "node:crypto";
+import { hash as digest } from "node:crypto";
+import { plainRecord, checked, wire, identifier as requireName } from "./runtime-connection.mjs";
 import { newPolicy } from "./rust-policy.mjs";
 
-// Wire order of the private numeric workflow ABI. IDs, receipt references,
-// signatures and storage revisions are opaque to the state machine.
-const statuses = ["pending", "running", "succeeded", "failed", "cancelled", "unconfirmed", "skipped", "blocked"];
-const approvals = [undefined, "pending", "approved", "denied"];
-
-const outcomes = new Set(statuses.slice(2, 6));
-const invalid = () => { throw new TypeError("Invalid workflow plan or snapshot"); };
-function identifier(s) {
-  if (typeof s !== "string" || !s.trim() || s.length > 512) invalid();
-  return s;
+// IDs and result references stay local. The standalone Rust engine receives
+// numeric indices, version counters, flags and cost units only.
+export const invalid = () => { throw new TypeError("Invalid workflow plan or snapshot"); };
+export const identifier = value => requireName(value, "Invalid workflow plan or snapshot");
+function number(value) {
+  if (value === undefined) return -1;
+  if (!Number.isSafeInteger(value) || value < 0) invalid();
+  return value;
 }
-function receipt(value) {
-  if (!outcomes.has(value?.status)) invalid();
-  if (value.resultRef === undefined) return { status: value.status };
-  if (value.status !== "succeeded") invalid();
-  return { status: value.status, resultRef: identifier(value.resultRef) };
-}
-// JavaScript imports get the same closed vocabulary as typed plans. Validate
-// every node (even unreachable ones) before creating the scheduler promise.
 function fields(value, allowed, label) {
-  if (!value || typeof value !== "object" ||
-      ![Object.prototype, null].includes(Object.getPrototypeOf(value))) invalid();
+  if (!plainRecord(value)) invalid();
   for (const key of Reflect.ownKeys(value)) {
     if (!allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), "value"))
       throw new TypeError(`Invalid workflow ${label}: unsupported field ${String(key)}`);
@@ -32,182 +22,137 @@ function list(values, max) {
   if (!Array.isArray(values) || values.length > max ||
       Object.getPrototypeOf(values) !== Array.prototype ||
       Reflect.ownKeys(values).length !== values.length + 1) invalid();
-  for (let i = 0; i < values.length; i++) {
+  for (let i = 0; i < values.length; i++)
     if (!Object.hasOwn(Object.getOwnPropertyDescriptor(values, i) ?? {}, "value")) invalid();
-  }
 }
-function hash(value) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
+const hash = value => digest("sha256", JSON.stringify(value));
 function condition(when, label) {
   if (when === undefined) return;
-  fields(when, ["stepId", "outcome"], label);
-  if (!["succeeded", "failed"].includes(when.outcome)) invalid();
+  fields(when, wire().workflow.when, label);
+  if (!wire().workflow.conditions.includes(when.outcome)) invalid();
   return Object.freeze({ stepId: identifier(when.stepId), outcome: when.outcome });
 }
-function plan({ id, version, steps, planVersion = 1, maxSteps, maxCost, deadlineMs }) {
+
+export function plan(options) {
+  const schema = wire().workflow, { statuses } = schema;
+  const approvals = [undefined, ...schema.approvals], reasons = [undefined, ...schema.reasons];
+  fields(options, schema.options, "options");
+  const { id, version, steps, planVersion = 1, maxSteps, maxCost, deadlineMs, extendFrom,
+    resume, approvalDecision, reconcile, concurrency = 4, cancelTimeoutMs = 30_000 } = options;
+  const integer = n => Number.isSafeInteger(n) ? n : null;
+  const rules = checked("workflow", {
+    callbacks: typeof options.run === "function" && typeof options.save === "function" &&
+      (reconcile === undefined || typeof reconcile === "function"),
+    concurrency: integer(concurrency), timeout: integer(cancelTimeoutMs), version: integer(planVersion),
+    limited: [maxSteps, maxCost, deadlineMs].some(v => v !== undefined),
+    extending: extendFrom !== undefined, resuming: [resume, reconcile, approvalDecision].some(v => v !== undefined),
+  });
+  if (!rules) invalid();
+  const { controlled } = rules;
   identifier(id);
   identifier(version);
-  const controlled = planVersion === 2;
-  if (!controlled && planVersion !== 1) invalid();
-  for (const limit of [maxSteps, maxCost, deadlineMs]) {
-    if (limit !== undefined && (!controlled || !Number.isSafeInteger(limit) || limit < 0)) invalid();
-  }
   list(steps, 512);
-  if (!steps.length) invalid();
-  const byId = new Map(), order = [], gates = new Set(), sources = new Set();
-  const allowed = ["id", "dependsOn"];
-  if (controlled) allowed.push("approval", "when", "repeat", "cost");
-  let edges = 0, totalCost = 0;
-  for (const [index, raw] of steps.entries()) {
-    const name = Object.getOwnPropertyDescriptor(raw ?? {}, "id")?.value;
-    const label = `step ${typeof name === "string" ? name : index}`;
-    fields(raw, allowed, label);
-    const { id: sourceId, dependsOn = [], approval, repeat = 1, cost } = raw;
-    identifier(sourceId);
-    list(dependsOn, 8192);
-    const when = condition(raw.when, label);
-    if (new Set(dependsOn).size !== dependsOn.length ||
-        (when && !dependsOn.includes(when.stepId)) ||
-        (approval !== undefined && approval !== "manual") ||
-        !Number.isSafeInteger(repeat) || repeat < 1 || repeat + byId.size > 512 ||
-        (edges += repeat * dependsOn.length + repeat - 1) > 8192 ||
-        ((maxCost !== undefined || cost !== undefined) && (!Number.isSafeInteger(cost) || cost < 0)) ||
-        !Number.isSafeInteger(totalCost += repeat * (cost ?? 0)))
-      throw new TypeError(`Invalid workflow ${label}: dependencies, condition, repeat, approval or cost`);
-    sources.add(sourceId);
-    let previous;
-    for (let iteration = 1; iteration <= repeat; iteration++) {
-      // Only the last iteration is visible as a dependency to other source nodes.
-      const key = iteration === repeat ? sourceId : identifier(`${sourceId}#${iteration}`);
-      if (byId.has(key)) invalid();
-      const parents = Object.freeze(previous ? [...dependsOn, previous] : [...dependsOn]);
-      const step = { id: key, dependsOn: parents };
-      if (controlled) {
-        Object.assign(step, { sourceId, iteration });
-        if (when) step.when = when;
-        if (cost !== undefined) step.cost = cost;
-        if (approval === "manual") gates.add(key);
-      }
-      byId.set(key, step);
-      previous = key;
-    }
+  let prior;
+  if (extendFrom !== undefined) {
+    const old = Object.getOwnPropertyDescriptor(extendFrom ?? {}, "steps")?.value;
+    list(old, 512);
+    if (!old.length || old.length >= steps.length) invalid();
+    // Recompute the prefix hash with the exact same version and limits.
+    prior = plan({ ...options, steps: steps.slice(0, old.length), resume: extendFrom, extendFrom: undefined }).snapshot();
+    if (prior.status !== "succeeded" || prior.cancelled) invalid();
   }
-  for (const { dependsOn } of steps)
-    if (dependsOn?.some(key => !sources.has(key))) invalid();
   const api = newPolicy("workflow");
-  const rows = Array.from(byId.values());
-  const index = new Map(rows.map((step, i) => [step.id, i]));
-  for (const step of rows) {
-    api.wf_node(step.cost ?? 0, gates.has(step.id));
-    for (const key of step.dependsOn)
-      api.wf_edge(index.get(key), step.when?.stepId === key ? statuses.indexOf(step.when.outcome) : -1);
+  const sources = new Map();
+  let remainingEdges = 8192;
+  const definitions = steps.map((step, i) => {
+    const name = Object.getOwnPropertyDescriptor(step ?? {}, "id")?.value;
+    const label = `step ${typeof name === "string" ? name : i}`;
+    fields(step, rules.step, label);
+    const { id, dependsOn = [], approval, cost, repeat } = step;
+    list(dependsOn, remainingEdges);
+    remainingEdges -= dependsOn.length;
+    if (approval !== undefined && approval !== "manual") invalid();
+    sources.set(identifier(id), i);
+    return { id, dependsOn, cost, repeat, when: condition(step.when, label), approval };
+  });
+  for (const step of definitions) {
+    api.wf_node(number(step.cost), step.approval === "manual", number(step.repeat),
+      sources.get(step.when?.stepId) ?? -1, statuses.indexOf(step.when?.outcome));
+    for (const key of step.dependsOn) api.wf_edge(sources.get(key) ?? -1);
   }
-  if (!api.wf_build(maxSteps ?? 512, maxCost ?? Number.MAX_SAFE_INTEGER)) invalid();
-  for (let i = 0; i < rows.length; i++) order.push(rows[api.wf_order(i)]);
+  const size = api.wf_build(number(maxSteps), number(maxCost), number(deadlineMs), prior?.steps.length ?? 0);
+  if (!size) invalid();
+  const order = Array.from({ length: size }, (_, pos) => api.wf_order(pos));
+  const rows = [], names = new Map();
+  for (const i of order) {
+    const { id: sourceId, when, cost, repeat = 1 } = definitions[api.wf_source(i)];
+    const iteration = api.wf_iteration(i);
+    const key = iteration === repeat ? sourceId : identifier(`${sourceId}#${iteration}`);
+    if (names.has(key)) invalid();
+    const parents = Array.from({ length: api.wf_arity(i) }, (_, n) => rows[api.wf_parent(i, n)].id);
+    const step = { id: key, dependsOn: Object.freeze(parents) };
+    if (controlled) {
+      Object.assign(step, { sourceId, iteration });
+      if (when) step.when = when;
+      if (cost !== undefined) step.cost = cost;
+    }
+    names.set(key, i);
+    rows[i] = step;
+  }
   const planHash = controlled ? hash([2, id, version, maxSteps, maxCost, deadlineMs,
-    order.map(step => [step, gates.has(step.id)])]) : undefined;
-  for (const step of order) {
-    step.operationId = controlled ? hash([2, planHash, step.id]) : hash([id, version, step.id]);
-    step.status = "pending";
-  }
-  return { byId, order, api, index, planHash };
-}
+    order.map(i => [rows[i], definitions[api.wf_source(i)].approval === "manual"])]) : undefined;
+  for (const step of rows) step.operationId = hash(controlled ? [2, planHash, step.id] : [id, version, step.id]);
 
-function statusOf({ api }, cancelled) {
-  const status = statuses[api.wf_status()];
-  return cancelled && status === "running" ? "cancelling" : status;
-}
-
-function load({ api, order, index }, cancelled) {
-  for (const step of order)
-    if (!api.wf_load(index.get(step.id), statuses.indexOf(step.status), approvals.indexOf(step.approval))) invalid();
-  if (!api.wf_restore(cancelled)) invalid();
-}
-
-function restore(snapshot, { id, version, maxSteps, maxCost, deadlineMs }, graph) {
-  const { order, planHash } = graph;
-  const header = ["schemaVersion", "id", "version", "revision", "cancelled", "status", "steps"];
-  const row = ["id", "operationId", "dependsOn", "resultRef", "status"];
-  if (planHash) {
-    header.push("planVersion", "planHash", "stopReason");
-    row.push("sourceId", "iteration", "cost", "when", "approval", "decisionRevision");
-  }
-  fields(snapshot, header, "snapshot");
-  list(snapshot.steps, 512);
-  if (snapshot.schemaVersion !== 1 || snapshot.id !== id || snapshot.version !== version ||
-      snapshot.planHash !== planHash || (planHash && snapshot.planVersion !== 2) ||
-      !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 ||
-      typeof snapshot.cancelled !== "boolean" || snapshot.steps.length !== order.length) invalid();
-  if (snapshot.stopReason !== undefined && (!snapshot.cancelled ||
-      new Map([["step-limit", maxSteps], ["cost-limit", maxCost], ["deadline", deadlineMs]])
-        .get(snapshot.stopReason) === undefined)) invalid();
-  for (const [i, step] of order.entries()) {
-    const saved = snapshot.steps[i];
-    fields(saved, row, "snapshot step " + step.id);
-    list(saved.dependsOn, 8192);
-    const when = condition(saved.when, "snapshot condition");
-    if (saved.id !== step.id || saved.operationId !== step.operationId ||
-        saved.sourceId !== step.sourceId || saved.iteration !== step.iteration ||
-        saved.cost !== step.cost || when?.stepId !== step.when?.stepId ||
-        when?.outcome !== step.when?.outcome || saved.dependsOn.length !== step.dependsOn.length ||
-        step.dependsOn.some((key, j) => saved.dependsOn[j] !== key)) invalid();
-    const { status, approval, decisionRevision } = saved;
-    if (outcomes.has(status)) Object.assign(step, receipt(saved));
-    else {
-      if (saved.resultRef !== undefined) invalid();
-      step.status = status;
+  const refs = [], saved = prior ?? resume;
+  if (saved !== undefined) {
+    fields(saved, rules.header, "snapshot");
+    list(saved.steps, 512);
+    if (saved.schemaVersion !== 1 || saved.id !== id || saved.version !== version ||
+        (!prior && (saved.planHash !== planHash || saved.steps.length !== size)) ||
+        (controlled && saved.planVersion !== 2) ||
+        number(saved.revision) < 1 || typeof saved.cancelled !== "boolean") invalid();
+    for (const [pos, entry] of saved.steps.entries()) {
+      const i = order[pos], step = rows[i];
+      fields(entry, rules.row, "snapshot step " + step.id);
+      list(entry.dependsOn, 8192);
+      const when = condition(entry.when, "snapshot condition");
+      if (rules.fixed.some(key => entry[key] !== step[key]) ||
+          when?.stepId !== step.when?.stepId || when?.outcome !== step.when?.outcome ||
+          entry.dependsOn.length !== step.dependsOn.length ||
+          step.dependsOn.some((key, j) => entry.dependsOn[j] !== key)) invalid();
+      if (entry.resultRef !== undefined) refs[i] = identifier(entry.resultRef);
+      else if (prior) refs[i] = entry.operationId;
+      if (!api.wf_load(i, statuses.indexOf(entry.status), approvals.indexOf(entry.approval),
+        number(entry.decisionRevision), refs[i] !== undefined)) invalid();
     }
-    if (approval !== undefined) step.approval = approval;
-    if (approval === "approved" || approval === "denied") {
-      if (!Number.isSafeInteger(decisionRevision) || decisionRevision < 1 ||
-          decisionRevision >= snapshot.revision) invalid();
-      step.decisionRevision = decisionRevision;
-    } else if (decisionRevision !== undefined) invalid();
   }
-  load(graph, snapshot.cancelled);
-  if (statusOf(graph, snapshot.cancelled) !== snapshot.status) invalid();
-}
-
-// Only a host may supply the last committed snapshot. Recompute the old
-// plan hash from the declared prefix, including all limits and the deadline.
-// Each expanded plan has its own operation IDs. Retain the original receipt
-// identity as resultRef, even when the host only returned a success status.
-function extend(options, graph) {
-  const { extendFrom: saved, steps, maxSteps, resume, reconcile, approvalDecision } = options;
-  if (!graph.planHash || maxSteps === undefined || graph.order.length > maxSteps ||
-      resume !== undefined || reconcile !== undefined || approvalDecision !== undefined ||
-      steps.some(s => s.when !== undefined || s.approval !== undefined || s.repeat !== undefined))
-    invalid();
-  const prior = Object.getOwnPropertyDescriptor(saved ?? {}, "steps")?.value;
-  list(prior, 512);
-  const n = prior.length;
-  if (!n || n >= steps.length) invalid();
-  const prefix = plan({ ...options, steps: steps.slice(0, n) });
-  restore(saved, options, prefix);
-  if (saved.cancelled || saved.status !== "succeeded") invalid();
-  for (const [i, step] of graph.order.entries()) {
-    if (i >= n) {
-      // The topological order guarantees that every path leads to an old receipt.
-      if (!step.dependsOn.length) invalid();
-      continue;
-    }
-    const original = prefix.order[i];
-    if (original.id !== step.id || original.status !== "succeeded") invalid();
-    step.status = "succeeded";
-    step.resultRef = original.resultRef ?? original.operationId;
+  let gate = -1;
+  if (approvalDecision !== undefined) {
+    fields(approvalDecision, schema.decision, "approval decision");
+    gate = rows.findIndex(s => s.operationId === approvalDecision.operationId);
+    if (!resume || resume.revision !== approvalDecision.revision || gate < 0 ||
+        !schema.decisions.includes(approvalDecision.decision)) invalid();
   }
-  load(graph, false);
-  return Object.freeze({ ...saved, steps: Object.freeze(prefix.order.map(s => Object.freeze(s))) });
-}
+  if (!api.wf_start(saved?.revision ?? -1, !!saved?.cancelled, reasons.indexOf(saved?.stopReason),
+    concurrency, !!reconcile, gate, approvalDecision?.decision === "approve")) invalid();
 
-function decisionFor(value, resume, { api, index, order }) {
-  if (value === undefined) return;
-  fields(value, ["operationId", "revision", "decision"], "approval decision");
-  const step = order.find(s => s.operationId === value.operationId);
-  if (!resume || resume.revision !== value.revision || !step ||
-      !["approve", "deny"].includes(value.decision) || !api.wf_decision(index.get(step.id))) invalid();
-  return { index: index.get(step.id), allow: value.decision === "approve" };
+  function snapshot() {
+    const cancelled = !!api.wf_cancelled(), stopReason = reasons[api.wf_reason()];
+    const status = statuses[api.wf_status()];
+    return Object.freeze({
+      schemaVersion: 1, id, version, revision: api.wf_revision(), cancelled,
+      status: cancelled && status === "running" ? "cancelling" : status,
+      ...(controlled && { planVersion: 2, planHash }),
+      ...(stopReason && { stopReason }),
+      steps: Object.freeze(order.map(i => {
+        const approval = approvals[api.wf_approval(i)], decisionRevision = api.wf_decision_revision(i);
+        return Object.freeze({ ...rows[i], status: statuses[api.wf_state(i)],
+          ...(approval && { approval }), ...(decisionRevision && { decisionRevision }),
+          ...(refs[i] !== undefined && { resultRef: refs[i] }) });
+      })),
+    });
+  }
+  const initial = prior ?? snapshot();
+  if (resume !== undefined && initial.status !== resume.status) invalid();
+  return { api, statuses, rows, refs, names, initial, snapshot, controlled };
 }
-
-export { outcomes, invalid, receipt, fields, plan, statusOf, statuses, approvals, restore, extend, decisionFor };

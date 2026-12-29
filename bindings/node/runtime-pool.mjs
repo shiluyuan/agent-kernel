@@ -1,88 +1,53 @@
 // A pool belongs to a trusted server, never the browser. Rust validates the
 // resolved launch profile again and owns native child groups and cancellation.
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { newPolicy } from "./rust-policy.mjs";
+import { decide } from "./rust-policy.mjs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { hashCanonical } from "./canonical-json.mjs";
 import { runtimeBinding } from "./runtime-binding.mjs";
-import { connect, preflight } from "./runtime-connection.mjs";
+import { checked, connect, controller, preflight, wire, spawnWorker, identifier } from "./runtime-connection.mjs";
 import { frameTransport, readWorkerFrames } from "./worker-frames.mjs";
-import { drivers, executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
+import { executionTimeoutSeconds, serverLimits } from "./protocol.generated.mjs";
 
-export function error(code) {
-  return Object.assign(new Error(code), { code });
+export function error(code, message = code) {
+  return Object.assign(new Error(message), { code });
 }
-function integer(n, min, max, message = "Invalid runtime pool limit") {
-  if (!Number.isSafeInteger(n) || n < min || n > max)
-    throw new RangeError(message);
-  return n;
-}
-
-// Validate synchronously before spawning. Rust rechecks the actual launch.
-export function runtimeLimit(name, value, message) {
-  const rule = serverLimits[name];
-  return integer(value === undefined ? rule.default : value, rule.min, rule.max, message);
+export function workerExecutionMs(value, message = "Invalid runtime pool limit") {
+  const { min, max, default: fallback } = executionTimeoutSeconds;
+  const seconds = value ?? fallback;
+  if (!Number.isSafeInteger(seconds) || seconds < min || seconds > max) throw RangeError(message);
+  return seconds * 1000;
 }
 
-export function maxIdleLimit(options, workers) {
-  const maxIdle = options.maxIdleWorkers === undefined
-    ? workers : runtimeLimit("maxIdleWorkers", options.maxIdleWorkers);
-  if (maxIdle > workers) throw RangeError("maxIdleWorkers cannot exceed maxWorkers");
-  return maxIdle;
+export function configuration(options, server = false) {
+  const values = {};
+  const keys = server ? Object.keys(options) : [...Object.keys(serverLimits), "maxPerOwner"];
+  for (const key of keys) {
+    if (server && !Object.hasOwn(serverLimits, key)) throw TypeError("Unknown server option " + key);
+    if (!server && key === "idleRssMiB") continue;
+    const value = options[key];
+    if (value !== undefined) values[key] = Number.isSafeInteger(value) ? value : null;
+  }
+  return checked(server ? "server" : "pool", values, RangeError);
 }
 
-export function workerExecutionMs(seconds, message) {
-  const rule = executionTimeoutSeconds;
-  return integer(seconds ?? rule.default, rule.min, rule.max, message) * 1000;
-}
-
-function identity(s) {
-  if (typeof s !== "string" || !s.trim() || s.length > 512)
-    throw new TypeError("Missing runtime identity");
-  return s;
-}
+const identity = value => identifier(value, "Missing runtime identity");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const digest = (value) => hash(JSON.stringify(value));
 const entries = (obj) =>
   Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-const strategies = ["ephemeral", "session", "shared"]; // pool::route::Mode
-const defaults = Object.freeze(Object.fromEntries(drivers
-  .filter(d => d.sessionStrategy !== "ephemeral")
-  .map(d => [d.backend, d.sessionStrategy])));
-
-function selectMode(scheduler, engine, requested, binding) {
-  const mode = scheduler.pool_mode(
-    strategies.indexOf(defaults[engine]), strategies.indexOf(requested),
-    binding?.policy?.extensionRegistry != null, engine === "dsh", binding?.steering === true,
-  );
-  if (!strategies[mode]) throw TypeError("Unsupported engine runtime mode");
-  return strategies[mode];
-}
-
-// Rust checks per-turn requirements, including native-resume. Keep unknown
-// fields in the identity, but never walk a potentially large transcript.
-const turnFields = new Set([
-  "executionId",
-  "runId",
-  "epoch",
-  "input",
-  "attachments",
-  "history",
-  "nativeSessionId",
-  "requiredCapabilities",
-]);
+// Keep unknown route fields, but never walk a per-turn transcript.
 function stableSpec(spec) {
   const stable = Object.create(null);
   for (const key of Object.keys(spec ?? {}))
     if (key === "contextPlan" && spec[key]) {
       const { actorId, bindingRevision } = spec[key];
       stable[key] = { actorId, bindingRevision };
-    } else if (!turnFields.has(key)) stable[key] = spec[key];
+    } else if (!wire().turnFields.includes(key)) stable[key] = spec[key];
   return stable;
 }
 
@@ -90,7 +55,7 @@ function projection({ sessionId, ...route }, share) {
   return hashCanonical([share ? null : identity(sessionId), route]);
 }
 
-async function describe(request, modes, width, scheduler) {
+async function describe(request, step) {
   const {
     binary,
     config,
@@ -119,10 +84,9 @@ async function describe(request, modes, width, scheduler) {
   } catch {
     throw Error("Invalid kernel configuration");
   }
-  const mode = Object.hasOwn(modes, engine)
-    ? selectMode(scheduler, engine, modes[engine], binding)
-    : "ephemeral";
-  const share = mode === "shared";
+  const { mode, capacity } = step("route", [
+    engine, binding.policy?.extensionRegistry != null, binding.steering,
+  ]);
   const full = projection(spec, false);
   const configHash = hash(raw);
   const key = digest([
@@ -133,20 +97,11 @@ async function describe(request, modes, width, scheduler) {
     path,
     configHash,
     entries(env),
-    share ? projection(spec, true) : full,
+    mode === "shared" ? projection(spec, true) : full,
   ]);
   return {
-    owner: digest(owner),
-    configHash,
-    key,
-    mode,
-    signal,
-    engine,
-    env,
-    path,
-    bin,
-    session: digest([owner, session]),
-    capacity: share ? width : 1,
+    keys: [mode, digest(owner), digest([owner, session]), key],
+    configHash, mode, signal, engine, env, path, bin, capacity,
     executionMs: workerExecutionMs(cfg.timeoutSeconds),
     check(spec) {
       if (projection(stableSpec(spec), false) !== full)
@@ -161,22 +116,15 @@ export function createMultiplexWorker(
   route,
   onChange,
   onExit,
-  argv = [
-    "serve",
-    "--stdio",
-    "--config",
-    route.path,
-    "--pool",
-    route.mode,
-    "--capacity",
-    String(route.capacity),
-  ],
+  argv = ["serve", "--stdio", "--config", route.path, "--pool", route.mode, "--capacity", String(route.capacity)],
 ) {
-  const child = spawn(route.bin, argv, {
-    env: route.env,
-    stdio: ["pipe", "pipe", "ignore"],
-  });
+  const child = spawnWorker(route.bin, route.path, route.env, argv);
   const channels = new Map();
+  function control(channel, command) {
+    child.stdin.write(JSON.stringify({ channel, ...command }) + "\n", e => {
+      if (e) transportLost();
+    });
+  }
   // Management reads are coalesced, time bounded and never consume a lane.
   let reading;
   function finishRead(failure, stats) {
@@ -187,64 +135,33 @@ export function createMultiplexWorker(
     reading = undefined;
   }
   function stats() {
-    if (stopping) return Promise.reject(error("RUNTIME_CLOSED"));
+    if (lifecycle?.stopping) return Promise.reject(error("RUNTIME_CLOSED"));
     if (!reading) {
       const channel = randomUUID();
       const timer = setTimeout(() => finishRead(error("RUNTIME_STATS_TIMEOUT")), 5000);
       reading = { ...Promise.withResolvers(), timer, channel };
-      child.stdin.write(JSON.stringify({ channel, stats: true }) + "\n", (e) => {
-        if (e) transportLost();
-      });
+      control(channel, { stats: true });
     }
     return reading.promise;
   }
-  let stopping = false,
-    retired = false,
-    quarantined = false,
-    nativePossible = false,
-    drainTimer,
-    deadline,
-    killTimer;
-  function terminate() {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    child.kill("SIGTERM");
-    // Only the Rust worker knows the identity of its native process group.
-    // Allow time for release and group cleanup. Before the first run.start
-    // the worker cannot have launched an engine.
-    killTimer = setTimeout(
-      () => child.kill("SIGKILL"),
-      nativePossible ? 12000 : 500,
-    );
-    killTimer.unref();
-  }
-  function stop() {
-    if (stopping) return;
-    stopping = true;
-    finishRead(error("RUNTIME_CLOSED"));
-    clearTimeout(drainTimer);
-    child.stdin.end();
-    if (quarantined) return terminate();
-    deadline = setTimeout(terminate, 12000);
-    deadline.unref();
-  }
-  function retire() {
-    if (retired) return;
-    retired = true;
-    if (!channels.size) stop();
-    onChange();
-  }
-  function drainLimit() {
-    // Existing peers retain a complete turn budget even if they were
-    // admitted just before the fault. Only their first start can extend it.
-    clearTimeout(drainTimer);
-    drainTimer = setTimeout(stop, route.executionMs + 12000);
-    drainTimer.unref();
-  }
-  function quarantine() {
-    if (stopping || quarantined) return;
-    quarantined = true;
-    retire();
-    if (channels.size) drainLimit();
+  // Rust plans the complete drain and escalation sequence. The adapter owns
+  // one timer and the process handles. No process frame crosses into policy.
+  let lifecycle, timer;
+  function transition(event) {
+    lifecycle = decide("manager", "worker", [
+      lifecycle?.worker, event, channels.size, route.executionMs,
+    ]);
+    const { drain, eof, signal, delay, changed } = lifecycle.effects;
+    if (delay !== null || event === "exit") clearTimeout(timer);
+    if (delay !== null)
+      timer = setTimeout(() => transition("timeout"), delay).unref();
+    if (drain) control(randomUUID(), { drain });
+    if (eof) {
+      finishRead(error("RUNTIME_CLOSED"));
+      child.stdin.end();
+    }
+    if (signal && child.exitCode === null && child.signalCode === null) child.kill(signal);
+    if (changed) onChange();
   }
   function disconnect(channel, confirmed) {
     const lane = channels.get(channel);
@@ -253,25 +170,16 @@ export function createMultiplexWorker(
     lane.receive = undefined;
     lane.exitCode = confirmed ? 0 : 1;
     lane.emit("close");
-    if (!channels.size && retired) stop();
+    transition("disconnect");
     onChange();
   }
-  // Loss of the physical transport affects every lane. No remaining client
-  // can receive a close acknowledgement. Keep the slot until OS close.
-  function transportLost() {
-    if (stopping) return;
-    retired = quarantined = true;
-    stop();
-    onChange();
-  }
+  const transportLost = () => transition("lost");
+  const retire = () => transition("retire");
   child.on("error", transportLost);
   child.stdin.on("error", transportLost);
   child.once("close", (code) => {
-    stopping = retired = true;
+    transition("exit");
     finishRead(error("RUNTIME_CLOSED"));
-    clearTimeout(drainTimer);
-    clearTimeout(deadline);
-    clearTimeout(killTimer);
     for (const channel of channels.keys()) disconnect(channel, false);
     onExit(code);
   });
@@ -290,16 +198,9 @@ export function createMultiplexWorker(
   return {
     retire,
     stats,
-    drain() {
-      if (!retired && channels.size) {
-        child.stdin.write(JSON.stringify({ channel: randomUUID(), drain: true }) + "\n", (e) => {
-          if (e) transportLost();
-        });
-      }
-      retire();
-    },
+    drain: () => transition("drain"),
     get retired() {
-      return retired;
+      return !!lifecycle?.retired;
     },
     get size() {
       return channels.size;
@@ -314,9 +215,7 @@ export function createMultiplexWorker(
         if (!channels.has(channel) || ending) return;
         ending = true;
         if (!sent) return disconnect(channel, true);
-        child.stdin.write(JSON.stringify({ channel, close: true }) + "\n", (e) => {
-          if (e) transportLost();
-        });
+        control(channel, { close: true });
       }
       // Each lane may have only one physical write in flight. Queue complete
       // immutable lines, and send close only after the last write callback.
@@ -343,7 +242,7 @@ export function createMultiplexWorker(
           // A close request may already be outstanding. Detach this client
           // without waiting for its reply. The slot keeps its affinities
           // until physical exit, so the session cannot migrate prematurely.
-          quarantine();
+          transition("quarantine");
           end();
           disconnect(channel, false);
         },
@@ -354,8 +253,8 @@ export function createMultiplexWorker(
           reportAdmission: route.reportAdmission,
           onStart() {
             if (started) return;
-            started = nativePossible = true;
-            if (quarantined && !stopping) drainLimit();
+            started = true;
+            transition("firstStart");
           },
           read(receive) {
             return new Promise((resolve, reject) => {
@@ -382,41 +281,20 @@ export function createMultiplexWorker(
 }
 
 export function createRuntimePool(options = {}) {
-  const { modes: overrides = {} } = options;
-  const limit = (name) => runtimeLimit(name, options[name]);
-  const maxActive = limit("maxActive");
-  const maxWorkers = limit("maxWorkers");
-  const maxIdle = maxIdleLimit(options, maxWorkers);
-  const { maxPerOwner = maxActive } = options;
-  integer(maxPerOwner, 1, maxActive);
-  const maxPerRuntime = limit("maxPerRuntime");
-  const scheduler = newPolicy();
-  const modes = { ...defaults, ...overrides };
-  for (const [engine, requested] of Object.entries(modes))
-    selectMode(scheduler, engine, requested);
-  scheduler.pool_init(
-    maxWorkers, maxActive, maxPerOwner, limit("maxPending"),
-    limit("maxUses"), limit("idleMs"), limit("waitMs"),
-  );
-  scheduler.pool_max_idle(maxIdle);
+  const step = controller("manager", "pool.");
+  const config = configuration(options);
+  const modes = Object.entries(options.modes ?? {}).map(([engine, mode]) =>
+    [engine, typeof mode === "string" ? mode : null]);
+  step("init", [config, modes]);
   const slots = new Map(), pending = new Map();
-  const drained = Promise.withResolvers();
-  let serial = 0, launched = 0, reused = 0, unconfirmedExits = 0;
-  let closed = false, scheduled = false, timer;
+  const now = () => Math.trunc(performance.now());
+  let closing, scheduled = false, timer;
 
   function changed() {
-    if (closed && !slots.size) drained.resolve();
-    if (closed || scheduled) return;
+    if (closing && !slots.size) closing.resolve();
+    if (closing || scheduled) return;
     scheduled = true;
     queueMicrotask(schedule);
-  }
-
-  function setKeys(route) {
-    // Only fixed-size digests cross into Wasm. Never retain a view across growth.
-    const offset = scheduler.pool_keys();
-    new Uint8Array(scheduler.memory.buffer, offset, 96).set(
-      Buffer.from(route.owner + route.session + route.key, "hex"),
-    );
   }
 
   function verifyRevision(route) {
@@ -430,15 +308,13 @@ export function createRuntimePool(options = {}) {
   function launch(id, route) {
     verifyRevision(route);
     const exit = (code) => {
-      if (code !== 0) unconfirmedExits++;
-      scheduler.pool_exit(id);
+      step("exit", [id, code === 0]);
       slots.delete(id);
       changed();
     };
     let worker;
     if (route.mode === "ephemeral") {
-      const child = spawn(route.bin, ["serve", "--stdio", "--config", route.path],
-        { env: route.env, stdio: ["pipe", "pipe", "ignore"] });
+      const child = spawnWorker(route.bin, route.path, route.env);
       child.once("close", exit);
       worker = {
         retired: true, size: 1, retire() {},
@@ -446,126 +322,111 @@ export function createRuntimePool(options = {}) {
       };
     } else {
       worker = createMultiplexWorker(route, () => {
-        if (worker.retired) scheduler.pool_retire(id);
+        if (worker.retired) step("retire", id);
         changed();
       }, exit);
     }
-    launched++;
-    slots.set(id, { worker, engine: route.engine, mode: route.mode });
+    step("launched", [id, route.engine, route.mode]);
+    slots.set(id, worker);
     return worker;
   }
 
   function schedule() {
     scheduled = false;
-    if (closed) return;
+    if (closing) return;
     clearTimeout(timer);
     for (;;) {
-      const now = Math.trunc(performance.now());
-      const ticket = scheduler.pool_poll(now);
-      if (!ticket) break;
-      const id = scheduler.pool_target();
-      if (id === -1) {
-        slots.get(ticket).worker.retire();
+      const { ticket, slot, launch: fresh, retiring, retire, reason, waitMs, delay } = step("poll", now());
+      if (delay !== undefined) {
+        if (delay !== null) {
+          timer = setTimeout(schedule, delay);
+          if (!pending.size) timer.unref();
+        }
+        return;
+      }
+      if (retire) {
+        slots.get(retire).retire();
         continue;
       }
       const job = pending.get(ticket);
-      if (id === -2 || id === -3) {
-        const reason = id === -3 ? "timeout" : "overflow";
-        const waitMs = scheduler.pool_last_wait_ms();
+      if (reason) {
         job.settle(Object.assign(error("RUNTIME_BUSY"), { reason, waitMs }));
         continue;
       }
       try {
-        const worker = id === ticket ? launch(id, job.route) : slots.get(id).worker;
+        const worker = fresh ? launch(slot, job.route) : slots.get(slot);
         const lane = worker.open(job.route);
         lane.executionMs = job.route.executionMs;
         lane.once("close", () => {
-          scheduler.pool_release(ticket, performance.now());
+          step("release", [ticket, now()]);
           changed();
         });
-        if (scheduler.pool_retiring(id)) worker.retire();
-        if (id !== ticket) reused++;
+        if (retiring) worker.retire();
+        if (!fresh) step("reused");
         job.settle(null, lane);
       } catch (e) {
-        scheduler.pool_release(ticket, performance.now());
-        if (slots.has(id)) slots.get(id).worker.retire();
-        else scheduler.pool_exit(id);
+        step("release", [ticket, now()]);
+        if (slots.has(slot)) slots.get(slot).retire();
+        else step("exit", [slot, false]);
         job.settle(e);
       }
     }
-    const delay = scheduler.pool_next_ms(performance.now());
-    if (delay >= 0) {
-      timer = setTimeout(schedule, delay);
-      if (!pending.size) timer.unref();
-    }
+  }
+
+  async function prepare(request) {
+    if (closing) throw error("RUNTIME_CLOSED");
+    const route = await describe(request, step);
+    if (closing) throw error("RUNTIME_CLOSED");
+    return route;
   }
 
   return Object.freeze({
     async [preflight](request) {
-      if (closed) throw error("RUNTIME_CLOSED");
-      const route = await describe(request, modes, maxPerRuntime, scheduler);
-      if (closed) throw error("RUNTIME_CLOSED");
+      const route = await prepare(request);
       route.check(request.spec);
       return () => {
-        if (closed) throw error("RUNTIME_CLOSED");
-        if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
+        if (closing) throw error("RUNTIME_CLOSED");
         verifyRevision(route);
-        setKeys(route);
-        if (!scheduler.pool_can_replace(route.capacity, route.mode === "ephemeral", performance.now()))
-          throw Object.assign(error("RUNTIME_BUSY"), { reason: "overflow", waitMs: 0 });
+        step("preflight", [now(), ...route.keys]);
       };
     },
     async [connect](request) {
-      if (closed) throw error("RUNTIME_CLOSED");
-      const route = await describe(request, modes, maxPerRuntime, scheduler);
-      if (closed) throw error("RUNTIME_CLOSED");
+      const route = await prepare(request);
       if (route.signal?.aborted) throw error("RUNTIME_CANCELLED");
-      if (serial === 0x7fffffff) throw error("RUNTIME_TICKET_EXHAUSTED");
-      const ticket = ++serial;
-      return new Promise((resolve, reject) => {
-        function settle(e, lane) {
-          pending.delete(ticket);
-          route.signal?.removeEventListener("abort", abort);
-          if (e) reject(e);
-          else resolve(lane);
-        }
-        function abort() {
-          scheduler.pool_cancel(ticket, performance.now());
-          settle(error("RUNTIME_CANCELLED"));
-          changed();
-        }
+      const { promise, resolve, reject } = Promise.withResolvers();
+      const ticket = step("submit", [now(), ...route.keys]);
+      function settle(e, lane) {
+        pending.delete(ticket);
+        route.signal?.removeEventListener("abort", abort);
+        if (e) reject(e);
+        else resolve(lane);
+      }
+      function abort() {
+        step("cancel", [ticket, now()]);
+        settle(error("RUNTIME_CANCELLED"));
+        changed();
+      }
+      pending.set(ticket, { route, settle });
+      try {
         route.signal?.addEventListener("abort", abort, { once: true });
-        pending.set(ticket, { route, settle });
-        setKeys(route);
-        const submitted = Math.trunc(performance.now());
-        scheduler.pool_submit(ticket, route.capacity, route.mode === "ephemeral", submitted);
-        schedule();
-      });
+      } catch (error) {
+        step("cancel", [ticket, now()]);
+        pending.delete(ticket);
+        throw error;
+      }
+      schedule();
+      return promise;
     },
-    stats() {
-      const offset = scheduler.pool_stats();
-      const [active, waiting, workers, idle, retiring, draining,
-        waited, totalWaitMs, maxWaitMs, timeouts, overflows] =
-        new Float64Array(scheduler.memory.buffer, offset, 11);
-      return {
-        active, pending: waiting, workers, idle, retiring, draining: !!draining,
-        launched, reused, unconfirmedExits, closed,
-        queue: { waited, totalWaitMs, maxWaitMs, timeouts, overflows },
-        runtimes: Array.from(slots, ([id, { worker, engine, mode }]) => ({
-          engine, mode, active: worker.size,
-          uses: scheduler.pool_uses(id), retiring: worker.retired,
-        })),
-      };
-    },
+    stats: () => step("stats"),
     close() {
-      if (closed) return drained.promise;
-      closed = true;
+      if (closing) return closing.promise;
+      closing = Promise.withResolvers();
       clearTimeout(timer);
-      scheduler.pool_drain(performance.now());
+      step("drain", now());
       for (const job of pending.values()) job.settle(error("RUNTIME_CLOSED"));
-      for (const { worker } of slots.values()) worker.retire();
+      for (const worker of slots.values()) worker.retire();
       changed();
-      return drained.promise;
+      return closing.promise;
     },
   });
 }

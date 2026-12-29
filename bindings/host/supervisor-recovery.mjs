@@ -1,7 +1,6 @@
 import { decide } from "./rust-policy.mjs";
-import { toolReplyStatuses } from "./contracts.generated.mjs";
 import { digest, fail, json } from "./store-values.mjs";
-import { lookupWithDeadline, receiptPolicy } from "./receipt-policy.mjs";
+import { lookupWithDeadline, matchesReceipt, receiptPolicy } from "./receipt-policy.mjs";
 
 // All downstream identifiers are derived from trusted persisted operations.
 // The browser only chooses a run. It cannot submit an outcome or a tool ID.
@@ -28,12 +27,8 @@ export function recovery({ store, lookupReceipt, retry, allowTool, effectKey }, 
       until = 0;
     try {
       const { receipt } = await lookupWithDeadline({
-        signal: new AbortController().signal,
         notify,
         policy,
-        now: Date.now,
-        expires: Date.now() + policy.leaseMs,
-        checkLease: () => true,
         rememberCooldown: (value) => {
           until = value;
         },
@@ -46,13 +41,7 @@ export function recovery({ store, lookupReceipt, retry, allowTool, effectKey }, 
       });
       if (receipt == null) return false;
       const status = receipt.status;
-      if (
-        !decide("recovery", "verify", {
-          kind: "supervisor",
-          matches: receipt.receiptKey === ref.receiptKey,
-          status: toolReplyStatuses.includes(status) ? status : null,
-        })
-      ) {
+      if (!matchesReceipt("supervisor", receipt.receiptKey === ref.receiptKey, status)) {
         notify("receipt_mismatch");
         return false;
       }
@@ -70,10 +59,9 @@ export function recovery({ store, lookupReceipt, retry, allowTool, effectKey }, 
   return {
     async reconcileRun(s, input) {
       if (!lookupReceipt) fail("UNSUPPORTED");
-      const issues = await lookup.issues(s, input.runId);
+      const work = await lookup.issues(s, input.runId);
       let resolved = 0;
       // Bound one call even when a worker recorded many unknown effects.
-      const work = issues;
       const tasks = await Promise.allSettled(
         Array.from({ length: decide("recovery", "workers", { count: work.length }) }, async () => {
           while (work.length) {

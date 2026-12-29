@@ -461,7 +461,7 @@ test("negotiated DSH inbox preserves order and commits final receipts on either 
   assert.equal((await service.call(scope, "getReceipt", request("a"))).state, "rejected");
 });
 
-test("dragging during prepare invalidates the selected head before run creation", async (t) => {
+test("K10: dragging and cancelling during preparation only executes the new head and its successor", async (t) => {
   const store = await openSqliteStore(":memory:");
   t.after(() => store.close());
   const preparing = Promise.withResolvers();
@@ -472,15 +472,19 @@ test("dragging during prepare invalidates the selected head before run creation"
     store, running: () => [], configure: () => ({ execution: { backend: "dsh" } }),
     async admit(s, params, extra) {
       const result = await store.begin({
-        ...s, ...params, ...extra, runId: "run", executionId: "execution", epoch: "1",
+        ...s, ...params, ...extra, runId: "run-" + params.input, executionId: "exec-" + params.input, epoch: "1",
       });
-      if (result.created) admitted.push(params.input);
+      if (result.created) {
+        admitted.push(params.input);
+        await store.finish(result.lease, "succeeded");
+      }
     },
   };
   const service = createWorkspaceService({
     host: { [workspaceAccess]: api }, authorize: () => true, pollMs: 60000,
     async prepareTurn(_s, input, settings) {
       if (paused) {
+        paused = false;
         preparing.resolve();
         await resume.promise;
       }
@@ -489,23 +493,66 @@ test("dragging during prepare invalidates the selected head before run creation"
   });
   t.after(() => service.close());
   const call = (method, fields) => service.call(scope, method, { sessionId: scope.sessionId, ...fields });
-  for (const id of ["a", "b"]) await call("submitTurn", { mode: "queue", text: id, clientRequestId: id });
+  for (const id of ["a", "b", "c"]) await call("submitTurn", { mode: "queue", text: id, clientRequestId: id });
   paused = true;
   const flush = service.flush();
   await preparing.promise;
-  const moved = await call("reorderQueuedTurn", {
-    queueRequestId: "b", beforeRequestId: "a",
-    expectedQueueRevision: await store.operations.queueRevision(scope),
-  }).finally(() => resume.resolve());
+  let moved;
+  try {
+    moved = await call("reorderQueuedTurn", {
+      queueRequestId: "c", beforeRequestId: "a",
+      expectedQueueRevision: await store.operations.queueRevision(scope),
+    });
+    await call("cancelQueuedTurn", { queueRequestId: "b" });
+  } finally {
+    resume.resolve();
+  }
   await flush;
   assert.deepEqual(admitted, []);
   assert.equal((await store.history(scope)).active, null);
   assert.equal((await call("getReceipt", { clientRequestId: "a" })).state, "queued");
   await service.flush();
-  assert.deepEqual(admitted, ["b"]);
+  assert.deepEqual(admitted, ["c"]);
   const snapshot = await store.operations.queueSnapshot(scope);
   assert.deepEqual(snapshot.items.map((row) => row.clientRequestId), ["a"]);
   assert.ok(snapshot.revision > moved.revision);
+  await service.flush();
+  await service.flush();
+  assert.deepEqual(admitted, ["c", "a"]);
+  assert.equal((await call("getReceipt", { clientRequestId: "b" })).state, "cancelled");
+  assert.deepEqual(await store.operations.queued(scope), []);
+});
+
+test("prompt inbox checks access before reading and again after an in-flight revocation", async (t) => {
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers();
+  let visible = true, reads = 0;
+  const operations = {
+    async promptInjections() {
+      reads++;
+      entered.resolve();
+      await resume.promise;
+      return [{ text: "private insertion" }];
+    },
+  };
+  const store = { workspace: {}, operations, results: {} };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: { store, running: () => [] } }, pollMs: 60000,
+    authorize: () => true,
+    visibleSessionIds: () => visible ? [scope.sessionId] : [],
+  });
+  t.after(() => service.close());
+  const read = () => service.call(scope, "readPromptInjections", {
+    sessionId: scope.sessionId, runId: "run",
+  });
+  const pending = read();
+  await entered.promise;
+  visible = false;
+  resume.resolve();
+  await assert.rejects(pending, { code: "DENIED" });
+  await assert.rejects(read(), { code: "DENIED" });
+  assert.equal(reads, 1);
+  visible = true;
+  assert.deepEqual(await read(), [{ text: "private insertion" }]);
 });
 
 test("insertion availability follows prompt permission and the active run", async (t) => {
@@ -539,4 +586,46 @@ test("insertion availability follows prompt permission and the active run", asyn
   assert.deepEqual(await ask("readPromptInjections", { runId: "run" }), []);
   await assert.rejects(ask("applyPromptInjection", { runId: "run", clientRequestId: "insert" }),
     { code: "CONFLICT" });
+});
+
+test("negotiation can disable native injection and failed persistence never resends a prompt", async (t) => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const { lease } = await store.begin({
+    ...scope, clientRequestId: "turn", runId: "run", executionId: "exec", epoch: "1", input: "work",
+  });
+  const seen = [], errors = [];
+  const task = {
+    lease, backend: "claude", features: new Set(),
+    client: { supportsPromptInjection: true, async injectPrompt(text) {
+      seen.push(text);
+      return { state: "applied" };
+    } },
+  };
+  const failure = Error("settlement interrupted");
+  const operations = { ...store.operations, async settle() { throw failure; } };
+  const api = { store: { ...store, operations }, running: () => [lease], local: () => task };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api }, pollMs: 60000,
+    authorize: () => true, onError: e => errors.push(e),
+  });
+  t.after(() => service.close());
+  const insert = text => service.call(scope, "submitTurn", {
+    sessionId: scope.sessionId, mode: "insert", clientRequestId: text, text,
+  });
+  await insert("adapter");
+  assert.deepEqual(await operations.waiting(lease), []);
+  task.features.add("prompt-injection");
+  await insert("native");
+  await service.flush();
+  await service.close();
+  assert.deepEqual(seen, ["native"]);
+  assert.deepEqual(errors, [failure]);
+  assert.equal((await operations.receipt(scope, { clientRequestId: "native" })).state, "unconfirmed");
+  assert.deepEqual(await operations.waiting(lease), []);
+  const inbox = await operations.promptInjections(scope, lease.runId);
+  assert.deepEqual(inbox.map(row => row.text), ["adapter"]);
+  await store.finish(lease, "succeeded");
+  assert.equal((await operations.receipt(scope, { clientRequestId: "native" })).state, "unconfirmed");
+  assert.equal((await operations.receipt(scope, { clientRequestId: "adapter" })).state, "expired");
 });

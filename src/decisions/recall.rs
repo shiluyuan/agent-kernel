@@ -1,5 +1,5 @@
 //! Stateless processing of authorized excerpts. The host retains identities,
-//! locale-specific normalization, concept dictionaries and model callbacks.
+//! locale-specific normalization and model callbacks.
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
@@ -12,9 +12,11 @@ macro_rules! re {
     }};
 }
 
+mod concepts;
 mod digest;
 mod memory;
 mod passage;
+mod selection;
 mod statements;
 
 // A few bytes of source can expand into a span, normalization, index key
@@ -53,6 +55,14 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
         "correction" => Ok(digest::correction(text()?).into()),
         "statements" => Ok(statements::spans(serde_json::from_value(arg)?)),
         "digest" | "changes" | "last" => digest::resolve(op, serde_json::from_value(arg)?),
+        "select" => {
+            let (rows, total, required, remaining) = serde_json::from_value(arg)?;
+            Ok(selection::rank(rows, total, required, remaining))
+        }
+        "expand" => {
+            let (text, reserved, remaining, request) = serde_json::from_value(arg)?;
+            selection::expand(text, reserved, remaining, request)
+        }
         "query" => Ok(json!(passage::query(serde_json::from_value(arg)?))),
         "measure" => passage::measure(serde_json::from_value(arg)?),
         "passage" => passage::cut(serde_json::from_value(arg)?),

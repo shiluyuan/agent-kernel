@@ -305,7 +305,12 @@ pub struct Launch {
 }
 impl Config {
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
-        let c: Self = serde_json::from_reader(std::fs::File::open(path)?)?;
+        Self::from_reader(std::fs::File::open(path)?)
+    }
+
+    /// Validate the exact bytes the Host used to fingerprint a deployment.
+    pub fn from_reader(reader: impl std::io::Read) -> Result<Self> {
+        let c: Self = serde_json::from_reader(reader)?;
         ensure!(
             EXECUTION_SECONDS.contains(&c.timeout_seconds),
             "invalid timeoutSeconds"
@@ -606,13 +611,8 @@ impl Config {
                 registry_revision = Some(scope.revision);
             }
             extensions = crate::extensions::resolve(scope, &mut spec, &mut policy, &features)?;
-            if !extensions.relay.is_empty() {
-                policy.mcp_servers.insert(
-                    crate::extensions::HOST_SERVER.into(),
-                    crate::relay::Endpoint::planned_descriptor(&extensions.relay)?,
-                );
-            }
         }
+        extensions.plan_relay(&mut spec, &mut policy, &features)?;
         let mut names = std::collections::HashSet::new();
         for tool in &spec.tools {
             ensure!(names.insert(&tool.name), "duplicate tool");

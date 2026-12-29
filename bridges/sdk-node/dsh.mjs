@@ -2,14 +2,10 @@ import { localCli } from "./local-cli.mjs";
 import { createMessages } from "./dsh-messages.mjs";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
-import { field, tag } from "./bridge-channel.mjs";
+import { ask, field, promptContent, tag, visibleText } from "./bridge-channel.mjs";
+import { decide } from "../../bindings/host/rust-policy.mjs";
 import { resolve } from "node:path";
-const patch = (name) => fileURLToPath(new URL(name, import.meta.url));
-const visible = (blocks) =>
-  (blocks ?? [])
-    .filter((b) => b.type === "text" && typeof b.text === "string")
-    .map((b) => b.text)
-    .join("");
+const patch = (name) => fileURLToPath(new URL(`./dsh-${name}.yml`, import.meta.url));
 const bounded = (value, limit = 65536) =>
   typeof value === "string" ? value.slice(0, limit).toWellFormed() : value;
 // Keep SDK-specific aliases here. Only bounded scalar fields cross the
@@ -21,27 +17,24 @@ export async function openRuntime(config, pooled = false, retire) {
   // starting the harness, including when no notifications would be emitted.
   if (config.dshProjection !== 1 || config.toolProjection !== 1)
     throw Error("DSH requires worker projection v1 and SDK tool results");
-  if (pooled && process.env.AGENT_KERNEL_DSH_STEER_PORT)
-    throw Error("Steering requires an ephemeral execution");
-  const patches = [patch("./dsh-policy.yml")];
+  const { capabilities, model, systemPrompt } = config;
+  const interaction = capabilities.includes("interaction");
   const responses = Boolean(process.env.DSH_OPENAI_BASE_URL);
-  if (responses) {
-    if (
-      process.env.DSH_BASE_URL ||
-      !config.model ||
-      !process.env.DSH_OPENAI_API_KEY
-    )
-      throw Error(
-        "DSH Responses requires a single gateway, API key and explicit model",
-      );
-    patches.push(patch("./dsh-responses.yml"));
-  } else if (process.env.DSH_BASE_URL) {
-    patches.push(patch("./dsh-endpoint.yml"));
-  }
-  const sessions = new Map(),
-    active = new Map();
-  const interaction = config.capabilities.includes("interaction");
-  if (interaction) patches.push(patch("./dsh-questions.yml"));
+  const sdk = decide("routing", "sdk.dsh", {
+    pooled, responses, interaction,
+    steering: Boolean(process.env.AGENT_KERNEL_DSH_STEER_PORT),
+    endpoint: Boolean(process.env.DSH_BASE_URL),
+    key: Boolean(process.env.DSH_OPENAI_API_KEY),
+    model: Boolean(model),
+    efforts: config.modelGateway?.reasoningEfforts ?? [],
+    stream: capabilities.includes("stream"),
+    injection: capabilities.includes("prompt-injection"),
+    tools: Boolean(config.callbackTools?.length || config.tools.length),
+    prompt: Boolean(systemPrompt),
+    image: capabilities.includes("image-input"),
+  });
+  if (sdk.error) throw Error(sdk.error);
+  const sessions = new Map(), active = new Map();
   async function onUserQuestion(r, { signal }) {
     const out = active.get(r.sessionId);
     if (!out || signal.aborted) return { cancelled: true };
@@ -58,10 +51,8 @@ export async function openRuntime(config, pooled = false, retire) {
         ? { options: q.options.map((o) => ({ id: o.label, label: o.label })) }
         : {}),
     }));
-    const expired = () => out.expire("interaction", r.requestId);
-    signal.addEventListener("abort", expired, { once: true });
     try {
-      const result = await out.ask("interaction", {
+      const result = await ask(out, "interaction", signal, {
         requestId: r.requestId,
         title: "Input requested",
         questions,
@@ -69,76 +60,36 @@ export async function openRuntime(config, pooled = false, retire) {
       return {
         answers: questions.map((q) => {
           const answer = result.answers[q.id];
-          return {
-            id: q.id,
-            selected:
-              q.kind === "text"
-                ? []
-                : Array.isArray(answer)
-                  ? answer
-                  : [answer],
-            ...(q.kind === "text" ? { custom: answer } : {}),
-          };
+          return q.kind === "text"
+            ? { id: q.id, selected: [], custom: answer }
+            : { id: q.id, selected: Array.isArray(answer) ? answer : [answer] };
         }),
       };
     } catch {
       return { cancelled: true };
-    } finally {
-      signal.removeEventListener("abort", expired);
     }
   }
-  const hosted =
-    pooled ||
-    config.capabilities.includes("stream") ||
-    config.capabilities.includes("prompt-injection") ||
-    config.callbackTools?.length ||
-    config.tools.length;
   let bridge;
-  if (hosted) {
+  if (sdk.hosted) {
     const { openHost } = await import("./dsh-host.mjs");
     bridge = await openHost(config, undefined, pooled);
-    patches.push(patch("./dsh-host.yml"));
   }
-  if (config.systemPrompt) patches.push(patch("./dsh-prompt.yml"));
-  const effortMap = Object.fromEntries(
-    (config.modelGateway?.reasoningEfforts ?? []).map((effort) => [
-      effort,
-      effort,
-    ]),
-  );
   const harness = new DeepSeekHarness({
     dshBin: localCli("dsh"),
     ...(interaction ? { onUserQuestion } : {}),
     cwd: config.cwd,
     processCwd: config.cwd,
     dshHome: process.env.DSH_HOME,
-    profile: "sdk-minimal",
-    patches,
-    // `provider` here is the DSH SDK adapter, not the model gateway name.
-    // LiteLLM remains an external OpenAI Responses gateway selected by the
-    // Kernel route. Keep the adapter stable so a gateway label such as
-    // `litellm` is never mistaken for a DSH-native provider.
-    ...(responses ? { provider: "kernel-gateway" } : {}),
-    model: config.model ?? undefined,
+    ...sdk.options,
+    patches: sdk.patches.map(patch),
+    model: model ?? undefined,
     reasoningEffort: config.reasoningEffort ?? undefined,
     env: {
       ...process.env,
       ...bridge?.env,
-      AGENT_KERNEL_DSH_IMAGE: config.capabilities.includes("image-input")
-        ? "1"
-        : "0",
-      ...(responses ? { AGENT_KERNEL_DSH_MODEL: config.model } : {}),
-      ...(responses
-        ? {
-            AGENT_KERNEL_DSH_REASONING_EFFORTS_JSON: Object.keys(effortMap)
-              .length
-              ? JSON.stringify(effortMap)
-              : "false",
-          }
-        : {}),
-      ...(config.systemPrompt
-        ? { AGENT_KERNEL_DSH_PROMPT: config.systemPrompt }
-        : {}),
+      ...sdk.env,
+      ...(responses && { AGENT_KERNEL_DSH_MODEL: model }),
+      ...(systemPrompt && { AGENT_KERNEL_DSH_PROMPT: systemPrompt }),
     },
   });
   let handoff;
@@ -193,7 +144,7 @@ export async function openRuntime(config, pooled = false, retire) {
             active.delete(session.id);
           },
           run: (input, attachments) =>
-            runTurn(session, messages, out, input, attachments),
+            runTurn(session, messages, out, sdk.activity, input, attachments),
         };
       } catch (error) {
         active.delete(session.id);
@@ -214,16 +165,14 @@ export async function prepare(config, out) {
   }
 }
 
-async function runTurn(session, messages, out, input, attachments = []) {
+async function runTurn(session, messages, out, activity, input, attachments = []) {
   // The high-level SDK routes leading slashes to native commands even inside text blocks.
   const firstText =
     input || attachments.find((block) => block.type === "text")?.text || "";
   if (firstText.trimStart().startsWith("/"))
     throw Error("Native commands are unavailable");
   let accepted = false;
-  const content = attachments.length
-    ? [...(input ? [{ type: "text", text: input }] : []), ...attachments]
-    : input;
+  const content = promptContent(input, attachments);
   const result = await session.run(content, {
     onNotification({ method, params }) {
       if (!params) return;
@@ -239,7 +188,7 @@ async function runTurn(session, messages, out, input, attachments = []) {
       }
       if (method !== "session.event" || params.sessionId !== session.id) return;
       const { type, data, seq } = params.event;
-      if (["turn/start", "turn/end", "step/start", "step/end"].includes(type) && data) {
+      if (activity.includes(type) && data) {
         const turn = data.turnId ?? data.turn;
         if (turn == null || identifier(turn)) {
           out.dsh(session.id, type, {
@@ -257,7 +206,7 @@ async function runTurn(session, messages, out, input, attachments = []) {
         out.accepted();
       }
       if (type === "assistant/message") {
-        const text = visible((data.message && data.message.content) || data.content);
+        const text = visibleText(data.message?.content || data.content) ?? "";
         messages.completed(seq, text);
       } else if (type === "tool/call") {
         let value;
@@ -284,7 +233,7 @@ async function runTurn(session, messages, out, input, attachments = []) {
           name: field(data.name),
           hostStatus: messages.toolStatus?.(callId),
           isError: Boolean(msg.isError || data.error),
-          output: bounded(visible(msg.content || data.content)) ||
+          output: bounded(visibleText(msg.content || data.content)) ||
             (data.error ? "Tool failed" : ""),
         });
       }

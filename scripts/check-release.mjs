@@ -1,4 +1,4 @@
-import { policyLayout } from "./policy-layout.mjs";
+import { checkPolicy, pairedPolicies, policyLayout } from "./policy-layout.mjs";
 // Check the actual release archives against the checkout and their checksum list.
 // Run from the repository root with Node.js 24 and tar.
 import assert from "node:assert/strict";
@@ -62,14 +62,12 @@ for (const [i, manifest] of packages.entries()) {
   }
   const binding = directories[i].split("/").at(-1);
   const bundled = new Map();
-  for (const [feature, { required }] of Object.entries(policyLayout[binding])) {
+  for (const feature of Object.keys(policyLayout[binding])) {
     const file = feature + "-policy.wasm";
     const bytes = execFileSync("tar", ["-xOzf", path, "package/" + file], { maxBuffer: 16 << 20 });
     const wasm = new WebAssembly.Module(bytes);
     assert.deepEqual(WebAssembly.Module.imports(wasm), []);
-    const api = new WebAssembly.Instance(wasm).exports;
-    for (const symbol of required)
-      assert.equal(typeof api[symbol], "function", name + " missing Rust policy export " + symbol);
+    checkPolicy(binding, feature, new WebAssembly.Instance(wasm).exports);
     bundled.set(file, bytes);
   }
   policies.push(bundled);
@@ -78,8 +76,8 @@ for (const [i, manifest] of packages.entries()) {
   console.log(name, version, digest);
 }
 assert.ok(
-  policies[0].get("kernel-policy.wasm").equals(policies[1].get("kernel-policy.wasm")),
-  "Client and Host must use the same Rust decisions",
+  pairedPolicies(policies[0].get("kernel-policy.wasm"), policies[1].get("kernel-policy.wasm")),
+  "Client and Host must contain a matching Rust policy pair",
 );
 assert.deepEqual(
   assets.filter((file) => file.endsWith(".tgz")).sort(),

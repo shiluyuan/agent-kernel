@@ -31,15 +31,21 @@ pub mod policy {
 }
 
 use anyhow::{Result, bail};
-use decisions::{capabilities, recall, recovery, routing, settlement, telemetry};
+use decisions::{capabilities, recall, routing, settlement};
 use serde_json::Value;
 use std::cell::RefCell;
 
 #[derive(Default)]
 struct Instance {
     buffer: Vec<u8>,
+    #[cfg(feature = "node")]
+    manager: Option<decisions::manager::Manager>,
+    ledger: Option<decisions::ledger::Ledger>,
+    #[cfg(feature = "node")]
+    lanes: Option<decisions::lanes::Lanes>,
     messages: Option<settlement::State>,
-    events: Option<telemetry::State>,
+    #[cfg(feature = "node")]
+    events: Option<decisions::telemetry::State>,
 }
 impl Instance {
     fn dispatch(&mut self) -> Result<Value> {
@@ -49,18 +55,53 @@ impl Instance {
                 .messages
                 .get_or_insert_with(Default::default)
                 .call(&op, arg),
+            #[cfg(feature = "node")]
             "telemetry" => self
                 .events
                 .get_or_insert_with(Default::default)
                 .call(&op, arg),
+            #[cfg(feature = "node")]
             "provider" if op == "failure" => Ok(wire::gateway::failure::classify_error(
                 arg["status"].as_u64().filter(|n| *n <= 599).unwrap_or(600) as u32,
                 &arg["body"],
             )
             .into()),
+            #[cfg(feature = "node")]
+            "manager" => self
+                .manager
+                .get_or_insert_with(Default::default)
+                .call(&op, arg),
+            #[cfg(feature = "host")]
+            "inbox" => decisions::inbox::call(&op, arg),
+            #[cfg(feature = "node")]
+            "lanes" => self
+                .lanes
+                .get_or_insert_with(Default::default)
+                .call(&op, arg),
+            "ledger" => self
+                .ledger
+                .get_or_insert_with(Default::default)
+                .call(&op, arg),
+            #[cfg(feature = "node")]
+            "transcript" => decisions::transcript::call(&op, arg),
+            #[cfg(feature = "host")]
+            "turns" => decisions::turns::call(&op, arg),
+            #[cfg(feature = "host")]
+            "projection" => decisions::projection::call(&op, arg),
+            #[cfg(feature = "node")]
+            "node" => decisions::node::call(&op, arg),
+            #[cfg(feature = "host")]
+            "storage" => decisions::storage::call(&op, arg),
+            #[cfg(feature = "host")]
+            "delivery" => decisions::delivery::call(&op, arg),
+            #[cfg(feature = "host")]
+            "workspace" => decisions::workspace::call(&op, arg),
+            #[cfg(feature = "node")]
+            "assembly" => decisions::assembly::call(&op, arg),
             "recall" => recall::call(&op, arg),
             "routing" => routing::call(&op, arg),
-            "recovery" => recovery::call(&op, arg),
+            #[cfg(feature = "host")]
+            "recovery" => decisions::recovery::call(&op, arg),
             "capabilities" => capabilities::call(&op, arg),
             _ => bail!("invalid decision"),
         }

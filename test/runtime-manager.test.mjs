@@ -502,3 +502,161 @@ test("cancellation and close detach a stalled route resolver without leaking res
     assert.equal(manager.stats().sessions, 0);
     assert.equal(closes, 1);
   });
+
+test("switch reserves exactly one slot until the previous generation has closed", async () => {
+  const entered = Promise.withResolvers(), gate = Promise.withResolvers(), events = [];
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/config", maxSessions: 1,
+    createClient({ runtimeProfile: { revision } }) {
+      events.push("open " + revision);
+      return {
+        start() { events.push("start " + revision); },
+        async close() {
+          events.push("close " + revision);
+          if (revision === "rev-1") {
+            entered.resolve();
+            await gate.promise;
+          }
+        },
+      };
+    },
+  });
+  const first = await manager.open({ profile: profile("s") });
+  const options = { profile: profile("s", "rev-2"), history: [], start: { input: "go" } };
+  const switching = manager.switch(first, options);
+  await entered.promise;
+  assert.equal(manager.stats().opening, 1);
+  assert.deepEqual(events, ["open rev-1", "close rev-1"]);
+  await assert.rejects(manager.open({ profile: options.profile }), { code: "RUNTIME_SESSION_BUSY" });
+  await assert.rejects(manager.open({ profile: profile("other") }), { code: "RUNTIME_MANAGER_LIMIT" });
+  gate.resolve();
+  const next = await switching;
+  await Promise.all([manager.release(first), first.client.close(), first.close()]);
+  await assert.rejects(manager.switch(first, options), { code: "RUNTIME_UNKNOWN_LEASE" });
+  assert.equal(manager.stats().active, 1);
+  await Promise.all([manager.release(next), next.close(), manager.close()]);
+  assert.equal(manager.stats().sessions, 0);
+  assert.deepEqual(events, ["open rev-1", "close rev-1", "open rev-2", "start rev-2", "close rev-2"]);
+});
+
+test("releasing a previewing lease cancels the switch and ignores a late preflight", async () => {
+  const entered = Promise.withResolvers(), gate = Promise.withResolvers();
+  let opens = 0;
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/config", maxSessions: 1,
+    previewContinuation({ signal }) { entered.resolve(signal); return gate.promise; },
+    createClient() { opens++; return { close() {} }; },
+  });
+  const current = await manager.open({ profile: profile("s") });
+  const pending = manager.switch(current, {
+    profile: profile("s", "rev-2"), history: [], start: { input: "go" },
+  });
+  const signal = await entered.promise;
+  await Promise.all([assert.rejects(pending, { code: "RUNTIME_CANCELLED" }), manager.release(current)]);
+  assert.ok(signal.aborted);
+  const reopened = await manager.open({ profile: profile("s", "rev-3") });
+  gate.reject(new Error("late preview"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(opens, 2);
+  assert.equal(manager.stats().active, 1);
+  await reopened.close();
+  await manager.close();
+});
+
+test("closing waits for a late constructor and closes its client exactly once before the pool", async () => {
+  const entered = Promise.withResolvers(), gate = Promise.withResolvers();
+  const events = [];
+  const manager = createRuntimeManager({
+    runtimePool: { close() { events.push("pool"); } }, ownsPool: true,
+    binary: "/kernel", config: "/config",
+    createClient() { entered.resolve(); return gate.promise; },
+  });
+  const opening = manager.open({ profile: profile("s") });
+  await entered.promise;
+  const closing = manager.close();
+  assert.equal(manager.close(), closing);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  gate.resolve({ close() { events.push("client"); } });
+  await assert.rejects(opening, { code: "RUNTIME_MANAGER_CLOSED" });
+  await closing;
+  assert.deepEqual(events, ["client", "pool"]);
+  assert.equal(manager.stats().sessions, 0);
+});
+
+test("a start callback that ignores shutdown cannot return a closed replacement lease", async () => {
+  const entered = Promise.withResolvers(), gate = Promise.withResolvers();
+  let closes = 0;
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/config",
+    previewContinuation({ request, spec }) {
+      request.runtimeSignal = "mutated";
+      spec.input = "mutated";
+    },
+    createClient: () => ({
+      start(spec) { entered.resolve(spec.input); return gate.promise; },
+      close() { closes++; },
+    }),
+  });
+  const current = await manager.open({ profile: profile("s") });
+  const pending = manager.switch(current, {
+    profile: profile("s", "rev-2"), history: [], start: { input: "go" },
+  });
+  assert.equal(await entered.promise, "go");
+  await Promise.all([manager.close(), assert.rejects(pending, { code: "RUNTIME_MANAGER_CLOSED" })]);
+  gate.resolve();
+  assert.equal(closes, 2);
+  assert.equal(manager.stats().sessions, 0);
+});
+
+test("lease errors take precedence over invalid continuation options and their getters", async () => {
+  const entered = Promise.withResolvers(), preview = Promise.withResolvers(), release = Promise.withResolvers();
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/config",
+    previewContinuation() { entered.resolve(); return preview.promise; },
+    createClient: () => ({ close: () => release.promise }),
+  });
+  const current = await manager.open({ profile: profile("s") });
+  const pending = manager.switch(current, {
+    profile: profile("s", "rev-2"), history: [], start: { input: "go" },
+  });
+  await entered.promise;
+  let reads = 0;
+  const options = { get profile() { reads++; throw Error("unexpected read"); } };
+  const rejected = async code => {
+    await assert.rejects(manager.continue(current, options), { code });
+    await assert.rejects(manager.switch(current, null), { code });
+    await assert.rejects(manager.continue(current, {}), { code });
+    assert.equal(reads, 0);
+  };
+  await rejected("RUNTIME_SESSION_BUSY");
+  const cancelled = assert.rejects(pending, { code: "RUNTIME_CANCELLED" });
+  const closing = current.close();
+  await rejected("RUNTIME_UNKNOWN_LEASE");
+  release.resolve();
+  preview.resolve();
+  await Promise.all([closing, cancelled]);
+  await rejected("RUNTIME_UNKNOWN_LEASE");
+  await manager.close();
+  await rejected("RUNTIME_MANAGER_CLOSED");
+});
+
+test("Rust rechecks a lease retired by a continuation option getter", async () => {
+  const manager = createRuntimeManager({
+    runtimePool: fakePool(), binary: "/kernel", config: "/config",
+    createClient: () => ({ close() {} }),
+  });
+  const current = await manager.open({ profile: profile("s") });
+  const next = profile("s", "rev-2");
+  await assert.rejects(manager.continue(current, {
+    get profile() {
+      void current.close();
+      return next;
+    },
+    history: [],
+    start: { input: "go" },
+  }), { code: "RUNTIME_UNKNOWN_LEASE" });
+  await current.close();
+  assert.equal(manager.stats().sessions, 0);
+  await manager.close();
+});

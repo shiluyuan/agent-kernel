@@ -1,0 +1,318 @@
+{
+  "kernel": "24af9f495540eb9a6107eb23fd17c481281e5f6c",
+  "uiKit": "ab8d534e420e54b4770309059bf4c53273aa9cf0",
+  "inputs": [
+    "src/protocol.rs",
+    "docs/contracts/runtime-event.schema.json",
+    "agent-ui-kit/src/adapters/kernel.ts"
+  ],
+  "scope": "静态声明与适配器代码分析。assertion 为建议新增的验收点。无运行时探测或认证含义。no_draft 仅对应 projectKernelEvent 的默认行为，不代表 Ark 的所有处理路径。",
+  "drivers": [
+    {
+      "backend": "codex",
+      "sessionStrategy": "shared",
+      "resume": "native",
+      "native": [
+        "approval",
+        "interaction",
+        "native-resume",
+        "system-prompt",
+        "steer",
+        "prompt-injection",
+        "image-input",
+        "file-diffs",
+        "terminal-output",
+        "skills",
+        "callback-tools",
+        "mcp",
+        "stream"
+      ],
+      "adapters": []
+    },
+    {
+      "backend": "claude",
+      "sessionStrategy": "session",
+      "resume": "native",
+      "native": [
+        "image-input",
+        "approval",
+        "native-resume",
+        "system-prompt",
+        "prompt-injection",
+        "mcp",
+        "stream"
+      ],
+      "adapters": [
+        "host-mcp",
+        "instructions"
+      ]
+    },
+    {
+      "backend": "dsh",
+      "sessionStrategy": "shared",
+      "resume": "native",
+      "native": [
+        "mcp",
+        "image-input",
+        "native-resume",
+        "interaction",
+        "system-prompt",
+        "prompt-injection",
+        "callback-tools",
+        "stream"
+      ],
+      "adapters": [
+        "instructions"
+      ]
+    },
+    {
+      "backend": "acp-v1",
+      "sessionStrategy": "ephemeral",
+      "resume": "native",
+      "native": [
+        "session-options",
+        "image-input",
+        "file-diffs",
+        "approval",
+        "native-resume",
+        "mcp",
+        "stream"
+      ],
+      "adapters": [
+        "host-mcp",
+        "instructions"
+      ]
+    },
+    {
+      "backend": "acp-v2",
+      "sessionStrategy": "ephemeral",
+      "resume": "none",
+      "native": [
+        "stream"
+      ],
+      "adapters": [
+        "instructions"
+      ]
+    },
+    {
+      "backend": "bridge-v1",
+      "sessionStrategy": "ephemeral",
+      "resume": "replay",
+      "native": [
+        "stream",
+        "native-resume",
+        "interaction",
+        "approval",
+        "callback-tools",
+        "system-prompt",
+        "mcp",
+        "image-input",
+        "file-diffs",
+        "terminal-output"
+      ],
+      "adapters": [
+        "instructions"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "message.delta",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "message.delta",
+      "assertion": "按 messageId 连续追加，重放不二次拼接"
+    },
+    {
+      "type": "message.completed",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "message.completed",
+      "assertion": "终稿替换对应增量，不附加第二份"
+    },
+    {
+      "type": "reasoning.delta",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "reasoning.delta",
+      "assertion": "仅 visibility 为 public-summary 可展示，其他丢弃"
+    },
+    {
+      "type": "reasoning.completed",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "reasoning.completed",
+      "assertion": "未标记或非公开摘要丢弃，后续公开正文可继续"
+    },
+    {
+      "type": "tool.input.delta",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "tool.input.delta",
+      "assertion": "私密字段先过滤，按 callId 归并"
+    },
+    {
+      "type": "tool.input.ready",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "tool.input.ready",
+      "assertion": "参数完整不视作工具已执行"
+    },
+    {
+      "type": "tool.started",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "tool.started",
+      "assertion": "多条同名工具并发时不合并不同 callId"
+    },
+    {
+      "type": "tool.progress",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "tool.progress",
+      "assertion": "乱序重放后进度不倒退"
+    },
+    {
+      "type": "tool.completed",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "tool.completed",
+      "assertion": "可只有结果，不能补造开工。未知状态保持未知"
+    },
+    {
+      "type": "interaction.requested",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "interaction.requested",
+      "assertion": "问题和选项属于本请求，隔离其他会话"
+    },
+    {
+      "type": "interaction.answered",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "interaction.answered",
+      "assertion": "按真实回执完成，拒绝过期答案"
+    },
+    {
+      "type": "approval.requested",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "approval.requested",
+      "assertion": "只展示当前授权主体可选的选项"
+    },
+    {
+      "type": "approval.resolved",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "approval.resolved",
+      "assertion": "一次性决定只作用于对应请求"
+    },
+    {
+      "type": "interaction.expired",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "interaction.expired",
+      "assertion": "native request withdrawn 映射为 dismissed。迟到答案无效"
+    },
+    {
+      "type": "approval.expired",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "approval.expired",
+      "assertion": "native request withdrawn 映射为 dismissed。过期后拒绝回调"
+    },
+    {
+      "type": "activity.snapshot",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "activity.snapshot",
+      "assertion": "按实体与修订恢复，不丢失其他任务"
+    },
+    {
+      "type": "activity.delta",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "activity.delta",
+      "assertion": "缺少基线时要求快照，不错误合并"
+    },
+    {
+      "type": "usage.observed",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "usage.observed",
+      "assertion": "来源、范围和修订一致，累计值不重复计费"
+    },
+    {
+      "type": "execution.prepared",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "不生成聊天正文或提前生成已完成"
+    },
+    {
+      "type": "runtime.process_bound",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "机密进程标识只留在授权后的宿主内部"
+    },
+    {
+      "type": "runtime.session_bound",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "禁止公开原生会话 ID"
+    },
+    {
+      "type": "run.input_accepted",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "保留启动证据，避免生成重复的 UI 开始"
+    },
+    {
+      "type": "run.native_ended",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "保留原生结果，不提前判定清理完成"
+    },
+    {
+      "type": "run.closed",
+      "adapterBehavior": "mapped_or_filtered",
+      "draftType": "run.status",
+      "assertion": "核对 outcome 与 cleanup，准入错误映射安全原因，唯一关闭"
+    },
+    {
+      "type": "delegation.observed",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "delegation.observed",
+      "assertion": "只展示可验证父子关系，不派生调度行为"
+    },
+    {
+      "type": "capabilities.updated",
+      "adapterBehavior": "mapped_or_filtered",
+      "draftType": "run.capabilities",
+      "assertion": "需 runId。权限收窄后禁用对应操作"
+    },
+    {
+      "type": "session.state_observed",
+      "adapterBehavior": "no_draft",
+      "draftType": null,
+      "assertion": "无执行归属时不绑定最近的运行"
+    },
+    {
+      "type": "diagnostic",
+      "adapterBehavior": "mapped_or_filtered",
+      "draftType": "run.diagnostic",
+      "assertion": "只转换白名单中的特定严重度和错误码，不传原始详情"
+    },
+    {
+      "type": "input.receipt",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "input.receipt",
+      "assertion": "请求和 turn 对应，只处理一次，不把未确认当成功"
+    },
+    {
+      "type": "prompt.injection",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "prompt.injection",
+      "assertion": "按请求 ID 更新，不泄露插入正文"
+    },
+    {
+      "type": "diff.updated",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "diff.updated",
+      "assertion": "changeId 归并，重放不重复，权限过滤文件路径"
+    },
+    {
+      "type": "terminal.output",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "terminal.output",
+      "assertion": "delta 追加，snapshot 覆盖，处理截断和敏感数据"
+    },
+    {
+      "type": "run.options",
+      "adapterBehavior": "direct_or_filtered",
+      "draftType": "run.options",
+      "assertion": "只更新明确声明的选项，旧会话不被无关选项污染"
+    }
+  ]
+}

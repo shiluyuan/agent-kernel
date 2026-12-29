@@ -202,3 +202,51 @@ test("synchronous and asynchronous cancellation failures release the same sessio
     assert.equal(closes, 2);
   }
 });
+
+test("rotation revokes the whole generation before a synchronous abort handler can reopen", async () => {
+  const mux = createRouteMultiplexer({
+    profile: profile(), maxLanes: 2, createRoute: ({ lease }) => ({ request: () => lease.revision }),
+  });
+  const first = await mux.open({ executionId: "first" });
+  const second = await mux.open({ sessionId: "b", executionId: "second" });
+  let reopened, state;
+  first.signal.addEventListener("abort", () => {
+    state = [mux.size, second.state, mux.getLane(second.id)];
+    reopened = mux.open({ sessionId: "b", executionId: "second" });
+  });
+  await mux.rotate(profile("r2"));
+  assert.deepEqual(state, [0, "stale", null]);
+  const replacement = await reopened;
+  await second.close();
+  assert.equal(await replacement.request(), "r2");
+  await assert.rejects(mux.open({ sessionId: "c", executionId: "second" }),
+    { code: "RUNTIME_EXECUTION_EXISTS" });
+  await mux.rotate(profile("r2", "c"));
+  replacement.assertActive();
+  await mux.close();
+  await assert.rejects(mux.open(), { code: "RUNTIME_CLOSED" });
+});
+
+test("failed setup and binding release once, preserving unrelated reservations", async () => {
+  let attempts = 0, closed = 0;
+  const mux = createRouteMultiplexer({
+    profile: profile(), maxLanes: 1,
+    createRoute() {
+      if (++attempts === 1) throw Error("setup");
+      if (attempts === 2) return {
+        get request() { throw Error("binding"); },
+        close() { closed++; },
+      };
+      return { close() { closed++; } };
+    },
+  });
+  for (const message of ["setup", "binding"]) {
+    await assert.rejects(mux.open({ executionId: "same" }), { message });
+    assert.equal(mux.size, 0);
+  }
+  const lane = await mux.open({ executionId: "same" });
+  assert.throws(() => lane.cancel({ toString() { throw Error("bad reason"); } }), /bad reason/);
+  await assert.rejects(mux.open({ sessionId: "other" }), { code: "RUNTIME_BUSY" });
+  await mux.close();
+  assert.equal(closed, 2);
+});

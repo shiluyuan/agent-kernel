@@ -1,13 +1,18 @@
-// Compile the native host rules together with the existing low-level policy ABI.
+// Compile both profiles from the same Rust sources. Verify the entire pair
+// before replacing either local policy. Packages can still run independently.
 import { renameSync, writeFileSync } from "node:fs";
 import { buildWasm } from "./build-wasm.mjs";
-import { policyLayout } from "./policy-layout.mjs";
+import { checkPolicy, policyLayout, pairPolicies } from "./policy-layout.mjs";
 
-const { bytes, api } = buildWasm(policyLayout.node.kernel.crate, "decisions", 256);
+const profiles = {};
 for (const [name, { kernel }] of Object.entries(policyLayout)) {
   if (kernel.crate !== policyLayout.node.kernel.crate) throw Error("Inconsistent decision crate");
-  for (const method of kernel.required)
-    if (typeof api[method] !== "function") throw Error("Missing method " + method);
+  const { bytes, api } = buildWasm(kernel.crate, "decisions", 256, name);
+  checkPolicy(name, "kernel", api);
+  profiles[name] = bytes;
+}
+const pair = pairPolicies(profiles);
+for (const [name, bytes] of Object.entries(pair)) {
   const file = "bindings/" + name + "/kernel-policy.wasm";
   const temp = file + "." + process.pid;
   writeFileSync(temp, bytes);

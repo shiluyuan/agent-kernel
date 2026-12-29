@@ -54,3 +54,22 @@ test("portable evidence uses Rust UTF-8 byte limits, control checks and status b
   for (const status of ["__proto__", "constructor", ["passed"]])
     assert.throws(() => normalizeEvidence({ ...record, status }), /kind or status/);
 });
+
+test("invalid envelopes never serialize details and input map changes cannot add records mid-evaluation", () => {
+  let reads = 0;
+  const records = new Map();
+  const row = {
+    ...evidence("first", "passed"),
+    details: { toJSON() {
+      reads++;
+      records.set("added", evidence("added", "passed"));
+      return "valid";
+    } },
+  };
+  assert.throws(() => normalizeEvidence({ ...row, status: "invalid" }), /kind or status/);
+  assert.equal(reads, 0);
+  records.set("first", row);
+  const gate = { schemaVersion: 1, id: "review", requiredEvidence: ["first", "added"] };
+  assert.deepEqual(evaluateEvidenceGate(gate, records).missing, ["added"]);
+  assert.equal(reads, 1);
+});

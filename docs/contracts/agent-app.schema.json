@@ -1,0 +1,274 @@
+{
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "const": "agent.app/v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "profileRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "mcpRefs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "delivery": {
+            "enum": [
+              "instructions-only",
+              "native-required"
+            ]
+          },
+          "requiredTools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+            },
+            "uniqueItems": true,
+            "maxItems": 64
+          }
+        },
+        "required": [
+          "id",
+          "delivery",
+          "requiredTools"
+        ],
+        "additionalProperties": false
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "enum": [
+              "PreToolUse",
+              "PostToolUse",
+              "UserPromptSubmit"
+            ]
+          },
+          "handlerRef": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "event",
+          "handlerRef",
+          "timeoutMs"
+        ],
+        "additionalProperties": false
+      },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "delegation": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "managed",
+            "native-required"
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "maxDepth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+            },
+            "maxChildren": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxParallel": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 3600000
+            },
+            "tokenBudget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000000
+            },
+            "budgetMode": {
+              "type": "string",
+              "enum": [
+                "admission",
+                "hard"
+              ],
+              "default": "admission"
+            }
+          },
+          "required": [
+            "maxDepth",
+            "maxChildren",
+            "maxParallel",
+            "timeoutMs",
+            "tokenBudget"
+          ],
+          "additionalProperties": false
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "profileRef": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+                },
+                "uniqueItems": true,
+                "maxItems": 64
+              },
+              "skills": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+                },
+                "uniqueItems": true,
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "id",
+              "description",
+              "tools",
+              "skills"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "mode",
+        "limits",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "stream",
+          "system-prompt",
+          "approval",
+          "interaction",
+          "callback-tools",
+          "mcp",
+          "skills",
+          "image-input",
+          "native-resume",
+          "steer",
+          "prompt-injection",
+          "file-diffs",
+          "terminal-output",
+          "session-options"
+        ]
+      },
+      "maxItems": 14
+    },
+    "prefers": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "stream",
+          "system-prompt",
+          "approval",
+          "interaction",
+          "callback-tools",
+          "mcp",
+          "skills",
+          "image-input",
+          "native-resume",
+          "steer",
+          "prompt-injection",
+          "file-diffs",
+          "terminal-output",
+          "session-options"
+        ]
+      },
+      "maxItems": 14
+    }
+  },
+  "required": [
+    "apiVersion",
+    "id",
+    "version",
+    "profileRef"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent App manifest · proposed P0 · plan v1.4",
+  "description": "Design fixture only. Rust must additionally resolve registered references, files, capability and authorization constraints."
+}

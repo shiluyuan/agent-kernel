@@ -43,6 +43,13 @@ test("subpath imports and root exports share function identities", async () => {
 test("the publisher and the runtime agree on every required Wasm export", async () => {
   const { policyLayout } = await import("../scripts/policy-layout.mjs");
   for (const [binding, variants] of Object.entries(policyLayout)) {
+    const manifest = new URL("../bindings/" + binding + "/package.json", import.meta.url);
+    const { files } = JSON.parse(readFileSync(manifest, "utf8"));
+    assert.deepEqual(
+      files.filter(file => file.endsWith("-policy.wasm")).sort(),
+      Object.keys(variants).map(name => name + "-policy.wasm").sort(),
+      binding + " must ship exactly the active policies, even in a dirty build directory",
+    );
     for (const [name, { required }] of Object.entries(variants)) {
       const path = new URL("../bindings/" + binding + "/" + name + "-policy.wasm", import.meta.url);
       const module = new WebAssembly.Module(readFileSync(path));
@@ -51,4 +58,36 @@ test("the publisher and the runtime agree on every required Wasm export", async 
       for (const symbol of required) assert.equal(typeof api[symbol], "function", symbol);
     }
   }
+});
+
+test("paired Wasm profiles reject mismatches, duplicated roles and stale bodies", async () => {
+  const { checkPolicy, pairedPolicies } = await import("../scripts/policy-layout.mjs");
+  const load = role => readFileSync(new URL("../bindings/" + role + "/kernel-policy.wasm", import.meta.url));
+  const node = load("node"), host = load("host");
+  assert.ok(pairedPolicies(node, host));
+  assert.ok(!pairedPolicies(host, node));
+  assert.ok(!pairedPolicies(host, host));
+  assert.ok(!pairedPolicies(node, host.subarray(0, -1)));
+  for (const [name, bytes] of Object.entries({ node, host })) {
+    const module = new WebAssembly.Module(bytes);
+    const api = new WebAssembly.Instance(module).exports;
+    const [stamp] = WebAssembly.Module.customSections(module, "agent-kernel.pair.v1");
+    assert.equal(stamp.byteLength, 32);
+    checkPolicy(name, "kernel", api);
+    assert.throws(() => checkPolicy(name === "node" ? "host" : "node", "kernel", api), /profile|missing Rust policy export/);
+  }
+  node[100] ^= 1;
+  assert.ok(!pairedPolicies(node, host));
+});
+
+test("SDK preflight rejects a same-version Host without the selected adapter policy", async () => {
+  const { verifySdkPolicy } = await import("../scripts/component-versions.mjs");
+  const current = await import("../bindings/host/rust-policy.mjs");
+  verifySdkPolicy(current, { claude: true, dsh: true });
+  const old = {
+    ...current,
+    createDecider: name => name === "routing" ? () => ({}) : current.createDecider(name),
+  };
+  assert.throws(() => verifySdkPolicy(old, { claude: true }), /Claude/);
+  assert.throws(() => verifySdkPolicy(old, { dsh: true }), /DSH/);
 });

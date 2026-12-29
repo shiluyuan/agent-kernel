@@ -18,7 +18,9 @@ try {
 }
 ```
 
-多个服务实例共享数据库时使用 PostgreSQL。服务端安装 `pg`，通过服务端配置指定数据库。连接池由应用管理。首次连接会在当前 schema 下创建 `ak_host_v1_*` 表和索引，需有相应权限。建议为每个产品配置独立、受信任的 schema。如需隔离开发、测试和线上环境，应分别配置连接。
+Rust 维护[事务内的查询计划](../src/decisions/storage.rs)和[核心表结构](../src/decisions/storage/core-schema.sql)，Node 驱动绑定数据并执行事务。查询通过固定名称、数据库类型和参数个数选取。不要把业务正文、凭据或任意 SQL 文本作为计划输入。目录中的可见会话 ID 仅绑定在数据库参数中，空列表拒绝所有会话。升级或回退时须匹配 Host 包和随包提供的 Wasm。
+
+多个服务实例共享数据库时使用 PostgreSQL。工作区历史分页使用 PostgreSQL 12 起支持的 `NOT MATERIALIZED`，本轮验证使用 PostgreSQL 16。服务端安装 `pg`，通过服务端配置指定数据库。连接池由应用管理。首次连接会在当前 schema 下创建 `ak_host_v1_*` 表和索引，需有相应权限。建议为每个产品配置独立、受信任的 schema。如需隔离开发、测试和线上环境，应分别配置连接。
 
 ```js
 import { Pool } from "pg";

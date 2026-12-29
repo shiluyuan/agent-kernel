@@ -1,96 +1,46 @@
-import {
-  cleanups,
-  closeOutcomes,
-  drivers,
-  sourceError,
-  toolStatuses,
-} from "./protocol.generated.mjs";
+import { cleanups, closeOutcomes, sourceError, toolStatuses } from "./protocol.generated.mjs";
+import { controller, isRecord, wire } from "./runtime-connection.mjs";
 import { dataString, eventFacts, toolFacts } from "./event-scope.mjs";
-import { createDecider } from "./rust-policy.mjs";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
-const fields = ["input", "output", "cacheRead", "cacheWrite", "reasoning"];
-const backends = drivers.map((d) => d.backend);
-const optional = (value, limit) => (value == null ? null : dataString(value, limit));
-
-// Invalid non-strings must remain distinct from absent counts after JSON
-// serialization, including non-finite numbers, BigInts and object values.
-function counts(values) {
-  return Object.fromEntries(fields.map((key) => [key, optional(values?.[key], 64)]));
-}
-
-function prices(price) {
-  if (price == null) return null;
-  const { model, currency, version, perMillion } = price;
-  let rates = null;
-  if (perMillion && typeof perMillion === "object" && !Array.isArray(perMillion)) {
-    const keys = Object.keys(perMillion);
-    rates = keys.every((k) => fields.includes(k))
-      ? Object.fromEntries(keys.map((k) => [k, dataString(perMillion[k], 31)]))
-      : { invalid: false };
+// Include only Rust-declared fields. Missing counts, malformed values and
+// unrecognized rates must remain distinct, even for BigInt and NaN.
+function project(value, shape) {
+  if (typeof shape === "number") return dataString(value, shape);
+  if (Array.isArray(shape)) return shape.includes(value) ? value : null;
+  switch (shape) {
+    case "integer": return Number.isSafeInteger(value) ? value : null;
+    case "present": return value == null ? null : true;
+    case "optional": return value == null ? null : dataString(value);
+    case "count": return value == null ? null : dataString(value, 64);
+    case "outcomes": return typeof value === "string" && Object.hasOwn(closeOutcomes, value) ? value : null;
+    case "cleanups": return cleanups.includes(value) ? value : null;
   }
-  return {
-    model: dataString(model),
-    currency: dataString(currency, 3),
-    version: dataString(version, 64),
-    perMillion: rates,
-  };
+  if (!isRecord(value)) return null;
+  if (shape === "rates") {
+    const keys = Object.keys(value);
+    if (keys.some(key => !wire().telemetry.rates.includes(key))) return { invalid: false };
+    return Object.fromEntries(keys.map(key => [key, dataString(value[key], 31)]));
+  }
+  const result = {};
+  for (const [key, field] of Object.entries(shape)) result[key] = project(value[key], field);
+  return result;
 }
 
-function usage(data) {
-  const raw = data.counts;
-  return {
-    observationId: dataString(data.observationId),
-    revision: Number.isSafeInteger(data.revision) ? data.revision : null,
-    model: optional(data.model),
-    mode: dataString(data.mode, 16),
-    scope: dataString(data.scope, 16),
-    counts:
-      raw && typeof raw === "object" && !Array.isArray(raw)
-        ? {
-            ...counts(raw),
-            contextUsed: raw.contextUsed != null ? true : null,
-            contextLimit: raw.contextLimit != null ? true : null,
-          }
-        : null,
-  };
-}
-
-// Allowlisted facts only. Even valid assistant text, tool arguments and
-// diagnostic bodies stay outside the telemetry module.
-function project(event) {
+function facts(event, schema, type) {
   if (event.scope !== "run") return;
-  const { data, type } = event;
-  switch (type) {
-    case "execution.prepared":
-      return { backend: backends.includes(data.backend) ? data.backend : null };
-    case "message.delta":
-    case "message.completed":
-      return {
-        assistant: data.role === "assistant",
-        text: typeof data.text === "string" && data.text.length > 0,
-        nonblank: typeof data.text === "string" && /\S/.test(data.text),
-        final: data.phase == null || data.phase === "final_answer",
-      };
-    case "tool.started":
-    case "tool.completed":
-      return toolFacts(event);
-    case "diagnostic":
-      return {
-        severity: ["info", "warning", "error"].includes(data.severity) ? data.severity : null,
-      };
-    case "usage.observed":
-      return { usage: usage(data) };
-    case "run.closed":
-      return {
-        outcome:
-          typeof data.outcome === "string" && Object.hasOwn(closeOutcomes, data.outcome)
-            ? data.outcome
-            : null,
-        cleanup: cleanups.includes(data.cleanup) ? data.cleanup : null,
-      };
+  const shape = schema.events[type], data = event.data;
+  if (shape === "tool") return toolFacts(event);
+  if (shape === "usage") return { usage: project(data, schema.usage) };
+  if (shape === "message") {
+    const { role, text, phase } = data;
+    return {
+      assistant: role === "assistant", text: typeof text === "string" && text.length > 0,
+      nonblank: typeof text === "string" && /\S/.test(text), final: phase == null || phase === "final_answer",
+    };
   }
+  if (shape) return project(data, shape);
 }
 
 async function measure(decide, model, fn, signal) {
@@ -129,15 +79,12 @@ async function measure(decide, model, fn, signal) {
 export function createKernelTelemetry(options = {}) {
   const createdAt = performance.now();
   const { startedAtMs, model, price, sessionBaseline } = options;
-  if (startedAtMs !== undefined && (!Number.isFinite(startedAtMs) || startedAtMs < 0))
-    throw new TypeError("Invalid host start time");
-  const decide = createDecider("telemetry");
-  const result = decide("init", {
-    model: optional(model),
-    price: prices(price),
-    sessionBaseline: counts(sessionBaseline),
-  });
-  if (result !== true) throw new TypeError(result);
+  const schema = wire().telemetry;
+  const decide = controller("telemetry");
+  const validTime = startedAtMs === undefined || (Number.isFinite(startedAtMs) && startedAtMs >= 0);
+  const init = validTime ? project({ model, price, sessionBaseline }, schema.init) : {};
+  if (price != null && init.price === null) init.price = false;
+  decide("trace", { ...init, started: validTime ? startedAtMs : false });
   const traceId = randomUUID();
 
   function observe(event, atMs, origin) {
@@ -146,32 +93,16 @@ export function createKernelTelemetry(options = {}) {
     // Validate the generated protocol vocabulary here. Rust pins the lease
     // on admission, including a session event that precedes the first run.
     const invalid = sourceError(event, event);
-    if (invalid === "scope")
-      throw new RangeError("Different execution lease or invalid event scope");
+    if (invalid === "scope") throw RangeError(schema.scopeError);
     if (invalid) throw new TypeError("Invalid runtime event " + invalid);
-    const outcome = decide("observe", {
-      ...eventFacts(event),
+    const envelope = eventFacts(event);
+    return decide("traceEvent", {
+      ...envelope,
       at: atMs,
       origin,
-      executionId: dataString(event.executionId),
-      epoch: dataString(event.epoch),
-      sessionId: dataString(event.sessionId),
-      runId: optional(event.runId),
-      ...project(event),
+      ...project(event, schema.identity),
+      ...facts(event, schema, envelope.type),
     });
-    switch (outcome) {
-      case "scope":
-        throw new RangeError("Different execution lease or invalid event scope");
-      case "gap":
-        throw new RangeError("Missing runtime event");
-      case "closed":
-        throw new RangeError("Event after run.closed");
-      case true:
-      case false:
-        return outcome;
-      default:
-        throw new TypeError("Invalid runtime event or time");
-    }
   }
 
   function wrap({ commitEvent, invokeTool }) {

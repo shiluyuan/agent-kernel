@@ -1,6 +1,6 @@
 import { bindSource, validateSource } from "./event-scope.mjs";
-import { openRuntime } from "./runtime-connection.mjs";
-import { spawn } from "node:child_process";
+import { policy } from "./rust-policy.mjs";
+import { checked, openRuntime, spawnWorker, wire } from "./runtime-connection.mjs";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { dispatchHostTool } from "./host-tool.mjs";
@@ -32,22 +32,12 @@ export async function createKernelClient({
 }) {
   if (typeof commitEvent !== "function")
     throw Error("A durable commitEvent callback is required");
-  if (!Number.isSafeInteger(requestTimeoutMs) ||
-      requestTimeoutMs < 1 || requestTimeoutMs > 2147483647)
-    throw RangeError("requestTimeoutMs must be a positive timer duration");
-  if (
-    !Number.isSafeInteger(closeTimeoutMs) ||
-    closeTimeoutMs < 1 ||
-    closeTimeoutMs > 2147483647
-  )
-    throw RangeError("closeTimeoutMs must be a positive timer duration");
-  if (
-    toolTimeoutMs !== undefined &&
-    (!Number.isSafeInteger(toolTimeoutMs) || toolTimeoutMs < 1 || toolTimeoutMs > 86400000)
-  )
-    throw RangeError("toolTimeoutMs must be between 1 and 86400000");
+  const durations = [requestTimeoutMs, closeTimeoutMs];
+  if (toolTimeoutMs !== undefined) durations.push(toolTimeoutMs);
+  checked("timeouts", durations.map(v => Number.isSafeInteger(v) ? v : null));
+  const contract = wire();
   if (runtimeProfile !== undefined) {
-    if (runtimeSpec !== undefined || runtimeOwnerId !== undefined || runtimeActorId !== undefined || runtimeRevision !== undefined)
+    if ([runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision].some(v => v !== undefined))
       throw Error("Use runtimeProfile instead of individual runtime identity fields");
     ({ runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision } =
       runtimeProfileOptions(runtimeProfile));
@@ -57,63 +47,37 @@ export async function createKernelClient({
   const callbacks = new Map();
   const child = runtimePool ? await openRuntime(runtimePool, {
     binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
-  }) : spawn(binary, ["serve", "--stdio", "--config", config], {
-    stdio: ["pipe", "pipe", "ignore"],
-    env,
-  });
+  }) : spawnWorker(binary, config, env);
   const pending = new Map();
-  const inputReceipts = new Map(),
-    receiptWaiters = new Set();
-  function settleWaiters() {
-    for (const waiter of receiptWaiters) {
-      const state = inputReceipts.get(waiter.key);
-      if (state || finished || failure)
-        waiter.resolve({ state: state ?? "unconfirmed" });
-    }
+  const receipts = new Map(), waiting = new Map();
+  const receiptKey = (turn, id) => JSON.stringify([turn, id]);
+  function settleReceipts() {
+    for (const listeners of waiting.values())
+      for (const resolve of listeners) resolve({ state: "unconfirmed" });
+    waiting.clear();
   }
+
   async function steerAndWait(expectedTurnId, input, clientRequestId) {
-    await request("run.steer", {
-      ...lease,
-      expectedTurnId,
-      input,
-      clientRequestId,
-    });
-    const key = JSON.stringify([expectedTurnId, clientRequestId]);
-    if (inputReceipts.has(key)) return { state: inputReceipts.get(key) };
+    await controls.steer(expectedTurnId, input, clientRequestId);
+    const key = receiptKey(expectedTurnId, clientRequestId);
+    if (receipts.has(key)) return { state: receipts.get(key) };
     if (finished || failure) return { state: "unconfirmed" };
-    let waiter, timer;
-    try {
-      return await new Promise((resolve) => {
-        waiter = { key, resolve };
-        receiptWaiters.add(waiter);
-        timer = setTimeout(
-          () => resolve({ state: "unconfirmed" }),
-          requestTimeoutMs,
-        );
-      });
-    } finally {
+    const { promise, resolve } = Promise.withResolvers();
+    const listeners = waiting.get(key) ?? new Set();
+    waiting.set(key, listeners);
+    listeners.add(resolve);
+    const timer = setTimeout(() => resolve({ state: "unconfirmed" }), requestTimeoutMs);
+    try { return await promise; }
+    finally {
       clearTimeout(timer);
-      receiptWaiters.delete(waiter);
+      listeners.delete(resolve);
+      if (!listeners.size) waiting.delete(key);
     }
   }
-  let next = 0,
-    consumed = 0n,
-    acknowledged = 0n,
-    closePromise,
-    chain = Promise.resolve(),
-    lease,
-    binding,
-    closing = false,
-    starting,
-    watchdog,
-    started = false,
-    finished = false,
-    failure;
-  let done, fail;
-  const completion = new Promise((yes, no) => {
-    done = yes;
-    fail = no;
-  });
+  let next = 0, consumed = 0n, acknowledged = 0n, chain = Promise.resolve();
+  let lease, binding, starting, closePromise, watchdog, failure;
+  let started = false, finished = false;
+  const { promise: completion, resolve: done, reject: fail } = Promise.withResolvers();
   completion.catch(() => {});
   const exited = once(child, "close").catch(() => {});
   function interruptTransport() {
@@ -126,6 +90,10 @@ export async function createKernelClient({
     exited.then(() => clearTimeout(fallback));
   }
   const frames = child.frames ?? stdioFrames(child);
+  function check(spec) {
+    if (closePromise) throw Error("Kernel client is closing");
+    child.check?.(spec);
+  }
   const fatal = (e) => {
     if (failure) return;
     failure = e instanceof Error ? e : Error(String(e));
@@ -136,7 +104,7 @@ export async function createKernelClient({
     pending.clear();
     tools.abort(failure);
     lifetime.abort(failure);
-    settleWaiters();
+    settleReceipts();
     fail(failure);
     frames.end();
   };
@@ -154,40 +122,38 @@ export async function createKernelClient({
       frames.write({ jsonrpc: "2.0", id, method, params }).catch(fatal);
     });
   }
-  function owns(v) {
-    return (
-      lease && lease.executionId === v.executionId && lease.epoch === v.epoch
-    );
-  }
+  const owns = v => lease && lease.executionId === v.executionId && lease.epoch === v.epoch;
   function receive(frame) {
     if (frame.jsonrpc !== "2.0") throw Error("Invalid worker frame");
     if (frame.method === "runtime.event") {
       const event = frame.params;
       if (!owns(event)) throw Error("Unexpected worker lease");
       const seq = validateSource(event, binding);
-      if (event.type === "run.closed") tools.abort();
+      // A store callback can mutate its input. Pin only terminal facts and
+      // steering receipts before crossing that boundary, never clone deltas.
+      const terminal = event.type === "run.closed" && structuredClone(event);
+      const receipt = event.type === "input.receipt" && structuredClone(event.data);
+      if (terminal) tools.abort();
       chain = chain
         .then(async () => {
           if (failure) return;
-          if (seq > consumed + 1n) throw Error("Gap in runtime event stream");
+          const next = policy().event_sequence(seq, consumed, false);
+          if (!next) throw Error("Gap in runtime event stream");
           // Call the store even on replay. It must compare content for an existing source key.
           await commitEvent(event, lifetime.signal);
           if (failure) return;
-          consumed = consumed > seq ? consumed : seq;
+          if (next === 2) consumed = seq;
           await request("events.ack", { ...lease, through: String(consumed) });
           acknowledged = consumed;
-          if (event.type === "input.receipt") {
-            const { nativeTurnId, clientRequestId, state } = event.data;
-            inputReceipts.set(
-              JSON.stringify([nativeTurnId, clientRequestId]),
-              state,
-            );
-            settleWaiters();
+          if (receipt) {
+            const key = receiptKey(receipt.nativeTurnId, receipt.clientRequestId);
+            receipts.set(key, receipt.state);
+            for (const resolve of waiting.get(key) ?? []) resolve({ state: receipt.state });
           }
-          if (event.type === "run.closed" && !finished) {
+          if (terminal && !finished) {
             finished = true;
-            settleWaiters();
-            done(event);
+            settleReceipts();
+            done(terminal);
           }
         })
         .catch(fatal);
@@ -225,20 +191,16 @@ export async function createKernelClient({
       r.reject(e);
     } else r.resolve(frame.result);
   }
-  (async () => {
-    await frames.read(receive);
-    if (!closing || pending.size)
+  frames.read(receive).then(() => {
+    if (!closePromise || pending.size)
       throw Error("Kernel exited before shutdown completed");
-  })().catch(fatal);
+  }).catch(fatal);
   try {
-    const hello = { versions: [1], requiredFeatures: ["durable-ack"] };
-    try {
-      await request("kernel.initialize", { ...hello, optionalFeatures: ["tool-cancel"] });
-    } catch (error) {
-      // Older v1 workers reject the new member before binding the connection.
+    const [hello, legacy] = contract.initialize;
+    await request("kernel.initialize", hello).catch(error => {
       if (error.kind !== "invalid_params") throw error;
-      await request("kernel.initialize", hello);
-    }
+      return request("kernel.initialize", legacy);
+    });
   } catch (e) {
     fatal(e);
     // Preserve the request deadline even if a failed worker ignores EOF.
@@ -246,24 +208,32 @@ export async function createKernelClient({
     interruptTransport();
     throw e;
   }
+  // The wire contract is public. Model inputs, credentials and identifiers
+  // are bound locally only after the exact worker method has been selected.
+  const controls = {};
+  for (const [name, [method, scope, fields, fallback]] of Object.entries(contract.calls)) {
+    controls[name] = (...args) => {
+      if (scope === "query") return request(method, args[0]);
+      const params = scope === "scope" ? { ...args.shift() } : scope === "plain" ? {} : { ...lease };
+      if (args[0] === undefined) args[0] = fallback;
+      fields.forEach((field, i) => { params[field] = args[i]; });
+      if (scope === "command" && params.clientRequestId === undefined) params.clientRequestId = randomUUID();
+      return request(method, params);
+    };
+  }
   return {
-    pid: child.pid,
-    completion,
-    catalog: (policyRef, workspaceRef) =>
-      request("kernel.catalog", { policyRef, workspaceRef }),
-    getExtension: (scope, id) => request("extensions.get", { ...scope, id }),
-    getSkill: (query) => request("extensions.skill", query),
-    listExtensions: (query) => request("extensions.list", query),
-    applyExtension: (scope, expectedRevision, change) =>
-      request("extensions.apply", { ...scope, expectedRevision, change }),
+    pid: child.pid, completion, ...controls, steerAndWait,
+    async cancel(...args) {
+      const reply = await controls.cancel(...args);
+      tools.abort();
+      return reply;
+    },
     async preview(spec) {
-      if (closing) throw Error("Kernel client is closing");
-      child.check?.(spec);
+      check(spec);
       return request("run.preview", spec);
     },
     async start(spec) {
-      if (closing) throw Error("Kernel client is closing");
-      child.check?.(spec);
+      check(spec);
       binding = bindSource(binding, spec);
       lease = { executionId: binding.executionId, epoch: binding.epoch };
       // Rust enforces the execution deadline. An unresponsive worker may
@@ -283,53 +253,12 @@ export async function createKernelClient({
       started = true;
       return ack;
     },
-    replay: (after = "0") => request("events.replay", { ...lease, after }),
-    async injectPrompt(input, clientRequestId = randomUUID()) {
-      return request("run.inject", {
-        ...lease,
-        input,
-        clientRequestId,
-      });
-    },
-    steerAndWait,
-    steer: (expectedTurnId, input, clientRequestId) =>
-      request("run.steer", {
-        ...lease,
-        expectedTurnId,
-        input,
-        clientRequestId,
-      }),
-    cancel: (scope = "turn", clientRequestId = randomUUID()) =>
-      request("run.cancel", { ...lease, scope, clientRequestId }).then((reply) => {
-        tools.abort();
-        return reply;
-      }),
-    answer: (requestId, answers, clientRequestId = randomUUID()) =>
-      request("interaction.answer", {
-        ...lease,
-        requestId,
-        answers,
-        clientRequestId,
-      }),
-    resolveApproval: (requestId, optionId, clientRequestId = randomUUID()) =>
-      request("approval.resolve", {
-        ...lease,
-        requestId,
-        optionId,
-        clientRequestId,
-      }),
     close() {
       if (closePromise) return closePromise;
-      closing = true;
-      tools.abort();
       let timer;
       const deadline = new Promise((_, reject) => {
         timer = setTimeout(() => {
-          const error = new KernelCloseTimeoutError(
-            lease,
-            consumed,
-            acknowledged,
-          );
+          const error = new KernelCloseTimeoutError(lease, consumed, acknowledged);
           fatal(error);
           interruptTransport();
           reject(error);
@@ -340,11 +269,7 @@ export async function createKernelClient({
           // A start already written to the worker may still be awaiting its receipt.
           await starting?.catch(() => {});
           if (started && !finished && !failure) {
-            await request("run.cancel", {
-              ...lease,
-              scope: "session",
-              clientRequestId: randomUUID(),
-            });
+            await controls.cancel("session");
             await completion;
           }
           await chain;
@@ -359,6 +284,7 @@ export async function createKernelClient({
       closePromise = Promise.race([deadline, shutdown()]).finally(() =>
         clearTimeout(timer),
       );
+      tools.abort();
       return closePromise;
     },
   };

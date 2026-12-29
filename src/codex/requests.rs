@@ -1,9 +1,9 @@
-use crate::session::Session;
+use crate::driver::Connection;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 pub(super) async fn reverse(
-    s: &Session,
+    s: &Connection,
     method: &str,
     id: &Value,
     p: &Value,

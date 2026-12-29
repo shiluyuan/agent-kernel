@@ -91,6 +91,24 @@ fn receipt_policy(arg: &Value) -> Option<(u32, u32, u32)> {
     Some((num("timeoutMs")?, num("maxAttempts")?, num("backoffMs")?))
 }
 
+// Keep both direct tool recovery and supervisor reconciliation on one lease
+// schedule. A missing field selects a default. Invalid fields never do.
+fn policy(mut arg: Value) -> Value {
+    for (key, value) in [("timeoutMs", 5000), ("maxAttempts", 2), ("backoffMs", 200)] {
+        if arg.get(key).is_none() {
+            arg[key] = value.into();
+        }
+    }
+    let Some((timeout, attempts, backoff)) = receipt_policy(&arg) else {
+        return Value::Null;
+    };
+    let lease = receipt_lease(timeout, attempts, backoff);
+    if lease == 0 {
+        return Value::Null;
+    }
+    json!({"timeoutMs":timeout,"maxAttempts":attempts,"backoffMs":backoff,"leaseMs":lease})
+}
+
 fn retry(arg: &Value) -> Result<Value> {
     let now = clock(&arg["now"])?;
     let (timeout, attempts, backoff) =
@@ -119,7 +137,12 @@ fn retry(arg: &Value) -> Result<Value> {
         cooldown - now,
         clock(&arg["expires"])? - now,
     );
-    Ok(json!({"delay":delay,"cooldown":cooldown}))
+    let warning = if arg["timeout"] == true {
+        "receipt_timeout"
+    } else {
+        "receipt_unavailable"
+    };
+    Ok(json!({"delay":delay,"cooldown":cooldown,"warning":warning}))
 }
 
 fn ticket(arg: &Value) -> &'static str {
@@ -183,7 +206,26 @@ fn verifies(arg: &Value) -> bool {
 
 pub fn call(op: &str, arg: Value) -> Result<Value> {
     Ok(match op {
+        "payload" => {
+            // Only a verified success may retain private output. A missing
+            // archive never changes a known disposition into a retry.
+            let (bytes, succeeded, archive): (u64, bool, bool) = serde_json::from_value(arg)?;
+            match (bytes, succeeded, archive) {
+                (0..=524_288, _, _) => "inline",
+                (_, true, true) => "archive",
+                _ => "unavailable",
+            }
+            .into()
+        }
         "failure" => failure(&arg)?,
+        "policy" if arg.is_object() => policy(arg),
+        "visit" => {
+            if arg["role"].is_null() {
+                reservation(&arg).into()
+            } else {
+                inspection(&arg).into()
+            }
+        }
         "modelOptions" => valid_options(&arg).into(),
         "model" => model(&arg)?,
         "receiptLease" => receipt_policy(&arg)
@@ -208,6 +250,34 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_payloads_require_both_success_and_an_archive() {
+        for (succeeded, store) in [(false, true), (true, false), (false, false), (true, true)] {
+            let disposition = |n| call("payload", json!([n, succeeded, store])).unwrap();
+            assert_eq!(disposition(512 * 1024), "inline");
+            assert_eq!(
+                disposition(512 * 1024 + 1),
+                if succeeded && store {
+                    "archive"
+                } else {
+                    "unavailable"
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn default_policy_and_followers_have_no_implicit_retry_authority() {
+        assert_eq!(policy(json!({}))["leaseMs"], receipt_lease(5000, 2, 200));
+        for invalid in [json!(false), json!(0), json!(4294967297_u64)] {
+            assert!(policy(json!({"timeoutMs":invalid})).is_null());
+        }
+        let mut facts = json!({"pending":true,"active":false,"token":false});
+        assert_eq!(call("visit", facts.clone()).unwrap(), "leader");
+        facts["role"] = json!("wait");
+        assert_eq!(call("visit", facts).unwrap(), "unknown");
+    }
 
     #[test]
     fn operator_cooldown_preserves_longer_retry_after() {

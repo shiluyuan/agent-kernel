@@ -53,6 +53,11 @@ impl Managed {
                 command.env("AGENT_KERNEL_RUNTIME_POOL", "1");
             }
         }
+        Self::spawn_command(command)
+    }
+    // Explicit probes have an isolated HOME and no inherited environment.
+    // Keep process group creation and verified teardown identical.
+    pub(crate) fn spawn_command(mut command: Command) -> Result<(Self, Pipes)> {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -198,7 +203,7 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
             )
             .await?;
             return match s.launch().spec.backend.as_str() {
-                "codex" => crate::codex::run(&s, rpc).await,
+                "codex" => crate::driver::run_codex(&s, rpc).await,
                 _ => crate::bridge::run(&s, rpc).await,
             };
         }
@@ -214,7 +219,7 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
             .await?;
         }
         match s.launch().spec.backend.as_str() {
-            "codex" => crate::codex::run(&s, crate::native::Native::new(pipes)).await,
+            "codex" => crate::driver::run_codex(&s, crate::native::Native::new(pipes)).await,
             "dsh" | "claude" | "bridge-v1" => {
                 crate::bridge::run(&s, crate::native::Native::new(pipes)).await
             }

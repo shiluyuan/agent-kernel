@@ -1,24 +1,35 @@
 // Loaded by the native Harness inside the execution's child process.
 export const name = "agent-kernel-host";
 export const inject = ["agents", "tools"];
-export async function apply(ctx) {
-  const port = Number(process.env.AGENT_KERNEL_DSH_PORT);
-  const token = process.env.AGENT_KERNEL_DSH_TOKEN;
-  if (!Number.isInteger(port) || !token) throw Error("Missing host bridge");
-  async function post(path, body, signal) {
-    const res = await fetch("http://127.0.0.1:" + port + "/" + path, {
+// Keep the three independent grants scoped to their own loopback ports.
+// Only JSON requests carry a body. A receipt may return an empty response.
+function transport(env, suffix = "") {
+  const name = "AGENT_KERNEL_DSH" + suffix;
+  const port = Number(env[name + "_PORT"]);
+  const token = env[name + "_TOKEN"];
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
+    throw Error("Invalid kernel host bridge");
+  const authorization = "Bearer " + token;
+  return async (path, body, signal, receipt = false) => {
+    const res = await fetch(`http://127.0.0.1:${port}/${path}`, {
       method: "POST",
-      headers: {
-        authorization: "Bearer " + token,
-        "content-type": "application/json",
-      },
+      headers: body ? { authorization, "content-type": "application/json" } : { authorization },
       redirect: "error",
       body: JSON.stringify(body),
       signal,
     });
     if (!res.ok) throw Error("Kernel host request failed");
-    return res.json();
-  }
+    if (!receipt) return res.json();
+    await res.body?.cancel();
+  };
+}
+
+function message(id, text, kind) {
+  return { id, role: "user", source: { kind }, content: [{ type: "text", text }] };
+}
+
+export async function apply(ctx) {
+  const post = transport(process.env);
   const { tools, stream, pooled } = await post("catalog", {});
   const binding = pooled ? installCancellation(ctx, post) : () => undefined;
   if (stream) {
@@ -77,29 +88,11 @@ export async function apply(ctx) {
 // claimed its inbox. At the final boundary native steer wakes that same
 // turn, even when the previous model response contained no tool calls.
 export function installSteering(ctx, env) {
-  const port = Number(env.AGENT_KERNEL_DSH_STEER_PORT);
-  const token = env.AGENT_KERNEL_DSH_STEER_TOKEN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
-    throw Error("Invalid steering host");
+  const post = transport(env, "_STEER");
   let root;
   async function pull(boundary, signal) {
-    const response = await fetch(
-      `http://127.0.0.1:${port}/v1/steer/${boundary}`,
-      {
-        method: "POST",
-        headers: { authorization: "Bearer " + token },
-        redirect: "error",
-        signal,
-      },
-    );
-    if (!response.ok) throw Error("Steering host unavailable");
-    const items = await response.json();
-    return items.map(({ id, text }) => ({
-      id,
-      role: "user",
-      source: { kind: "user" },
-      content: [{ type: "text", text }],
-    }));
+    const items = await post("v1/steer/" + boundary, undefined, signal);
+    return items.map(({ id, text }) => message(id, text, "user"));
   }
   ctx.on("agent/pre-step", async ({ agent, signal }, next) => {
     root ??= agent;
@@ -120,51 +113,20 @@ export function installSteering(ctx, env) {
 // items without waking a run. They are acknowledged only after the provider
 // emits an assistant stream frame, which proves the model request was accepted.
 export function installPromptInjection(ctx, env, getKey = () => undefined, pooled = false) {
-  const port = Number(env.AGENT_KERNEL_DSH_INJECT_PORT);
-  const token = env.AGENT_KERNEL_DSH_INJECT_TOKEN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || !token)
-    throw Error("Invalid prompt injection host");
+  const post = transport(env, "_INJECT");
   let root;
   const pending = new WeakMap();
-  async function pull(agent, signal) {
-    const response = await fetch(`http://127.0.0.1:${port}/v1/inject/step`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + token,
-        "content-type": "application/json",
-      },
-      redirect: "error",
-      body: JSON.stringify({
-        sessionId: agent.session?.id,
-        ...(getKey(agent) ? { key: getKey(agent) } : {}),
-      }),
-      signal,
-    });
-    if (!response.ok) throw Error("Prompt injection host unavailable");
-    const items = await response.json();
+  async function pull(agent, key, signal) {
+    const items = await post("v1/inject/step", { sessionId: agent.session?.id, key }, signal);
     if (!Array.isArray(items)) throw Error("Invalid prompt injection batch");
-    return items.map((item) => ({
-      id: item.clientRequestId ?? item.id,
-      role: "user",
-      source: { kind: "injected" },
-      content: [{ type: "text", text: item.text }],
-    }));
+    return items.map((item) => message(item.clientRequestId ?? item.id, item.text, "injected"));
   }
-  async function acknowledge(agent, { key, items }) {
-    const response = await fetch(`http://127.0.0.1:${port}/v1/inject/apply`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + token,
-        "content-type": "application/json",
-      },
-      redirect: "error",
-      body: JSON.stringify({
-        sessionId: agent.session?.id,
-        ...(key ? { key } : {}),
-        clientRequestIds: items.map((item) => item.id),
-      }),
-    });
-    if (!response.ok) throw Error("Prompt injection acknowledgement failed");
+  function acknowledge(agent, { key, items }) {
+    return post("v1/inject/apply", {
+      sessionId: agent.session?.id,
+      key,
+      clientRequestIds: items.map((item) => item.id),
+    }, undefined, true);
   }
   async function flush(agent, key) {
     const batch = pending.get(agent);
@@ -185,7 +147,7 @@ export function installPromptInjection(ctx, env, getKey = () => undefined, poole
     const key = getKey(agent);
     if ((pooled ? !key : agent !== root) || decision.kind !== "enter") return decision;
     await flush(agent, key);
-    const batch = await pull(agent, signal);
+    const batch = await pull(agent, key, signal);
     const seen = new Set(decision.messages.map((message) => message.id));
     const extra = batch.filter((message) => message.id && !seen.has(message.id));
     if (extra.length) pending.set(agent, { key, items: extra });

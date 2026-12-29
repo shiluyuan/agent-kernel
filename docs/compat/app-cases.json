@@ -1,0 +1,54 @@
+{
+  "version": "agent.app/v1",
+  "purpose": "Synthetic compatibility and denial cases. No vendor authentication, data access or live model.",
+  "definitions": {
+    "hello": "examples/apps/hello",
+    "gewu": "examples/apps/gewu"
+  },
+  "interfaces": {
+    "rust": [
+      "AgentDefinition::load(root: impl AsRef<Path>) -> Result<AgentDefinition>",
+      "AppBuilder::new(definition: AgentDefinition) -> AppBuilder",
+      "async fn ResolvedApp::submit(&self, request_id: &str, input: &str) -> Result<String>",
+      "async fn ResolvedApp::invoke(&self, request_id: &str, role: Option<&str>, name: &str, args: Value) -> Result<Value>",
+      "async fn AgentApp::load(root: impl AsRef<Path>) -> Result<AgentApp>",
+      "async fn AgentApp::quickstart(&self, input: &str) -> Result<Receipt>",
+      "async fn AgentApp::start(&self, session: &str, request: &str, input: &str) -> Result<Run>",
+      "async fn AgentApp::events(&self, run: &Run, after: u64, wait: Duration) -> Result<Page>",
+      "async fn AgentApp::control(&self, run: &Run, command: &str, action: Value) -> Result<Value>",
+      "async fn AgentApp::result(&self, run: &Run) -> Result<Receipt>",
+      "async fn AgentApp::close(self) -> Result<()>"
+    ],
+    "typescript": [
+      "AgentApp.load(root: string, options?: ManagedOptions): Promise<AgentApp>",
+      "app.quickstart(input: string, options?: { signal?: AbortSignal }): Promise<Receipt>",
+      "app.start(sessionId: string, request: { requestId: string, input: string, signal?: AbortSignal }): Promise<Run>",
+      "run.events(after?: number): AsyncIterableIterator<ManagedEvent>",
+      "run.cancel(commandId?: string): Promise<Record<string, unknown>>",
+      "run.result(): Promise<Receipt>",
+      "app.close(): Promise<void>"
+    ],
+    "python": [
+      "await AgentApp.load(root: PathLike, *, binary: PathLike | None = None, db: PathLike | None = None, deployment: PathLike | None = None, sha256: str | None = None) -> AgentApp",
+      "await app.quickstart(input: str) -> Receipt",
+      "await app.start(session_id: str, *, request_id: str, input: str) -> Run",
+      "run.events(after: int | None = None) -> AsyncIterator[Event]",
+      "await run.cancel(*, command_id: str | None = None) -> dict[str, Any]",
+      "await run.result() -> Receipt",
+      "await app.close() -> None"
+    ]
+  },
+  "cases": [
+    {"id":"hello","app":"hello","input":"hi","expect":{"loopbackOnly":true,"modelCalls":0}},
+    {"id":"no-system-prompt","app":"gewu","backend":"acp-v1","expect":{"error":"unsupported_capability","businessInputs":0}},
+    {"id":"resource","app":"gewu","removeBinding":"query_metrics","expect":{"error":"BINDING_MISSING","calls":0}},
+    {"id":"delegate","app":"gewu","roles":["analyst","reviewer"],"expect":{"children":2,"thirdRejected":true}},
+    {"id":"delegate-denied","app":"gewu","role":"reviewer","tool":"query_metrics","expect":{"error":"POLICY_DENIED","calls":0}},
+    {"id":"receipt","app":"gewu","sameIdAndArguments":true,"expect":{"callbacks":1,"sameReceipt":true}},
+    {"id":"receipt-conflict","app":"gewu","sameIdDifferentArguments":true,"expect":{"error":"REQUEST_CONFLICT","newCalls":0}},
+    {"id":"cancel","app":"gewu","while":"running","expect":{"admitted":true,"waitForRetirement":true}},
+    {"id":"cancel-denied","app":"gewu","foreignHandle":true,"expect":{"admitted":false,"cancellations":0}},
+    {"id":"reconnect","app":"hello","after":1,"expect":{"exclusive":true,"newCalls":0}},
+    {"id":"reconnect-denied","app":"hello","foreignScope":true,"expect":{"events":0}}
+  ]
+}

@@ -1,118 +1,65 @@
 import { digest, fail, id, json, key, scope } from "./store-values.mjs";
+import { decide } from "./rust-policy.mjs";
 
-// Store only explicit, host-authorized JSON values. A raw tool result cannot
-// become shareable by putting a matching resource id in an answer.
-export const dataSchema = [
-  `CREATE TABLE IF NOT EXISTS ak_host_v1_results (
-    lease_key TEXT NOT NULL, resource_id TEXT NOT NULL, version TEXT NOT NULL,
-    name TEXT NOT NULL, media_type TEXT NOT NULL, bytes BIGINT NOT NULL,
-    shareable INTEGER NOT NULL, body TEXT NOT NULL,
-    PRIMARY KEY(lease_key,resource_id,version))`,
-  `CREATE INDEX IF NOT EXISTS ak_host_v1_run_lookup ON ak_host_v1_runs(run_id)`,
-];
+// File contents and credentials never enter a decision.
+export function deliveryPlan(op, facts) {
+  const plan = decide("delivery", op, facts);
+  if (plan.error) fail(plan.error);
+  return plan;
+}
 
 export function coordinates(ref) {
   if (!ref || typeof ref !== "object" || Array.isArray(ref)) fail();
-  const { resourceId, version } = ref;
-  return { resourceId: id(resourceId), version: id(version) };
+  return { resourceId: id(ref.resourceId), version: id(ref.version) };
 }
 
 export async function lookupRun(q, target, runId) {
-  const rows = await q(
-    `SELECT lease_key,status,execution_id,epoch FROM ak_host_v1_runs
-    WHERE owner_id=? AND session_id=? AND run_id=? LIMIT 2`,
-    ...scope(target),
-    id(runId, true),
-  );
+  const rows = await q.all("results.lookup", ...scope(target), id(runId, true));
   if (rows.length !== 1) fail("NOT_FOUND");
   return rows[0];
 }
 
-const where = " WHERE lease_key=? AND resource_id=? AND version=?";
-const fields = "resource_id,version,name,media_type,bytes,shareable";
-
-export async function readFile(
-  q,
-  token,
-  ref,
-  { shareable = false, includeBody = false } = {},
-) {
-  const { resourceId, version } = coordinates(ref);
-  const [row] = await q(
-    "SELECT " +
-      fields +
-      (includeBody ? ",body" : "") +
-      " FROM ak_host_v1_results" +
-      where,
-    token,
-    resourceId,
-    version,
-  );
-  if (!row || (shareable && !Number(row.shareable))) fail("NOT_FOUND");
+export function metadata(row) {
   return {
-    resourceId,
-    version,
+    resourceId: row.resource_id,
+    version: row.version,
     name: row.name,
     mediaType: row.media_type,
     bytes: Number(row.bytes),
-    ...(includeBody ? { content: JSON.parse(row.body) } : {}),
   };
+}
+
+export async function readFile(q, token, ref, { shareable = false, includeBody = false } = {}) {
+  const { resourceId, version } = coordinates(ref);
+  const row = await q.one("results.file", +includeBody, token, resourceId, version, +shareable);
+  if (!row) fail("NOT_FOUND");
+  const file = metadata(row);
+  if (includeBody) file.content = JSON.parse(row.body);
+  return file;
 }
 
 export function encodeFile(file) {
   const ref = coordinates(file);
   const { name, mediaType, content } = file;
-  if (
-    /[\x00-\x1f\x7f/\\]/.test(id(name)) ||
-    name === "." ||
-    name === ".." ||
-    !/^[\w.+-]+\/[\w.+-]+$/.test(id(mediaType))
-  )
-    fail();
+  deliveryPlan("file", [
+    name === "." || name === "..",
+    /[\x00-\x1f\x7f/\\]/.test(id(name)),
+    /^[\w.+-]+\/[\w.+-]+$/.test(id(mediaType)),
+  ]);
   const body = json(content);
-  return {
-    ...ref,
-    name,
-    mediaType,
-    body,
-    bytes: Buffer.byteLength(typeof content === "string" ? content : body),
-  };
+  const bytes = Buffer.byteLength(typeof content === "string" ? content : body);
+  return { ...ref, name, mediaType, body, bytes };
 }
 
+// An immutable replay must match even the shareability policy. Compare the
+// canonical bytes in the transaction without fetching a second copy into JS.
 export async function saveFile(q, token, file, shareable = true) {
-  const { name, mediaType, body, resourceId, version } = file;
-  const encodedBytes = Buffer.byteLength(body),
-    bytes = file.bytes ?? encodedBytes;
-  if (encodedBytes > 16 * 1024 * 1024) fail("TOO_LARGE");
-  const [row] = await q(
-    "SELECT " + fields + ",body FROM ak_host_v1_results" + where,
-    token,
-    resourceId,
-    version,
-  );
-  if (row) {
-    if (
-      row.body !== body ||
-      row.name !== name ||
-      row.media_type !== mediaType ||
-      Number(row.shareable) !== Number(shareable)
-    )
-      fail("CONFLICT");
-  } else {
-    await q(
-      `INSERT INTO ak_host_v1_results
-      (lease_key,resource_id,version,name,media_type,bytes,shareable,body)
-      VALUES(?,?,?,?,?,?,?,?)`,
-      token,
-      resourceId,
-      version,
-      name,
-      mediaType,
-      bytes,
-      Number(shareable),
-      body,
-    );
-  }
+  const { resourceId, version, name, mediaType, body } = file;
+  const size = Buffer.byteLength(body), bytes = file.bytes ?? size;
+  deliveryPlan("archive", size);
+  const fields = [token, resourceId, version, name, mediaType];
+  const saved = await q.one("results.save", ...fields, bytes, +shareable, body);
+  if (!saved && !(await q.one("results.matches", ...fields, +shareable, body))) fail("CONFLICT");
   return { resourceId, version, name, mediaType, bytes };
 }
 
@@ -120,39 +67,40 @@ export function unavailable(status) {
   return { status, output: { availability: "unavailable" } };
 }
 
+export function toolPayload(result, body, archive) {
+  const facts = [Buffer.byteLength(body), result.status === "succeeded", !!archive];
+  switch (decide("recovery", "payload", facts)) {
+    case "archive": return { large: true, body };
+    case "inline": return { result, body };
+    default: {
+      const fallback = unavailable(result.status);
+      return { result: fallback, body: json(fallback) };
+    }
+  }
+}
+
+// The only archive writer is the locked receipt transition, after validation.
 export async function saveToolOutput(q, lease, operationId, body) {
-  const { status } = JSON.parse(body);
-  if (status !== "succeeded") return unavailable(status);
-  // Preserve a verified outcome even if the content store fails. Do not catch
-  // failures of the outer receipt transaction or acknowledge an uncertain commit.
-  await q("SAVEPOINT ak_result_storage");
+  const status = "succeeded";
+  // A content failure cannot discard a verified outcome. Keep the outer
+  // receipt transaction authoritative and never suppress a rollback error.
+  await q.run("results.begin");
   let result;
   try {
     const token = key(lease);
-    const { resourceId, version, bytes } = await saveFile(
-      q,
-      token,
-      {
-        resourceId: "tool-" + digest([token, operationId]),
-        version: "1",
-        name: "result.json",
-        mediaType: "application/json",
-        body,
-      },
-      false,
-    );
-    result = {
-      status,
-      output: {
-        availability: "stored",
-        contentRef: { runId: lease.runId, resourceId, version },
-        bytes,
-      },
-    };
+    const { resourceId, version, bytes } = await saveFile(q, token, {
+      resourceId: "tool-" + digest([token, operationId]),
+      version: "1",
+      name: "result.json",
+      mediaType: "application/json",
+      body,
+    }, false);
+    const contentRef = { runId: lease.runId, resourceId, version };
+    result = { status, output: { availability: "stored", contentRef, bytes } };
   } catch {
-    await q("ROLLBACK TO SAVEPOINT ak_result_storage");
+    await q.run("results.rollback");
     result = unavailable(status);
   }
-  await q("RELEASE SAVEPOINT ak_result_storage");
+  await q.run("results.release");
   return result;
 }

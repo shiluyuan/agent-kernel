@@ -1,0 +1,36 @@
+[package]
+name = "agent-kernel-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[features]
+acp-v2 = ["agent-kernel/acp-v2"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+subtle = "2"
+agent-kernel = { path = "../.." }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "io-util", "io-std", "process", "signal", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+ryu-js = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_yaml = "0.9"
+yaml-rust2 = { version = "0.11", default-features = false }
+rustix = { version = "1", features = ["fs"] }
+jsonschema = { version = "0.66.1", default-features = false }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+tempfile = "3"
+
+[profile.dev]
+debug = 0

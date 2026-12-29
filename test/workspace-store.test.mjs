@@ -55,12 +55,16 @@ function fact(lease, i = 1) {
 }
 
 async function connect(t, kind) {
-  let open, path;
+  let open, path, execute;
   if (kind === "SQLite") {
     const dir = await mkdtemp(join(tmpdir(), "kernel-workspace-"));
     t.after(() => rm(dir, { recursive: true, force: true }));
     path = join(dir, "workspace.sqlite");
     open = () => openSqliteStore(path);
+    execute = sql => {
+      const db = new DatabaseSync(path);
+      try { db.exec(sql); } finally { db.close(); }
+    };
   } else {
     const { Pool } = await import(process.env.AGENT_HOST_TEST_PG_MODULE || "pg");
     const schema = "workspace_" + randomUUID().replaceAll("-", "");
@@ -77,15 +81,45 @@ async function connect(t, kind) {
     });
     await admin.query("CREATE SCHEMA " + schema);
     open = () => openPostgresStore(pool);
+    execute = sql => pool.query(sql);
   }
   const [a, b] = await Promise.all([open(), open()]);
   t.after(() => Promise.all([a.close(), b.close()]));
-  return { a, b, w: a.workspace, v: b.workspace, path };
+  return { a, b, w: a.workspace, v: b.workspace, path, execute };
 }
 
 for (const kind of process.env.AGENT_HOST_TEST_PG_URL
   ? ["SQLite", "PostgreSQL"]
   : ["SQLite"]) {
+  test(kind + " restores legacy queue ties, preserving another actor's slots and the revision fence", async t => {
+    const { a, b, execute } = await connect(t, kind);
+    const other = { ...here, actorId: "ben" };
+    for (const [who, requests] of [[here, ["a", "b", "c", "d"]], [other, ["x", "y"]]]) {
+      for (const clientRequestId of requests) {
+        await a.operations.enqueue(who, {
+          signature: clientRequestId, ttl: 86400000, body: { input: { text: clientRequestId } },
+          receipt: { clientRequestId, sessionId: who.sessionId, state: "queued" },
+        });
+      }
+    }
+    await execute("UPDATE ak_host_v1_operations SET created=CASE request_id WHEN 'd' THEN 105 WHEN 'y' THEN 110 ELSE 100 END");
+    await execute("DELETE FROM ak_host_v1_queue_clock");
+    const ops = b.operations;
+    const revision = await ops.queueRevision(here);
+    const change = { queueRequestId: "a", afterRequestId: "c", expectedQueueRevision: revision };
+    const moved = await ops.reorderQueued(here, change);
+    const order = items => items.map(r => [r.clientRequestId, r.createdAt]);
+    assert.deepEqual(order(moved.items), [["b", 100], ["c", 101], ["a", 102], ["d", 105]]);
+    assert.deepEqual(order(await ops.queued(other)), [["x", 103], ["y", 110]]);
+    await assert.rejects(a.operations.reorderQueued(here, change), { code: "CONFLICT" });
+    const back = await a.operations.reorderQueued(here, {
+      queueRequestId: "d", beforeRequestId: "b", expectedQueueRevision: moved.revision,
+    });
+    assert.deepEqual(order(back.items), [["d", 100], ["b", 101], ["c", 102], ["a", 105]]);
+    assert.deepEqual(order(await ops.queued(other)), [["x", 103], ["y", 110]]);
+    assert.ok(back.revision > moved.revision);
+  });
+
   test(
     kind +
       " isolates personal groups, revisions, cursors and read markers without moving live sessions on heartbeats",

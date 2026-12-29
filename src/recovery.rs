@@ -3,7 +3,7 @@
 mod file;
 pub use file::FileStore;
 
-use crate::{policy::contracts, protocol::Phase, wire};
+use crate::{decisions::ledger, policy::contracts, protocol::Phase, wire};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -118,33 +118,22 @@ impl<S: EventStore> RunLog<S> {
         }
         let kind = event["type"].as_str().context("type")?;
         let data = &event["data"];
-        let phase = self.state.phase.advance(kind, data)?;
-        if kind == "run.closed"
-            && let Some(native) = &self.state.native_outcome
-        {
-            ensure!(
-                crate::protocol::can_close(native, &data["outcome"]),
-                "runtime_outcome_conflict"
-            );
-        }
+        let phase = ledger::transition(
+            self.state.phase,
+            self.state.native_outcome.as_deref(),
+            kind,
+            data,
+        )?;
         let request = || data["requestId"].as_str().context("requestId");
         let call = || data["callId"].as_str().context("callId");
         let change = match kind {
-            "approval.requested" => {
+            "approval.requested" | "approval.resolved" | "approval.expired" => {
                 let id = request()?;
-                ensure!(
-                    contracts::approval_valid(true, self.state.pending_approvals.contains(id)),
-                    "approval_request_duplicate"
-                );
-                Change::Request(id)
-            }
-            "approval.resolved" | "approval.expired" => {
-                let id = request()?;
-                ensure!(
-                    contracts::approval_valid(false, self.state.pending_approvals.contains(id)),
-                    "approval_request_missing"
-                );
-                Change::Resolve(id)
+                if ledger::approval(kind, id, &self.state.pending_approvals)? {
+                    Change::Request(id)
+                } else {
+                    Change::Resolve(id)
+                }
             }
             "tool.started" => Change::Unresolved(call()?),
             "tool.completed" if data["status"] == "unknown" => Change::Unresolved(call()?),

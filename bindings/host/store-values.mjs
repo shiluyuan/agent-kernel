@@ -5,17 +5,18 @@ export function fail(code = "INVALID_INPUT") {
 }
 
 // Distinct keys must not collapse when converted to UTF-8 by the driver.
+export function validId(value, protocol = false) {
+  return typeof value === "string" && value.length <= 1024 && !!value.trim() &&
+    value.isWellFormed() && !value.includes("\0") &&
+    (protocol ? Array.from(value).length : Buffer.byteLength(value)) <= 512;
+}
 export function id(value, protocol = false) {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    !value.isWellFormed() ||
-    value.includes("\0") ||
-    value.length > 1024 ||
-    (protocol ? Array.from(value).length : Buffer.byteLength(value)) > 512
-  )
-    fail();
+  if (!validId(value, protocol)) fail();
   return value;
+}
+
+export function actor({ ownerId, actorId }) {
+  return [id(ownerId), id(actorId)];
 }
 
 export function scope({ ownerId, sessionId }) {
@@ -34,19 +35,11 @@ export function identity({ ownerId, sessionId, runId, executionId, epoch }) {
 
 export function json(value) {
   return JSON.stringify(value, (_, item) => {
-    if (
-      item === undefined ||
-      typeof item === "function" ||
-      typeof item === "symbol" ||
-      (typeof item === "number" && !Number.isFinite(item))
-    )
-      fail();
-    if (item && typeof item === "object" && !Array.isArray(item))
-      return Object.fromEntries(
-        Object.keys(item)
-          .sort()
-          .map((key) => [key, item[key]]),
-      );
+    const type = typeof item;
+    if (type === "undefined" || type === "function" || type === "symbol") fail();
+    if (type === "number" && !Number.isFinite(item)) fail();
+    if (item && type === "object" && !Array.isArray(item))
+      return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
     return item;
   });
 }
@@ -63,4 +56,8 @@ export function key(lease) {
 export function number(value) {
   if (!Number.isSafeInteger(value) || value < 0) fail();
   return value;
+}
+
+export function envelope(sessionId, runId, sequence, { type, data, createdAt }) {
+  return { version: 1, id: sessionId + "." + sequence, sessionId, sequence, runId, createdAt, type, data };
 }

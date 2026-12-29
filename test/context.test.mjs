@@ -310,3 +310,26 @@ test("SQLite context survives reopening, isolates all scope dimensions and rejec
   assert.deepEqual(store.load(scope).context.snapshot().memories, []);
   assert.equal(store.save(ctx.fork("other")), 1);
 });
+
+test("context scope and selection bounds are checked before inspecting memory keys", async () => {
+  const ctx = session(1);
+  ctx.remember("language", "中文");
+  const memoryKeys = ["language"];
+  let reads = 0;
+  memoryKeys[Symbol.iterator] = function* () {
+    reads++;
+    yield "language";
+  };
+  Object.defineProperty(memoryKeys, "0", {
+    get() {
+      reads++;
+      return "language";
+    },
+  });
+  await assert.rejects(ctx.prepare({ ...spec, sessionId: "other" }, { memoryKeys }), /outside context scope/);
+  await assert.rejects(ctx.prepare(spec, { memoryKeys, maxMessages: 0 }), /Invalid memory selection/);
+  await assert.rejects(ctx.prepare(spec, { memoryKeys }), TypeError);
+  assert.equal(reads, 0);
+  const prepared = await ctx.prepare(spec, { memoryKeys: ["language"] });
+  assert.equal(prepared.stats.memories, 1);
+});

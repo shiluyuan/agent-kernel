@@ -1,0 +1,774 @@
+{
+  "commit": "24af9f495540eb9a6107eb23fd17c481281e5f6c",
+  "columns": [
+    "files",
+    "bytes",
+    "lines"
+  ],
+  "files": [
+    {
+      "path": "bindings/gateway/exchange.mjs",
+      "sha": "c638afb4301ded3eaa0c63da1ac75d677301b767",
+      "bytes": 2281,
+      "lines": 73,
+      "group": "gateway"
+    },
+    {
+      "path": "bindings/gateway/index.mjs",
+      "sha": "1808bdcca38bab3c630f33b81a28a3fd4c931bb6",
+      "bytes": 1945,
+      "lines": 42,
+      "group": "gateway"
+    },
+    {
+      "path": "bindings/host/agent-turns.mjs",
+      "sha": "6ed2612f1f95ee2e70097857c98530ec6f4e97d9",
+      "bytes": 22305,
+      "lines": 686,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/answer-versions.mjs",
+      "sha": "a797956994780525d3b66308af2810f112e97c6b",
+      "bytes": 7657,
+      "lines": 220,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/capabilities.mjs",
+      "sha": "4697719a11c76d9f8f6e78cf32c0ae8c75f65d90",
+      "bytes": 7611,
+      "lines": 221,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/core.mjs",
+      "sha": "1557f69febe4703a675563f7a921f895e026519c",
+      "bytes": 12737,
+      "lines": 394,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/decisions.mjs",
+      "sha": "6b6d590db958958611c40e6f30f98554ffbe767a",
+      "bytes": 3268,
+      "lines": 87,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/go-session.mjs",
+      "sha": "5e29cb83d774179a0984f37cbbfc776013f7ed77",
+      "bytes": 6557,
+      "lines": 197,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/http.mjs",
+      "sha": "b7cf292f9fd66beb846880b01e3d61563ba8ada8",
+      "bytes": 6545,
+      "lines": 202,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/index.mjs",
+      "sha": "2faa1523eb862c5f9186eaa6c45113228d0a07ca",
+      "bytes": 661,
+      "lines": 19,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/long-context.mjs",
+      "sha": "5c34700fe24758e4cc62fd2268ed0e504ff40175",
+      "bytes": 3481,
+      "lines": 101,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/memory-bank.mjs",
+      "sha": "94774bbd2a000218b6f694d16afecc72e04dfe7e",
+      "bytes": 4415,
+      "lines": 117,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/memory.mjs",
+      "sha": "8c59f3801dd3d9a20650fb1af9561d06e378bd7d",
+      "bytes": 48,
+      "lines": 1,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/model-step.mjs",
+      "sha": "43d29c3c81a8552b4cededb9b4c3eb72ec67f3ae",
+      "bytes": 3127,
+      "lines": 89,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/native-resume.mjs",
+      "sha": "f22038924d0bacbc36eb0304902c6e01b51099d5",
+      "bytes": 7656,
+      "lines": 187,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/operations-injections.mjs",
+      "sha": "de3fa01bbdfd14480ceffb4ac1dc67718be24e6e",
+      "bytes": 7902,
+      "lines": 171,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/operations-queue.mjs",
+      "sha": "06fe9acae6ddc40a1e98ac4471869e5facb4ec0e",
+      "bytes": 8146,
+      "lines": 179,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/operations-record.mjs",
+      "sha": "3738bba7671a9af50055796a9490777e376627cc",
+      "bytes": 921,
+      "lines": 16,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/operations.mjs",
+      "sha": "4cdea28dc6301ac06dee6b6630780cbbe18dd7d4",
+      "bytes": 11493,
+      "lines": 266,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/preferences.mjs",
+      "sha": "886657ab85ec2140b4508565379464567d321c64",
+      "bytes": 4904,
+      "lines": 139,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/recall-terms.mjs",
+      "sha": "b15dddb591aef27f58dcef8c040c6118e705c3e0",
+      "bytes": 4655,
+      "lines": 80,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/recall.mjs",
+      "sha": "5ce9f1d7c350a55cecbe89a48d678c73184d920d",
+      "bytes": 3366,
+      "lines": 94,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/receipt-lookup.mjs",
+      "sha": "10c7b7fe617d1f343288d6c954d22f935256ba9f",
+      "bytes": 6608,
+      "lines": 210,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/receipt-policy.mjs",
+      "sha": "b407944ba6d7d29e14896d5c5d749924c82d6f90",
+      "bytes": 3334,
+      "lines": 92,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/results-data.mjs",
+      "sha": "08364b515d22749a7ec07c10ea9a9997a7c8d95d",
+      "bytes": 4481,
+      "lines": 158,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/results-shares.mjs",
+      "sha": "9225c4d801ace1326176a439492f6f44d95ae40b",
+      "bytes": 7788,
+      "lines": 242,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/results-tasks.mjs",
+      "sha": "a370a1360ed87d4f4ddf2bd9f5729e03bf500da3",
+      "bytes": 8650,
+      "lines": 246,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/results.mjs",
+      "sha": "bf56f8850db4312dcda8d7ef327d5e419670235a",
+      "bytes": 2815,
+      "lines": 94,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/single-agent.mjs",
+      "sha": "dab76e1199021f9a057b63c17e6e22415e83c29d",
+      "bytes": 10648,
+      "lines": 307,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/store-memories.mjs",
+      "sha": "a6b7c4d4747aec7799b35afec762125329ec73dd",
+      "bytes": 9127,
+      "lines": 259,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store-sql.mjs",
+      "sha": "79be5d5d2557474e0796ea04045583495e95eb80",
+      "bytes": 6622,
+      "lines": 161,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store-tools.mjs",
+      "sha": "d5cc252d800906dc1a698317d70ff8ddd97b594e",
+      "bytes": 4111,
+      "lines": 107,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store-values.mjs",
+      "sha": "aa797019154e5db964f821c3177660bc6229042e",
+      "bytes": 1736,
+      "lines": 66,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store-workspace-directory.mjs",
+      "sha": "f3a551935b45e1aeb2296c81dd73ce128745a1f9",
+      "bytes": 11557,
+      "lines": 327,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store-workspace-index.mjs",
+      "sha": "5c869b09d4f09b79379dcd5dd41898217fced3fc",
+      "bytes": 15690,
+      "lines": 442,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/store.mjs",
+      "sha": "35e95dcd7bea68ecc8c7d67a0533d48788b52864",
+      "bytes": 13974,
+      "lines": 391,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/supervisor-capabilities.mjs",
+      "sha": "aef615c1679a3e5af71de62fa93d3a7eb0b59808",
+      "bytes": 4054,
+      "lines": 107,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/supervisor-checks.mjs",
+      "sha": "868e588d7b63c84a4b3172fd1a7eb79b42d0bff7",
+      "bytes": 4040,
+      "lines": 123,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/supervisor-recovery.mjs",
+      "sha": "54212dc6219f504300e57557710c04a8959eb6c3",
+      "bytes": 4428,
+      "lines": 115,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/supervisor-store.mjs",
+      "sha": "f8dd8199a71655b3608c8aab16538a6eee3dfd2d",
+      "bytes": 10527,
+      "lines": 286,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/supervisor.mjs",
+      "sha": "d2bc44486eab06fed9badfc12bda45df58b3ed1f",
+      "bytes": 5707,
+      "lines": 154,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/tool-policy.mjs",
+      "sha": "67aa863aefa1d7d259dc70f1ec4822d2927ffd5b",
+      "bytes": 625,
+      "lines": 19,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/tools.mjs",
+      "sha": "e154fadc6addb8defb89e0761c107d70e999b049",
+      "bytes": 2976,
+      "lines": 78,
+      "group": "H1"
+    },
+    {
+      "path": "bindings/host/workspace-access.mjs",
+      "sha": "ddf14bc1adb6eb98aa18b72c8d3cfde1b0306fa7",
+      "bytes": 143,
+      "lines": 2,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/workspace-context.mjs",
+      "sha": "4c7300b2d3aecbe4e3e97297bf3b7d9707c10fa9",
+      "bytes": 7033,
+      "lines": 204,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/workspace-service.mjs",
+      "sha": "e5fc1b93dd764e9cd511f747632e65d037ba504c",
+      "bytes": 29571,
+      "lines": 838,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/workspace-store.mjs",
+      "sha": "c316823a8a2e576b7a049d9b1179904a67f8f32f",
+      "bytes": 8282,
+      "lines": 224,
+      "group": "host"
+    },
+    {
+      "path": "bindings/host/workspace-validation.mjs",
+      "sha": "83e3846ff18cc582a635b6a32968e03c23ab457a",
+      "bytes": 4040,
+      "lines": 134,
+      "group": "host"
+    },
+    {
+      "path": "bindings/node/agent-bundle.mjs",
+      "sha": "7d59106c62b57a326f14829fc243a3fa98aa4103",
+      "bytes": 9346,
+      "lines": 240,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/canonical-json.mjs",
+      "sha": "eefd8f0da935b56f2d4cf47b67f258b5c3789c16",
+      "bytes": 575,
+      "lines": 14,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/capability-registry.mjs",
+      "sha": "176b15a3899bcbc00f8823669fc8cf69e4609723",
+      "bytes": 3178,
+      "lines": 71,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/client.mjs",
+      "sha": "409d37f83e07a13bde7c7c01d31344fc83db3dc2",
+      "bytes": 12895,
+      "lines": 365,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/context-store.mjs",
+      "sha": "f427fd63a355987443cf394084bd72226b788caf",
+      "bytes": 11406,
+      "lines": 290,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/context.mjs",
+      "sha": "7f5fab6c6df815160874018c520d07ed5dcee10f",
+      "bytes": 8587,
+      "lines": 249,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/driver-spi.mjs",
+      "sha": "bc7e338075c43ce428598cdf282b95ee84640639",
+      "bytes": 8755,
+      "lines": 218,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/event-scope.mjs",
+      "sha": "7b3b964721ab9f671005aa7dccfa679618f07fa8",
+      "bytes": 1729,
+      "lines": 51,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/evidence-gates.mjs",
+      "sha": "4e707af6d6b38fee4828ff82813397fabf84f683",
+      "bytes": 5270,
+      "lines": 129,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/history-text.mjs",
+      "sha": "b2a98a7968209251687735e8c9a437ddcee4a8b0",
+      "bytes": 478,
+      "lines": 9,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/host-callback.mjs",
+      "sha": "c0e257db4d9f98388bb668672892d4385d652c70",
+      "bytes": 797,
+      "lines": 21,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/host-tool.mjs",
+      "sha": "ea4093d9827bed1d137879a77da5e03122d219e9",
+      "bytes": 1748,
+      "lines": 46,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/index.mjs",
+      "sha": "29cc5b5bc2e939c4d26e731bed319722debcb209",
+      "bytes": 1150,
+      "lines": 38,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/kernel-server.mjs",
+      "sha": "74b1b14bace9570bf719581b80192688d3499b1e",
+      "bytes": 3515,
+      "lines": 97,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/local-mcp/index.mjs",
+      "sha": "c28b736370d05ef592dbeceb72f07c877dff1971",
+      "bytes": 5091,
+      "lines": 171,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/local-mcp/policy.mjs",
+      "sha": "483b4472f6385199dc8d5227c538b42ba9d1976e",
+      "bytes": 5256,
+      "lines": 159,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/mcp-snapshot.mjs",
+      "sha": "ba0c663486f6b251b1ff7b15caac7e96bb925ef2",
+      "bytes": 8613,
+      "lines": 198,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/portable-transcript.mjs",
+      "sha": "db8a58f28a14fd70891444ec3dc4435d01144c5e",
+      "bytes": 4043,
+      "lines": 105,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/process-recorder.mjs",
+      "sha": "8966b4500b55c5910d6a03f434fd9ab5ec75a5b8",
+      "bytes": 1880,
+      "lines": 47,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/provider.mjs",
+      "sha": "169969d4ee252d503c558e8764435310edac31f5",
+      "bytes": 2435,
+      "lines": 56,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/public-summary.mjs",
+      "sha": "058a57a2cb862defb4e44bf79e5ac9a1ffb9352d",
+      "bytes": 1710,
+      "lines": 41,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/resource-manager.mjs",
+      "sha": "cbbfb5534489160dcb1835fabc52df76427b85bc",
+      "bytes": 5834,
+      "lines": 156,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-binding.mjs",
+      "sha": "bfe5c9b5779e0787f2f969765a86e46a32f8ed2d",
+      "bytes": 3565,
+      "lines": 88,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-connection.mjs",
+      "sha": "15a426918175ec5adbf0fb439be076bc0fec441d",
+      "bytes": 267,
+      "lines": 6,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-manager.mjs",
+      "sha": "8db5c5f5ffe49d4686c50d823211ffcd4c68c3c2",
+      "bytes": 16578,
+      "lines": 433,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-pool.mjs",
+      "sha": "62301c537146da47aa62a8ceb66d4bea17d68a0b",
+      "bytes": 19436,
+      "lines": 571,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-profile.mjs",
+      "sha": "048ace2a765158d940c348f1c6dd452791d39715",
+      "bytes": 4816,
+      "lines": 132,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/runtime-route.mjs",
+      "sha": "aff4276123a71a2b983594460afdb12c7374d30e",
+      "bytes": 14436,
+      "lines": 404,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/rust-policy.mjs",
+      "sha": "eda992d3fe2e839c313bb3c96755d8fc42a27899",
+      "bytes": 2144,
+      "lines": 54,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/server.mjs",
+      "sha": "0854caa8679430190a142cc700a8edab392b5577",
+      "bytes": 1877,
+      "lines": 49,
+      "group": "N1"
+    },
+    {
+      "path": "bindings/node/task-context/digest.mjs",
+      "sha": "1b6b625c2611db0f803ff6786e432493ab9f17cd",
+      "bytes": 1881,
+      "lines": 50,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/task-context/index.mjs",
+      "sha": "cddc99ca81453dc1b171cb2cde3988d7fa36f904",
+      "bytes": 2920,
+      "lines": 92,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/task-context/policy.mjs",
+      "sha": "8d2f3b19342c649b5d7e8e1025e54e220c10454d",
+      "bytes": 1154,
+      "lines": 32,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/task-context/recall.mjs",
+      "sha": "2d1fe2ef98c08a9af50fc942699923e8060d3d6c",
+      "bytes": 3320,
+      "lines": 109,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/task-context/statements.mjs",
+      "sha": "6268663296295abe504eefc983cd260e55b77661",
+      "bytes": 751,
+      "lines": 21,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/telemetry.mjs",
+      "sha": "a2cdc31f6808ff0c8020f0654180221580604600",
+      "bytes": 7137,
+      "lines": 213,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/worker-frames.mjs",
+      "sha": "3daba8e13e18433835849005b7ba79a31ce0aade",
+      "bytes": 2454,
+      "lines": 68,
+      "group": "node"
+    },
+    {
+      "path": "bindings/node/workflow-plan.mjs",
+      "sha": "c875e1ab560a3601901b5d9a874a35dd28b65533",
+      "bytes": 10665,
+      "lines": 213,
+      "group": "N2"
+    },
+    {
+      "path": "bindings/node/workflow.mjs",
+      "sha": "9b6f0f7fd77a0d471c136aa2c555f7bebfa0b066",
+      "bytes": 8657,
+      "lines": 202,
+      "group": "N2"
+    },
+    {
+      "path": "bridges/sdk-node/bridge-channel.mjs",
+      "sha": "2b7c87c8ca84e4ffcff46d1df1c68ffc513dfa3b",
+      "bytes": 2850,
+      "lines": 84,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/bridge.mjs",
+      "sha": "a6f5a0e9e872fd0df5cae3c67ed0bb29bee66849",
+      "bytes": 2492,
+      "lines": 78,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/claude.mjs",
+      "sha": "8bcc0d78c6c9b2f408c4a61cb702234cea53e34a",
+      "bytes": 14395,
+      "lines": 411,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-handoff.mjs",
+      "sha": "1cadd17f330affd65416af1b2acf83ffac4abfac",
+      "bytes": 3571,
+      "lines": 110,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-host-plugin.mjs",
+      "sha": "25964d6193ff21b45398f1ee6ef607359bf1d746",
+      "bytes": 10336,
+      "lines": 292,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-host.mjs",
+      "sha": "ac30d08052424e363b9086312863aa80a9f333c1",
+      "bytes": 5991,
+      "lines": 186,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-mcp.mjs",
+      "sha": "b0d8c6d76d02f0e469b681cc17f7e6bf55af83ee",
+      "bytes": 2592,
+      "lines": 73,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-messages.mjs",
+      "sha": "7f0ae65dec6b937aba9621c95efdaf0b5207ff10",
+      "bytes": 1179,
+      "lines": 37,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh-tools.mjs",
+      "sha": "a9ba9e2436c3666a2e047b0067e461c9a29145eb",
+      "bytes": 3754,
+      "lines": 88,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/dsh.mjs",
+      "sha": "aabaf10e9e205b208c8d0629587b8690eecaee20",
+      "bytes": 11044,
+      "lines": 299,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/local-cli.mjs",
+      "sha": "bdcccec7f9fe67825dfe93dae6475596a548c689",
+      "bytes": 1007,
+      "lines": 28,
+      "group": "sdk-node"
+    },
+    {
+      "path": "bridges/sdk-node/pool.mjs",
+      "sha": "dce924a4ff7fae595f82fba34281374cf9e6075b",
+      "bytes": 5044,
+      "lines": 164,
+      "group": "sdk-node"
+    }
+  ],
+  "groups": {
+    "gateway": [
+      2,
+      4226,
+      115
+    ],
+    "all": [
+      99,
+      590852,
+      16325
+    ],
+    "/gateway": [
+      2,
+      4226,
+      115
+    ],
+    "host": [
+      23,
+      158783,
+      4615
+    ],
+    "/host": [
+      46,
+      316022,
+      8852
+    ],
+    "H1": [
+      23,
+      157239,
+      4237
+    ],
+    "N2": [
+      7,
+      51127,
+      1232
+    ],
+    "/node": [
+      39,
+      206349,
+      5508
+    ],
+    "node": [
+      23,
+      84898,
+      2340
+    ],
+    "N1": [
+      9,
+      70324,
+      1936
+    ],
+    "sdk-node": [
+      12,
+      64255,
+      1850
+    ],
+    "/sdk-node": [
+      12,
+      64255,
+      1850
+    ]
+  },
+  "excluded": [
+    "bindings/gateway/levels.mjs",
+    "bindings/gateway/test.mjs",
+    "bindings/host/contracts.generated.mjs",
+    "bindings/host/exchange.generated.mjs",
+    "bindings/host/runtime-binding.generated.mjs",
+    "bindings/host/rust-policy.mjs",
+    "bindings/node/protocol.generated.mjs"
+  ]
+}

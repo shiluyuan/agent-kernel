@@ -1,0 +1,100 @@
+name: Managed Rust Host
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      AGENT_KERNEL_HOST: ${{ github.workspace }}/target/debug/agent-kernel-host
+      KERNEL_BIN: ${{ github.workspace }}/target/debug/agent-kernel
+      KERNEL_PI_BIN: ${{ github.workspace }}/target/debug/agent-kernel-pi
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - name: Verify layout, fixtures and managed bindings
+        run: |
+          python3 -m pip install 'jsonschema>=4.22,<5'
+          python3 scripts/check-layout.py --stage baseline
+          python3 scripts/check-layout.py --stage migration
+          python3 scripts/generate-managed-types.py --check
+          python3 docs/examples/check.py
+          python3 docs/drivers/test_certification.py
+          python3 docs/drivers/check-certification.py
+          node scripts/build-policy.mjs
+      - name: Build and test the standalone Rust crates
+        run: |
+          for crate in agent-kernel-host agent-kernel-pi; do
+            manifest="crates/$crate/Cargo.toml"
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --locked --manifest-path "$manifest" --all-targets --all-features -- -D warnings
+            cargo build --locked --manifest-path "$manifest" --bins
+            cargo test --locked --manifest-path "$manifest"
+          done
+          cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test legacy_store -- --ignored
+          cargo build --locked --bin agent-kernel --features acp-v2
+          REQUIRE_ACP_V2=1 node --test test/driver-conformance.test.mjs
+      - name: Test the same Host with both clients
+        run: |
+          node --test test/managed-client.test.mjs test/sdk-entrypoints.test.mjs
+          PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
+          node scripts/check-app-examples.mjs
+          cargo run --locked --manifest-path crates/agent-kernel-host/Cargo.toml --example host_load -- 8 32 1
+      - name: Verify Codex, DSH and Claude against local responses
+        run: |
+          npm ci --prefix bridges/sdk-node --no-audit --no-fund
+          npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
+          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
+          node test/managed-native.mjs
+          export KERNEL_TICKET_BIN="$CARGO_TARGET_DIR/debug/examples/native_ticket"
+          cargo build --locked --manifest-path crates/agent-kernel-host/Cargo.toml --example native_ticket
+          cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test native_restart -- --ignored
+      - name: Smoke test the independent offline distribution
+        run: |
+          unset KERNEL_PI_BIN
+          scripts/package-managed.sh
+          python3 scripts/check-managed-package.py target/managed-packages/*.tar.gz
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Build static Rust Host and resolve the pinned native CLI
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
+          cargo build --locked --release --target x86_64-unknown-linux-musl \
+            --manifest-path crates/agent-kernel-host/Cargo.toml --example native_ticket
+      - name: Exercise approvals and crash recovery without Node or Python in the container
+        run: |
+          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
+          export KERNEL_TICKET_BIN="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/native_ticket"
+          scripts/check-native-host.sh

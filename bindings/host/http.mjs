@@ -1,53 +1,33 @@
 import { once } from "node:events";
-import { TextDecoder } from "node:util";
+import { decide } from "./rust-policy.mjs";
+import { accessPolicy, boundedBody } from "./workspace-validation.mjs";
+import { fail } from "./store-values.mjs";
 
-const error = (code) => {
-  throw Object.assign(Error(code), { code });
-};
-const codes = {
-  DENIED: 403,
-  BUSY: 409,
-  STALE_LEASE: 409,
-  CONFLICT: 409,
-  INVALID: 400,
-  INVALID_INPUT: 400,
-  BAD_CURSOR: 409,
-  TOO_LARGE: 413,
-  CLOSED: 503,
-};
+let rules;
+const policy = () => (rules ??= decide("workspace", "http", null));
+
 function id(value) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) error("INVALID");
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) fail("INVALID");
   return value;
 }
 export async function read(req) {
-  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json")
-    error("INVALID");
-  const parts = [];
-  let length = 0;
-  for await (const chunk of req) {
-    length += chunk.length;
-    if (length > 65536) error("TOO_LARGE");
-    parts.push(chunk);
-  }
+  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") fail("INVALID");
+  const bytes = await boundedBody(req, policy().requestBytes);
+  if (!bytes) fail("TOO_LARGE");
   try {
-    const record = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)),
-    );
-    if (record && typeof record === "object" && !Array.isArray(record)) return record;
+    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (body && typeof body === "object" && !Array.isArray(body)) return body;
   } catch {}
-  error("INVALID");
+  fail("INVALID");
 }
 
 async function stream(host, scope, after, format, res, recheck) {
-  const signal = new AbortController();
-  res.once("close", () => signal.abort());
+  const controller = new AbortController(), { signal } = controller;
+  res.once("close", () => controller.abort());
   await host.history(scope, { after, limit: 1 });
   await recheck();
   if (res.destroyed) return;
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream",
-    "X-Accel-Buffering": "no",
-  });
+  res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
   res.write(": connected\n\n");
   let checking = false;
   const ping = setInterval(async () => {
@@ -55,148 +35,119 @@ async function stream(host, scope, after, format, res, recheck) {
     checking = true;
     try {
       await recheck();
-      if (!signal.signal.aborted && !res.writableNeedDrain) res.write(": heartbeat\n\n");
+      if (!signal.aborted && !res.writableNeedDrain) res.write(": heartbeat\n\n");
     } catch {
-      signal.abort();
+      controller.abort();
       res.end();
     } finally {
       checking = false;
     }
-  }, 15000);
+  }, policy().heartbeat);
   try {
-    for await (const page of host.pages(scope, {
-      after,
-      signal: signal.signal,
-    })) {
+    for await (const page of host.pages(scope, { after, signal })) {
       await recheck();
-      if (signal.signal.aborted) return;
-      const frames =
-        format === "page"
-          ? [{ events: page.events, nextCursor: page.nextCursor }]
-          : page.events;
+      if (signal.aborted) return;
+      const batch = format === "page";
+      const frames = batch ? [{ events: page.events, nextCursor: page.nextCursor }] : page.events;
       for (const frame of frames) {
-        const cursor = format === "page" ? page.cursor : frame.sequence;
+        const cursor = batch ? page.cursor : frame.sequence;
         if (!res.write("id: " + cursor + "\ndata: " + JSON.stringify(frame) + "\n\n")) {
-          await once(res, "drain", { signal: signal.signal });
+          await once(res, "drain", { signal });
           await recheck();
         }
       }
     }
   } finally {
     clearInterval(ping);
-    signal.abort();
+    controller.abort();
     res.end();
   }
 }
 
-// Install behind the product's origin/CSRF checks. Authentication is mandatory
-// on every path. The request body never chooses an owner, engine or workspace.
-export function createHostApi({ host, authenticate, backend, authorize }) {
-  if (typeof authenticate !== "function") throw TypeError("Missing authenticate");
+const string = value => typeof value === "string";
+function resolution({ requestId, optionId, answers }) {
+  if (!string(requestId) || requestId.length > policy().requestIdChars ||
+      (optionId !== undefined && !string(optionId))) fail("INVALID");
+  if (answers !== undefined && (!answers || typeof answers !== "object" || Array.isArray(answers) ||
+      !Object.values(answers).every(v => string(v) || (Array.isArray(v) && v.every(string)))))
+    fail("INVALID");
+  return { requestId, optionId, answers };
+}
+
+// Always authenticate before parsing a body. Only the explicit workspace
+// route accepts a product principal instead of the single owner's ID.
+function endpoint(authenticate, service, host, backend, authorize) {
+  const { permits, guard } = accessPolicy((s, action) => authorize === undefined || authorize(s, action));
+  const codes = service ? policy().workspace : policy().host;
+  const type = service ? "application/json" : "application/json; charset=utf-8";
   return async (req, res) => {
-    const reply = (status, value) =>
-      res
-        .writeHead(status, {
-          "Content-Type": "application/json; charset=utf-8",
-        })
-        .end(JSON.stringify(value));
+    const reply = (status, data) => res.writeHead(status, { "Content-Type": type }).end(JSON.stringify(data));
     res.setHeader("Cache-Control", "no-store");
     try {
-      let ownerId;
+      const url = () => new URL(req.url, "http://localhost");
+      const path = service && url().pathname.match(/^\/workspace\/([a-zA-Z]+)$/);
+      if (service && (req.method !== "POST" || !path)) fail("NOT_FOUND");
+      let principal;
       try {
-        ownerId = await authenticate(req);
+        principal = await authenticate(req);
       } catch {
-        error("DENIED");
+        fail("DENIED");
       }
-      if (typeof ownerId !== "string" || !ownerId.trim()) error("DENIED");
-      async function allowed(scope, action) {
-        return authorize === undefined || (await authorize({ ...scope }, action)) === true;
+      if (service) {
+        if (!principal?.actorId || !principal.ownerId) fail("DENIED");
+        return reply(200, await service.call(principal, path[1], await read(req)));
       }
-      async function guard(scope, action) {
-        if (!(await allowed(scope, action))) error("DENIED");
-      }
-      const { pathname, searchParams } = new URL(req.url, "http://localhost");
+      const ownerId = principal;
+      if (!string(ownerId) || !ownerId.trim()) fail("DENIED");
+      const { pathname, searchParams } = url();
       if (req.method === "GET" && pathname === "/sessions") {
         const sessions = [];
         for (const row of await host.sessions(ownerId))
-          if (await allowed({ ownerId, sessionId: row.sessionId }, "history"))
-            sessions.push(row);
+          if (await permits({ ownerId, sessionId: row.sessionId }, "history")) sessions.push(row);
         return reply(200, { sessions, backend });
       }
-      if (req.method === "GET" && ["/history", "/events"].includes(pathname)) {
+      const events = pathname === "/events";
+      if (req.method === "GET" && (pathname === "/history" || events)) {
         const scope = { ownerId, sessionId: id(searchParams.get("sessionId")) };
         await guard(scope, "history");
-        const raw =
-          (pathname === "/events" && req.headers["last-event-id"]) ||
-          searchParams.get("after") ||
-          "0";
-        if (!/^(0|[1-9][0-9]{0,15})$/.test(raw) || !Number.isSafeInteger(Number(raw)))
-          error("INVALID");
+        const raw = (events && req.headers["last-event-id"]) || searchParams.get("after") || "0";
         const after = Number(raw);
-        if (pathname === "/events")
-          return await stream(
-            host,
-            scope,
-            after,
-            searchParams.get("format"),
-            res,
-            async () => {
-              if ((await authenticate(req)) !== ownerId) error("DENIED");
-              await guard(scope, "history");
-            },
-          );
+        if (!/^(0|[1-9][0-9]{0,15})$/.test(raw) || !Number.isSafeInteger(after)) fail("INVALID");
+        if (events)
+          return await stream(host, scope, after, searchParams.get("format"), res, async () => {
+            if ((await authenticate(req)) !== ownerId) fail("DENIED");
+            await guard(scope, "history");
+          });
         const page = await host.history(scope, { after });
         await guard(scope, "history");
         return reply(200, page);
       }
-      if (req.method !== "POST" || !["/run", "/cancel", "/resolve"].includes(pathname))
-        return reply(404, { error: "NOT_FOUND" });
+      const { commands } = policy();
+      if (req.method !== "POST" || !Object.hasOwn(commands, pathname)) return reply(404, { error: "NOT_FOUND" });
+      const command = commands[pathname];
       const body = await read(req);
       const scope = { ownerId, sessionId: id(body.sessionId) };
-      await guard(scope, pathname.slice(1));
-      if (pathname === "/run")
-        return reply(
-          202,
-          await host.start(scope, {
-            input: body.input,
-            clientRequestId: id(body.clientRequestId),
-          }),
-        );
-      const runId = id(body.runId);
-      if (pathname === "/cancel") return reply(200, await host.cancel(scope, runId));
-      const { requestId, optionId, answers } = body;
-      if (
-        typeof requestId !== "string" ||
-        requestId.length > 512 ||
-        (optionId !== undefined && typeof optionId !== "string") ||
-        (answers !== undefined &&
-          (!answers ||
-            typeof answers !== "object" ||
-            Array.isArray(answers) ||
-            !Object.values(answers).every(
-              (v) =>
-                typeof v === "string" ||
-                (Array.isArray(v) && v.every((s) => typeof s === "string")),
-            )))
-      )
-        error("INVALID");
-      return reply(
-        200,
-        await host.resolve(scope, {
-          runId,
-          requestId,
-          optionId,
-          answers,
-          clientRequestId: id(body.clientRequestId),
-        }),
-      );
+      await guard(scope, command.action);
+      for (const name of command.ids) id(body[name]);
+      const { runId, clientRequestId, input } = body;
+      const arg = command.method === "cancel" ? runId : command.method === "start"
+        ? { input, clientRequestId } : { runId, clientRequestId, ...resolution(body) };
+      return reply(command.status, await host[command.method](scope, arg));
     } catch (err) {
-      if (res.headersSent || res.destroyed) {
-        res.end();
-        return;
-      }
-      const code = Object.hasOwn(codes, err?.code) ? err.code : "HOST_ERROR";
+      if (res.headersSent || res.destroyed) return res.end();
+      const code = string(err?.code) && Object.hasOwn(codes, err.code) ? err.code : "HOST_ERROR";
       reply(codes[code] ?? 500, { error: code });
     }
   };
+}
+
+export function createHostApi({ host, authenticate, backend, authorize }) {
+  if (typeof authenticate !== "function") throw TypeError("Missing authenticate");
+  return endpoint(authenticate, null, host, backend, authorize);
+}
+
+export function createWorkspaceApi({ service, authenticate }) {
+  if (typeof authenticate !== "function" || typeof service?.call !== "function")
+    throw TypeError("Authentication and service required");
+  return endpoint(authenticate, service);
 }
