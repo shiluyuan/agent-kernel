@@ -1,3 +1,5 @@
+import { localCli } from "./local-cli.mjs";
+import { createMessages } from "./dsh-messages.mjs";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
 import { field, tag } from "./bridge-channel.mjs";
@@ -5,7 +7,7 @@ import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(name, import.meta.url));
 const visible = (blocks) =>
   (blocks ?? [])
-    .filter((b) => b.type === "text")
+    .filter((b) => b.type === "text" && typeof b.text === "string")
     .map((b) => b.text)
     .join("");
 const bounded = (value, limit = 65536) =>
@@ -105,6 +107,7 @@ export async function openRuntime(config, pooled = false, retire) {
     ]),
   );
   const harness = new DeepSeekHarness({
+    dshBin: localCli("dsh"),
     ...(interaction ? { onUserQuestion } : {}),
     cwd: config.cwd,
     processCwd: config.cwd,
@@ -173,10 +176,11 @@ export async function openRuntime(config, pooled = false, retire) {
         if (resolve(cwd) !== resolve(config.cwd))
           throw Error("DSH workspace mismatch");
         const host = await bridge?.bind(session.id, out);
+        const messages = host ?? createMessages(out, false);
         sessions.set(session.id, session);
         return {
           sessionId: session.id,
-          cancel: () => host?.cancel(),
+          cancel: messages.cancel,
           ...(host
             ? {
                 injectPrompt(text, clientRequestId) {
@@ -189,7 +193,7 @@ export async function openRuntime(config, pooled = false, retire) {
             active.delete(session.id);
           },
           run: (input, attachments) =>
-            runTurn(session, host, out, input, attachments),
+            runTurn(session, messages, out, input, attachments),
         };
       } catch (error) {
         active.delete(session.id);
@@ -210,7 +214,7 @@ export async function prepare(config, out) {
   }
 }
 
-async function runTurn(session, host, out, input, attachments = []) {
+async function runTurn(session, messages, out, input, attachments = []) {
   // The high-level SDK routes leading slashes to native commands even inside text blocks.
   const firstText =
     input || attachments.find((block) => block.type === "text")?.text || "";
@@ -254,13 +258,7 @@ async function runTurn(session, host, out, input, attachments = []) {
       }
       if (type === "assistant/message") {
         const text = visible((data.message && data.message.content) || data.content);
-        if (host) host.completed(seq, text);
-        else if (text)
-          out.event("message.completed", {
-            messageId: "dsh-" + seq,
-            role: "assistant",
-            text,
-          });
+        messages.completed(seq, text);
       } else if (type === "tool/call") {
         let value;
         try {
@@ -284,7 +282,7 @@ async function runTurn(session, host, out, input, attachments = []) {
         out.toolResult(session.id, {
           callId,
           name: field(data.name),
-          hostStatus: host?.toolStatus(callId),
+          hostStatus: messages.toolStatus?.(callId),
           isError: Boolean(msg.isError || data.error),
           output: bounded(visible(msg.content || data.content)) ||
             (data.error ? "Tool failed" : ""),
@@ -296,6 +294,6 @@ async function runTurn(session, host, out, input, attachments = []) {
   if (!accepted && result.events.length) {
     out.accepted();
   }
-  if (result.finishReason === "completed") host?.verify();
+  if (result.finishReason === "completed") messages.verify();
   return { dshFinishReason: tag(result.finishReason) ?? "unknown" };
 }

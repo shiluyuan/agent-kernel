@@ -115,8 +115,17 @@ for (const [backend, pooled] of [
   test(
     backend + (pooled ? " pooled" : " single") + " starts in isolation",
     async (t) => {
-      const dir = await isolated(t);
-      const files = ["bridge.mjs", "bridge-channel.mjs", backend + ".mjs"];
+      const deployment = await isolated(t);
+      const dir = join(deployment, "bridges/sdk-node");
+      const host = join(deployment, "bindings/host");
+      await mkdir(dir, { recursive: true });
+      await mkdir(host, { recursive: true });
+      // Install only the selected adapter and the shared decision runtime.
+      // No sibling SDK, callback server, package resolver or source tree.
+      for (const file of ["rust-policy.mjs", "kernel-policy.wasm"])
+        await copyFile(join(root, "bindings/host", file), join(host, file));
+      const files = ["bridge.mjs", "bridge-channel.mjs", "local-cli.mjs", backend + ".mjs"];
+      if (backend === "dsh") files.push("dsh-messages.mjs");
       if (pooled) files.push("pool.mjs");
       for (const name of files)
         await copyFile(join(sdk, name), join(dir, name));

@@ -1,3 +1,5 @@
+import { localCli } from "./local-cli.mjs";
+import { createDecider } from "../../bindings/host/rust-policy.mjs";
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { field, tag } from "./bridge-channel.mjs";
@@ -79,7 +81,7 @@ function finish(packet) {
 async function openQuery(config) {
   if (config.claudeProjection !== 1)
     throw Error("Claude requires worker projection v1");
-  let output;
+  let output, settlement;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
   const allowed = new Map(
@@ -140,6 +142,7 @@ async function openQuery(config) {
     }
   }
   const options = {
+    pathToClaudeCodeExecutable: localCli("claude"),
     cwd: config.cwd,
     env: { ...process.env },
     model: config.model ?? undefined,
@@ -224,6 +227,7 @@ async function openQuery(config) {
     sessionId,
     close,
     async cancel() {
+      settlement?.("cancel");
       await queryHandle.interrupt();
     },
     injectPrompt(text, clientRequestId) {
@@ -238,6 +242,7 @@ async function openQuery(config) {
       inbox.clear();
       submitted.clear();
       output = out;
+      settlement = out && createDecider("settlement");
       denied.clear();
     },
     async run(prompt, attachments = []) {
@@ -255,10 +260,12 @@ async function openQuery(config) {
           ? [...(prompt ? [{ type: "text", text: prompt }] : []), ...blocks]
           : prompt,
       );
-      let accepted = false,
-        stream;
-      const complete = (messageId, text) =>
-        out.event("message.completed", { messageId, role: "assistant", text });
+      let accepted = false;
+      const decide = settlement;
+      function project(op, data) {
+        const event = decide(op, data);
+        if (event) return out.event(...event);
+      }
       // Returning from for-await would close the query after the first turn.
       while (true) {
         const { value: packet, done } = await queryHandle.next();
@@ -283,44 +290,36 @@ async function openQuery(config) {
         }
         if (packet.type === "stream_event") {
           const e = packet.event;
-          if (e.type === "message_start") {
-            stream = { id: e.message.id, text: [] };
-          } else if (e.type === "message_stop") {
-            if (stream?.text.length)
-              await complete(stream.id, stream.text.join(""));
-            stream = undefined;
-          } else if (
-            stream &&
-            e.type === "content_block_delta" &&
-            e.delta.type === "text_delta"
-          )
-            await out.event("message.delta", {
-              messageId: stream.id,
-              role: "assistant",
-              text: e.delta.text,
+          if (e.type === "message_start")
+            await project("claude.start", { id: field(e.message.id) });
+          else if (e.type === "message_stop")
+            await project("claude.stop");
+          else if (e.type === "content_block_delta" && e.delta.type === "text_delta")
+            await project("claude.delta", {
+              text: typeof e.delta.text === "string" ? e.delta.text : undefined,
             });
         } else if (packet.type === "assistant") {
           const msg = packet.message;
           if (packet.aborted) {
-            stream = undefined;
+            decide("claude.abort", { id: field(msg?.id) });
             continue;
           }
           if (packet.error && msg.model === "<synthetic>") {
-            stream = undefined;
+            decide("claude.retry");
             const code = typeof packet.error === "string" &&
               /^[a-z_]{1,64}$/.test(packet.error) ? packet.error : "unknown";
             await out.claude(sessionId, "api_error", { code });
             continue;
           }
-          // In partial mode each finished block has its own assistant packet.
-          // Keep the text until message_stop, but publish tool inputs promptly.
+          // Only public text crosses the settlement boundary. Tools keep
+          // their own path and may be ready before the final text block.
           const text = msg.content
-            .filter((b) => b.type === "text")
+            .filter((b) => b.type === "text" && typeof b.text === "string")
             .map((b) => b.text);
-          if (text.length) {
-            if (stream?.id === msg.id) stream.text.push(...text);
-            else await complete(msg.id, text.join(""));
-          }
+          if (text.length)
+            await project("claude.text", {
+              id: field(msg.id), uuid: field(packet.uuid), text: text.join(""),
+            });
           for (const b of msg.content)
             if (b.type === "tool_use") {
               await out.event("tool.input.ready", {
@@ -345,7 +344,13 @@ async function openQuery(config) {
         } else if (packet.type === "result") {
           for (const id of inbox.keys()) await out.injection(id, "rejected");
           inbox.clear();
-          return finish(packet);
+          const result = finish(packet);
+          if (!decide("claude.finish", {
+            subtype: result.claudeSubtype,
+            isError: result.isError,
+            stopReason: result.stopReason,
+          })) throw Error("Native stream settlement incomplete");
+          return result;
         }
       }
     },

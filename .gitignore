@@ -6,3 +6,4 @@ node_modules/
 *.sqlite-wal
 
 /bindings/*/*-policy.wasm
+/bindings/gateway/gateway.wasm

@@ -1,3 +1,4 @@
+import { decide } from "./rust-policy.mjs";
 import { historyText } from "./history-text.mjs";
 import { interruptible } from "./host-callback.mjs";
 import { historyLimits } from "./protocol.generated.mjs";
@@ -30,8 +31,8 @@ function optionalSignal(value) {
 // Validate the complete snapshot before closing a working lease. A converter
 // may accept more segments than the worker can ingest in one request.
 function continuationHistory(value) {
-  const { maxMessages, contentChars, agentChars, maxBytes } = historyLimits;
-  if (!Array.isArray(value) || value.length > maxMessages)
+  const { contentChars, agentChars } = historyLimits;
+  if (!Array.isArray(value) || !decide("routing", "history", [value.length, 2]))
     throw new TypeError("continuation history must be an array within the message limit");
   const history = Array.from(value, (message) => {
     if (!message || typeof message !== "object" || Array.isArray(message))
@@ -44,7 +45,7 @@ function continuationHistory(value) {
       ...(agentId !== undefined && { agentId: historyText(agentId, "history.agentId", agentChars) }),
     });
   });
-  if (Buffer.byteLength(JSON.stringify(history)) > maxBytes)
+  if (!decide("routing", "history", [history.length, Buffer.byteLength(JSON.stringify(history))]))
     throw new TypeError("continuation history exceeds the byte limit");
   return history;
 }
@@ -52,16 +53,21 @@ function continuationHistory(value) {
 function continuationStart(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("continuation start must be an execution object");
-  if (value.contextPlan !== undefined)
+  // Check the exact values that will be cloned for preview and start.
+  const start = { ...value };
+  const blocked = decide("routing", "start", [
+    start.contextPlan !== undefined, start.nativeSessionId !== undefined, start.history !== undefined,
+  ]);
+  if (blocked === "contextPlan")
     throw new TypeError("continuation history cannot include contextPlan");
-  if (value.nativeSessionId !== undefined)
+  if (blocked === "nativeSessionId")
     throw managerError(
       "RUNTIME_NATIVE_RESUME_FORBIDDEN",
       "continuation must start from conversation history and cannot reuse a native session",
     );
-  if (value.history !== undefined)
+  if (blocked === "history")
     throw new TypeError("pass continuation history separately from start");
-  return { ...value };
+  return start;
 }
 
 function sessionKey(ownerId, sessionId) {
@@ -187,17 +193,15 @@ export function createRuntimeManager({
     const { options: normalized, session, identity } = profileIdentity(profile);
     const key = sessionKey(normalized.runtimeOwnerId, session);
     const existing = leases.get(key);
-    if (replacement && (existing !== replacement.previous || existing.closePromise))
-      throw managerError("RUNTIME_UNKNOWN_LEASE");
-    if (existing && !replacement) {
-      if (existing.identity !== identity)
-        throw managerError("RUNTIME_PROFILE_CONFLICT");
-      throw managerError("RUNTIME_SESSION_BUSY");
-    }
-    if (!replacement && leases.size >= maxSessions)
-      throw managerError("RUNTIME_MANAGER_LIMIT");
-    if (request.runtimeSignal?.aborted)
-      throw managerError("RUNTIME_CANCELLED");
+    const rejection = decide("routing", "admission", {
+      replacing: !!replacement,
+      current: !!existing && existing === replacement?.previous && !existing.closePromise,
+      occupied: !!existing,
+      identical: existing?.identity === identity,
+      full: leases.size >= maxSessions,
+      cancelled: !!request.runtimeSignal?.aborted,
+    });
+    if (rejection) throw managerError(rejection);
 
     const entry = {
       key,
@@ -328,18 +332,23 @@ export function createRuntimeManager({
       throw new TypeError("RuntimeManager.continue expects an options object");
     const profile = options.profile;
     const next = profileIdentity(profile);
-    if (next.session !== previous.session || next.options.runtimeOwnerId !== managed.ownerId ||
-        next.options.runtimeActorId !== managed.actorId)
+    const { history: supplied, transcript } = options;
+    const source = decide("routing", "continue", {
+      sameSession: next.session === previous.session,
+      sameOwner: next.options.runtimeOwnerId === managed.ownerId,
+      sameActor: next.options.runtimeActorId === managed.actorId,
+      history: supplied !== undefined,
+      transcript: transcript !== undefined,
+    });
+    if (source === "scope")
       throw managerError(
         "RUNTIME_CONTINUATION_SCOPE",
         "continuation must keep the same owner, actor and logical session",
       );
-    if (options.history !== undefined && options.transcript !== undefined)
+    if (source === "conflict")
       throw new TypeError("pass either continuation history or transcript, not both");
     const history = continuationHistory(
-      options.transcript === undefined
-        ? options.history
-        : portableTranscriptToHistory(options.transcript),
+      source === "transcript" ? portableTranscriptToHistory(transcript) : supplied,
     );
     const start = continuationStart(options.start);
     // Keep nested input identical between the preview and the subsequent start.

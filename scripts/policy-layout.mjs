@@ -1,14 +1,26 @@
-// Public packages include only the policies used by that binding. Optional
+// The common module is built by Cargo. Optional
 // modules are loaded on first use, never as a side effect of importing a client.
-const contracts = ["event_sequence", "approval_valid", "evidence_evaluate"];
+const contracts = [
+  "decision_input",
+  "decision_length",
+  "decision_run",
+  "input",
+  "run",
+  "length",
+  "event_sequence",
+  "approval_valid",
+  "evidence_evaluate",
+];
 export const policyLayout = {
   host: {
     kernel: {
-      modules: ["context", "contracts", "queue", "session", "tool"],
+      crate: "bindings/decisions",
       required: [
         ...contracts,
         "context_append",
+        "session_source",
         "session_reserve",
+        "session_settle",
         "session_continuation",
         "session_receipt",
         "queue_admit",
@@ -26,7 +38,7 @@ export const policyLayout = {
   },
   node: {
     kernel: {
-      modules: ["context", "contracts", "inventory", "pool"],
+      crate: "bindings/decisions",
       required: [
         ...contracts,
         "context_append",

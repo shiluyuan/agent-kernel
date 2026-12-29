@@ -133,6 +133,62 @@ test("expired attempt needs explicit confirmation, late result cannot overwrite 
   assert.deepEqual(delivered, [3]);
   a.close();
 });
+test("only literal confirmation retries an ambiguous call and exhausted calls still reconcile", async (t) => {
+  let n = 0,
+    calls = 0;
+  const db = fixture(t).open();
+  t.after(() => db.close());
+  const step = modelStep(db, scope, "retry", { now: () => n, maxAttempts: 2 });
+  const delivered = [];
+  const commit = (answer) => delivered.push(answer);
+  const invoke = async () => {
+    calls++;
+    throw Object.assign(Error("private provider response"), {
+      status: 408,
+      toJSON() {
+        throw Error("must not serialize provider errors");
+      },
+    });
+  };
+  const first = await step.run({ revision: 0, invoke, commit });
+  assert.deepEqual(first, {
+    revision: 2,
+    kind: "uncertain",
+    attempt: 1,
+    status: 408,
+    retryAt: 1000,
+    retryable: true,
+  });
+  n = first.retryAt;
+  const retry = { revision: first.revision, invoke, commit };
+  await assert.rejects(
+    step.run({ ...retry, confirmUncertain: "true" }),
+    TurnConflict,
+  );
+  const last = await step.run({ ...retry, confirmUncertain: true });
+  assert.equal(last.retryable, false);
+  n = last.retryAt;
+  await assert.rejects(
+    step.run({
+      revision: last.revision,
+      invoke,
+      commit,
+      confirmUncertain: true,
+    }),
+    TurnConflict,
+  );
+  const final = await step.reconcile({
+    revision: last.revision,
+    lookup: async (ticket) => {
+      assert.deepEqual(ticket, { name: "retry", attempt: 2 });
+      return "found";
+    },
+    commit,
+  });
+  assert.equal(final.kind, "succeeded");
+  assert.deepEqual(delivered, ["found"]);
+  assert.equal(calls, 2);
+});
 test("real HTTP tool stores once, loses response, survives process reopen and uses GET only", async (t) => {
   let writes = 0,
     reads = 0,

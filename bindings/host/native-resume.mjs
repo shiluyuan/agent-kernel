@@ -4,19 +4,19 @@ import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { policy } from "./rust-policy.mjs";
 import { digest, fail, id, key, scope } from "./store-values.mjs";
-import { runtimeBinding, steeringKeys } from "./runtime-binding.generated.mjs";
+import { routePlan, runtimeBinding, steeringKeys } from "./runtime-binding.generated.mjs";
 
 // Clients without a configuration file supply their own service/account
 // generation via resumeRevision.
-async function route(client, spec) {
+async function route(client, spec, plan) {
   if (!client.config) return digest(JSON.parse(JSON.stringify(client.env ?? {})));
   try {
     const config = JSON.parse(await readFile(client.config, "utf8"));
-    const { selected, program, model, names, policy, apiKeySource, resolved } = runtimeBinding(config, spec);
+    const { selected, program, model, names, policy, apiKeySource, resolved } = runtimeBinding(config, spec, plan);
     if (!resolved) fail();
     // DSH steering grants are per execution. They do not identify the engine
     // account, and retaining their values would block every subsequent turn.
-    if (spec.backend === "dsh") {
+    if (plan.temporarySteering) {
       for (const name of steeringKeys) {
         names.delete(name);
         if (program.env) delete program.env[name];
@@ -84,9 +84,10 @@ export async function bindRuntime(settings, sessionId, trusted) {
   // The three built-in runtimes check requirements before each turn.
   // A continuation can additionally request native-resume on the same route.
   const routeIdentity = { ...identity };
-  if (["dsh", "codex", "claude"].includes(identity.backend))
+  const routing = routePlan(identity);
+  if (routing.perTurnRequirements)
     delete routeIdentity.requiredCapabilities;
-  const config = await route(clientOptions, execution);
+  const config = await route(clientOptions, execution, routing);
   const fingerprint = digest([
     "native-resume-v1",
     actor,

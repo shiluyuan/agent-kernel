@@ -22,6 +22,30 @@ const row = (id, content, hints = []) => ({
   learning: { hints },
 });
 
+test("term limits reject partial indexes and scores but ignore repetitions", () => {
+  const full = Array.from({ length: 32_768 }, (_, i) => "x" + i).join(" ");
+  const dense = full + " novel";
+  const overflow = { name: "RangeError", message: /32768 unique terms per text/ };
+  assert.throws(() => recallTerms(dense), overflow);
+  assert.throws(() => explainRecall("x0", row("a", dense)), overflow);
+  assert.throws(() => explainRecall("x0", row("a", "x0", [dense])), overflow);
+  assert.equal(recallTerms(full + " x0 x1").size, 32_768);
+  assert.equal(explainRecall("x0", row("a", "x0")).method, "keyword");
+});
+
+test("a rejected page of hints leaves the prior ranking intact", () => {
+  const ranker = recallRanker("ticket", 3);
+  const first = row("a", "ticket");
+  const dense = row("b", "ticket", Array(16_385).fill("x"));
+  ranker.add([first]);
+  const previous = ranker.finish();
+  assert.throws(() => ranker.add([row("c", "ticket"), dense]), {
+    name: "RangeError",
+    message: /16384 hints per memory/,
+  });
+  assert.deepEqual(ranker.finish(), previous);
+});
+
 test("cross-language evidence and ranking agree without exposing terms, examples or vectors", () => {
   const query = "Review the spreadsheet before release";
   const first = row("a", "上线之前走查工作簿");
@@ -181,4 +205,20 @@ test("invalid candidate lengths short-circuit text processing", () => {
     value.normalize = () => assert.fail("normalized excluded content");
     assert.equal(isMemoryCandidate(value, true), false);
   }
+});
+
+test("blocked memories are neither read nor serialized into recall decisions", () => {
+  const ranker = recallRanker("flight", 2, { now: 1000 });
+  const blocked = {
+    get content() { assert.fail("read blocked content"); },
+    get learning() { assert.fail("read blocked hints"); },
+    toJSON() { assert.fail("serialized host record"); },
+  };
+  const valid = { ...row("ok", "航班"), toJSON: blocked.toJSON };
+  ranker.add([
+    Object.assign(Object.create(blocked), { enabled: false }),
+    Object.assign(Object.create(blocked), { expiresAt: "invalid" }),
+    valid,
+  ]);
+  assert.deepEqual(ranker.finish().memories, [valid]);
 });

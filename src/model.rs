@@ -5,6 +5,7 @@
 //! budget. Keeping these values separate lets a conversation move between
 //! Codex, Claude, and DSH while retaining the same logical history.
 
+use crate::decisions::routing::{self, Selection};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -12,7 +13,7 @@ use std::collections::BTreeMap;
 mod provider;
 pub use provider::{ModelDeclaration, ModelProvider, ModelSnapshot};
 
-const EFFORTS: &[&str] = &["minimal", "low", "medium", "high", "xhigh", "max"];
+pub use crate::gateway::effort::validate_effort;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -116,23 +117,11 @@ impl ModelProfile {
             !self.model.trim().is_empty(),
             "model profile model is empty"
         );
-        for value in &self.reasoning_efforts {
-            validate_effort(value)?;
-        }
-        if let Some(value) = &self.default_reasoning_effort {
-            validate_effort(value)?;
-            ensure!(
-                self.reasoning_efforts.is_empty() || self.reasoning_efforts.contains(value),
-                "default reasoning effort is not supported by model profile"
-            );
-        }
-        Ok(())
+        routing::validate_efforts(
+            self.default_reasoning_effort.as_deref(),
+            &self.reasoning_efforts,
+        )
     }
-}
-
-pub fn validate_effort(value: &str) -> Result<()> {
-    ensure!(EFFORTS.contains(&value), "unsupported reasoningEffort");
-    Ok(())
 }
 
 pub fn resolve(
@@ -143,18 +132,30 @@ pub fn resolve(
     model: Option<&str>,
     effort: Option<&str>,
 ) -> Result<Option<ResolvedModel>> {
-    let requested = model_ref.or(model);
+    let requested = routing::requested(model_ref, model);
     let Some(requested) = requested else {
         ensure!(effort.is_none(), "reasoningEffort requires a model");
         return Ok(None);
     };
     ensure!(!requested.trim().is_empty(), "model reference is empty");
     let profile = profiles.get(requested);
-    let wire_model = profile.map(|p| p.model.as_str()).unwrap_or(requested);
     if let Some(p) = profile {
         p.validate()?;
     }
-    let gateway_name = provider_ref.or_else(|| profile.map(|p| p.gateway.as_str()));
+    let Selection {
+        model: wire_model,
+        provider: gateway_name,
+        effort: resolved_effort,
+    } = Selection {
+        model: requested,
+        provider: provider_ref,
+        effort,
+    }
+    .with_profile(profile.map(|p| Selection {
+        model: p.model.as_str(),
+        provider: Some(p.gateway.as_str()),
+        effort: p.default_reasoning_effort.as_deref(),
+    }));
     let gateway = gateway_name
         .map(|name| {
             gateways
@@ -165,17 +166,10 @@ pub fn resolve(
     if let Some(g) = gateway {
         g.validate()?;
     }
-    let resolved_effort =
-        effort.or_else(|| profile.and_then(|p| p.default_reasoning_effort.as_deref()));
-    if let Some(value) = resolved_effort {
-        validate_effort(value)?;
-        if let Some(p) = profile {
-            ensure!(
-                p.reasoning_efforts.is_empty() || p.reasoning_efforts.iter().any(|v| v == value),
-                "reasoningEffort is not supported by model profile"
-            );
-        }
-    }
+    routing::validate_selection(
+        resolved_effort,
+        profile.map_or(&[], |p| p.reasoning_efforts.as_slice()),
+    )?;
     Ok(Some(ResolvedModel {
         requested: requested.to_owned(),
         model: wire_model.to_owned(),

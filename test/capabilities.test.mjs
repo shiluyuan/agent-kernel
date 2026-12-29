@@ -319,3 +319,38 @@ test(
     });
   },
 );
+
+test("managed selection authorizes the complete dependency set in catalog order", async () => {
+  const { managedRegistry } = await import("../bindings/host/supervisor-capabilities.mjs");
+  const approved = [];
+  const items = [
+    ext("skill", "compose", { requiredTools: ["lookup", "lookup"] }),
+    ext("mcp", "server", { tools: ["lookup", "lookup"] }),
+  ];
+  for (const item of items) item.toJSON = () => { throw Error("raw catalog entry"); };
+  const registry = managedRegistry(
+    () => ({
+      client: { listExtensions: () => ({ revision: 7, items }) },
+      query: { workspaceRef: "w", policyRef: "p", backend: "dsh" },
+      botId: "writer", policyVersion: "1",
+    }),
+    (_s, action, p) => {
+      if (action === "useCapability") approved.push(p.id);
+    },
+    () => true,
+  );
+  const session = { sessionId: "s", actorId: "a", ownerId: "o" };
+  const { revision, items: result } = await registry.listCapabilities(session);
+  const tool = ref("mcp", "server");
+  const skill = ref("skill", "compose");
+  assert.deepEqual(result[0].requires, [tool]);
+  await assert.rejects(
+    registry.bindCapabilities(session, { revision, selected: [skill] }),
+    { code: "CONFLICT" },
+  );
+  assert.deepEqual(approved, []);
+  const binding = await registry.bindCapabilities(session, { revision, selected: [tool, skill] });
+  assert.deepEqual(approved, ["compose", "server"]);
+  assert.deepEqual(binding.extensions, ["server", "compose"]);
+  assert.equal(binding.extensionRevision, 7);
+});

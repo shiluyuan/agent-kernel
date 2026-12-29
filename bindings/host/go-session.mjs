@@ -5,9 +5,7 @@ import { createHmac, randomUUID } from "node:crypto";
 export function isOpenCodeGo(endpoint) {
   return (
     endpoint.origin === "https://opencode.ai" &&
-    /^\/(?:inference|zen)\/go\/(?:(?:openai|anthropic)\/)?v1(?:\/|$)/u.test(
-      endpoint.pathname,
-    )
+    /^\/(?:inference|zen)\/go\/(?:(?:openai|anthropic)\/)?v1(?:\/|$)/u.test(endpoint.pathname)
   );
 }
 
@@ -28,8 +26,25 @@ export function sessionHeaders(endpoint, credential, conversationId) {
 
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { newPolicy } from "./rust-policy.mjs";
+import { frame, gateway } from "./exchange.generated.mjs";
+
+async function forward(exchange, stream, res, signal) {
+  async function send(batch) {
+    for (const event of batch.events) {
+      signal.throwIfAborted();
+      if (!res.write(frame(event))) await once(res, "drain", { signal });
+    }
+    if (batch.terminal) return batch.failure ?? (batch.completed ? "completed" : "INVALID_REQUEST");
+  }
+  for await (const chunk of stream) {
+    signal.throwIfAborted();
+    const result = await send(exchange.feed(chunk));
+    if (result) return result;
+  }
+  signal.throwIfAborted();
+  return send(exchange.finish());
+}
 
 // One short-lived loopback route per DSH chat turn. Keep the upstream key
 // outside the bridge environment. No tools, redirects or automatic retries.
@@ -74,7 +89,8 @@ export async function openGoChat({
       return deny(403);
     if (used) return deny(409);
     used = true;
-    let ticket,
+    let exchange,
+      ticket,
       result = "TRANSPORT",
       retry;
     const closed = new AbortController();
@@ -82,12 +98,7 @@ export async function openGoChat({
       if (!res.writableEnded) closed.abort();
     });
     const timeout = AbortSignal.timeout(90000);
-    const stop = AbortSignal.any([
-      signal,
-      closed.signal,
-      shutdown.signal,
-      timeout,
-    ]);
+    const stop = AbortSignal.any([signal, closed.signal, shutdown.signal, timeout]);
     try {
       let size = 0;
       const chunks = [];
@@ -95,14 +106,22 @@ export async function openGoChat({
         if ((size += c.length) > 1048576) return deny(413);
         chunks.push(c);
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString());
-      if (
-        body.model !== model ||
-        body.stream !== true ||
-        (body.tools !== undefined &&
-          (!Array.isArray(body.tools) || body.tools.length))
-      )
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (body.tools !== undefined && (!Array.isArray(body.tools) || body.tools.length))
+          throw TypeError("Unexpected tool configuration");
+        exchange = gateway(newPolicy(), {
+          model,
+          protocol: "responses",
+          maxTokens: Number.MAX_SAFE_INTEGER,
+          allowDone: true,
+        }).prepare(body);
+        // Keep the provider default when DSH did not supply an output limit.
+        if (body.max_output_tokens == null) delete exchange.payload.max_output_tokens;
+      } catch {
+        failure = "INVALID_REQUEST";
         return deny(400);
+      }
       stop.throwIfAborted();
       ticket = circuit.admit();
       if (!ticket.allowed) {
@@ -119,24 +138,23 @@ export async function openGoChat({
           accept: "text/event-stream",
           ...sessionHeaders(endpoint, credential, sessionId),
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(exchange.payload),
       });
       if (!response.ok || !response.body) {
         retry = response.headers.get("retry-after");
         if (response.status === 429 && retry && retry.length <= 128) {
           const now = Date.now();
-          const at = /^\d+$/u.test(retry)
-            ? now + Number(retry) * 1000
-            : Date.parse(retry);
-          if (Number.isFinite(at) && at > now)
-            deferUntil?.(Math.min(at, now + 86400000));
+          const at = /^\d+$/u.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
+          if (Number.isFinite(at) && at > now) deferUntil?.(Math.min(at, now + 86400000));
         }
+        const decoder = new TextDecoder();
         let text = "";
         if (response.body)
           for await (const chunk of response.body) {
-            text += Buffer.from(chunk).toString("utf8");
+            text += decoder.decode(chunk.subarray(0, 32768), { stream: true });
             if (text.length > 8192) break;
           }
+        text += decoder.decode();
         let data;
         try {
           data = JSON.parse(text);
@@ -147,14 +165,16 @@ export async function openGoChat({
         return deny(400);
       }
       res.writeHead(200, { "content-type": "text/event-stream" });
-      await pipeline(Readable.fromWeb(response.body), res, { signal: stop });
-      result = "completed";
+      result = await forward(exchange, response.body, res, stop);
+      if (result !== "completed") failure = result;
+      res.end();
     } catch {
       if (timeout.aborted) failure = result = "TIMEOUT";
       else if (stop.aborted) result = "cancelled";
       else failure = result = "TRANSPORT";
       deny(400);
     } finally {
+      exchange?.cancel();
       if (ticket?.allowed) ticket.finish(result, retry);
     }
   });

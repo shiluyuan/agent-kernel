@@ -42,8 +42,8 @@ for (const dir of jobs) {
     const locked = lock.packages[""];
     assert.deepEqual(pkg.dependencies, locked.dependencies);
     if (!codex) {
-      // Only change the two temporary root dependency lists. All nested
-      // versions, integrity hashes, optional packages and overrides stay pinned.
+      // Only alter the temporary manifests. Preserve the exact versions,
+      // integrity hashes, optional packages and overrides for selected SDKs.
       const selected = Object.fromEntries(
         engines.packages.map((name) => {
           assert.ok(
@@ -56,6 +56,8 @@ for (const dir of jobs) {
       if (engines.claude && engines.dsh)
         assert.deepEqual(selected, pkg.dependencies);
       pkg.dependencies = locked.dependencies = selected;
+      if (!(engines.claude && engines.dsh))
+        lock.packages = selectedPackages(lock.packages);
     }
     await writeFile(join(stage, "package.json"), JSON.stringify(pkg));
     await writeFile(join(stage, "package-lock.json"), JSON.stringify(lock));
@@ -66,4 +68,29 @@ for (const dir of jobs) {
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
+}
+
+// npm 10 can install orphaned lock entries even after the root list shrinks.
+// Walk the pinned v3 tree using the nearest available package, including
+// optional platform binaries and peer dependencies. Never re-resolve versions.
+function selectedPackages(packages) {
+  const selected = new Set([""]);
+  for (const path of selected) {
+    const entry = packages[path];
+    const deps = { ...entry.dependencies, ...entry.optionalDependencies, ...entry.peerDependencies };
+    for (const name of Object.keys(deps)) {
+      let parent = path;
+      for (;;) {
+        const candidate = (parent ? parent + "/" : "") + "node_modules/" + name;
+        if (Object.hasOwn(packages, candidate)) {
+          selected.add(candidate);
+          break;
+        }
+        if (!parent) break;
+        const index = parent.lastIndexOf("/node_modules/");
+        parent = index < 0 ? "" : parent.slice(0, index);
+      }
+    }
+  }
+  return Object.fromEntries([...selected].map((path) => [path, packages[path]]));
 }

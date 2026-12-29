@@ -1,3 +1,5 @@
+import { decide } from "./rust-policy.mjs";
+
 // Stable identifiers allow a host to build a local inverted index. Changing a
 // mapping may require reindexing. Never publish these terms in a trace.
 const concepts = {
@@ -57,28 +59,22 @@ const concepts = {
   metrics: /指标|度量|\b(?:metrics?|kpis?)\b/u,
   naming: /命名|文件名|取名|\b(?:naming|filenames?)\b/u,
 };
-const skip = new Set(
-  "请你 帮我 一下 以后 今后 喜欢 之前 这个 怎么 能否 可以 我的 请问 需要 what that the how for you please help this can with from my your to an or and in is are of me as on it".split(
-    " ",
-  ),
-);
 
 const entries = Object.entries(concepts);
-export function recallTerms(raw) {
+export function termInput(raw) {
   const text = raw.normalize("NFKC").toLowerCase();
-  const vector = new Map();
+  const matched = [];
   for (const [id, pattern] of entries)
-    if (pattern.test(text)) vector.set("#" + id, 3);
-  for (const [run] of text.matchAll(/\p{Script=Han}+|[a-z0-9][a-z0-9+#-]*/gu)) {
-    if (/^[a-z0-9]/u.test(run)) {
-      if (run.length > 1 && !skip.has(run)) vector.set(run, 1.5);
-    } else {
-      const chars = Array.from(run);
-      for (let i = 1; i < chars.length; i++) {
-        const word = chars[i - 1] + chars[i];
-        if (!skip.has(word)) vector.set(word, 1);
-      }
-    }
-  }
-  return vector;
+    if (pattern.test(text)) matched.push(id);
+  return { text, concepts: matched };
+}
+
+export function termDecision(op, arg) {
+  const result = decide("recall", op, arg);
+  if (result?.limit) throw new RangeError(result.limit);
+  return result;
+}
+
+export function recallTerms(raw) {
+  return new Map(termDecision("terms", termInput(raw)));
 }

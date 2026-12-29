@@ -56,10 +56,13 @@ dependencies = [
  "fluent-uri 0.3.2",
  "jsonschema",
  "libc",
+ "num-bigint",
+ "regex",
  "serde",
  "serde_json",
  "tokio",
  "tokio-util",
+ "unicode-segmentation",
  "uuid",
 ]
 

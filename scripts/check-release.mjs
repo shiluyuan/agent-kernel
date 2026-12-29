@@ -64,7 +64,7 @@ for (const [i, manifest] of packages.entries()) {
   const bundled = new Map();
   for (const [feature, { required }] of Object.entries(policyLayout[binding])) {
     const file = feature + "-policy.wasm";
-    const bytes = execFileSync("tar", ["-xOzf", path, "package/" + file]);
+    const bytes = execFileSync("tar", ["-xOzf", path, "package/" + file], { maxBuffer: 16 << 20 });
     const wasm = new WebAssembly.Module(bytes);
     assert.deepEqual(WebAssembly.Module.imports(wasm), []);
     const api = new WebAssembly.Instance(wasm).exports;
@@ -77,6 +77,10 @@ for (const [i, manifest] of packages.entries()) {
   expected.push(digest + "  " + file);
   console.log(name, version, digest);
 }
+assert.ok(
+  policies[0].get("kernel-policy.wasm").equals(policies[1].get("kernel-policy.wasm")),
+  "Client and Host must use the same Rust decisions",
+);
 assert.deepEqual(
   assets.filter((file) => file.endsWith(".tgz")).sort(),
   expected.map((line) => line.slice(66)).sort(),
@@ -107,7 +111,7 @@ if (joint) {
   for (const [i, dir] of directories.entries()) {
     for (const [file, expectedBytes] of policies[i]) {
       const asset = prefix + "/" + dir + "/" + file;
-      const bytes = execFileSync("tar", ["-xOzf", path, asset]);
+      const bytes = execFileSync("tar", ["-xOzf", path, asset], { maxBuffer: 16 << 20 });
       assert.ok(bytes.equals(expectedBytes), "Mismatched " + asset);
     }
   }

@@ -75,6 +75,13 @@ function save(file, data, binding = "node") {
 }
 // The host and client ship independently. Keep route selection and envelope
 // checks identical without an import of an unpublished sibling directory.
+save("exchange.generated.mjs", readFileSync("bindings/gateway/exchange.mjs", "utf8"), "host");
+save(
+  "rust-policy.mjs",
+  readFileSync("bindings/node/rust-policy.mjs", "utf8") +
+    '\nexport const memoryPolicy = () => policy("memory");\n',
+  "host",
+);
 save("runtime-binding.generated.mjs", readFileSync("bindings/node/runtime-binding.mjs", "utf8"), "host");
 
 const sourceValidation = `

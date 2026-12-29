@@ -80,6 +80,8 @@ export async function goRuntime(
     });
   } else {
     Object.assign(env, {
+      // Load the packaged addon directly when the installation is read-only.
+      NARB_DISABLE_NATIVE_CACHE: "1",
       DSH_HOME: join(root, "dsh"),
       DSH_OPENAI_BASE_URL: origin + "/v1",
       DSH_OPENAI_API_KEY: token,

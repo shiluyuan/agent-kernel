@@ -2,6 +2,8 @@ use agent_kernel::{config::Config, host, process, server};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
+mod gateway_cli;
+
 fn server_limits(args: &[String]) -> Result<server::Limits> {
     let mut limits = server::Limits::default();
     let mut seen = std::collections::HashSet::new();
@@ -48,9 +50,16 @@ async fn run() -> Result<()> {
             .collect::<Vec<_>>()
             .join(" ");
         println!(
-            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE {limits} [--session-only]\nagent-kernel doctor --json --config FILE"
+            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE {limits} [--session-only]\nagent-kernel doctor --json --config FILE\nagent-kernel gateway --stdio"
         );
         return Ok(());
+    }
+    if args[0] == "gateway" {
+        anyhow::ensure!(
+            args[1..] == ["--stdio"],
+            "usage: agent-kernel gateway --stdio"
+        );
+        return gateway_cli::run();
     }
     if args.first().is_some_and(|a| a == "mcp-host") {
         return agent_kernel::relay::proxy().await;

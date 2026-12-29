@@ -16,11 +16,29 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 **当前 main 新增 [Rust 常驻服务](docs/kernel-server.md)**。同一可信配置下，由 Rust 管理多引擎调度、会话复用、排队取消与空闲内存回收。沿用单轮模式无需迁移，新接口使用同一提交的源码构建。
 
+**[Rust 模型网关](bindings/gateway/README.md)**　Responses、Chat Completions 和 Messages 共用流式解析、思考强度、工具续接和用量统计。支持 Rust 原生库、Node.js 进程内 WebAssembly 和[标准输入输出](docs/gateway-stdio.md)。
+
 **Rust 执行接口**　[运行预检](docs/run-preview.md) · [换模型、换引擎和上下文预算](docs/context-plan.md) · [事件恢复](docs/rust-recovery.md) · [驱动与协议生成](docs/driver-spi.md) · [真实模型验收](docs/luna-acceptance.md)
 
 **升级顺序**　Rust 负责 [DSH](docs/dsh-event-projection.md) 和 [Claude Code](docs/runtime-events.md) 的原生活动映射。先升级 Worker，再更新 SDK 桥。回滚时先降级桥。事件和 ACK 继续使用 v1。旧版配置文件选模的原生绑定缺少路由证明，升级前请阅读[续接迁移说明](docs/host-native-resume.md)，避免自动重置后重复写入。
 
 **轻量接入**　[SDK 分入口与性能测量](docs/sdk-entrypoints.md) · [rc.5 升级注意事项](docs/releases/v0.8.0-rc.5.md)
+
+## 在 macOS 或 Linux 准备本机 CLI
+
+使用 Rust 1.92 和 Node.js 24.24。构建 worker 和 Host 策略后，安装到一个新目录。
+
+```sh
+cargo build --locked --release
+rustup target add wasm32-unknown-unknown
+node scripts/build-policy.mjs
+node scripts/install-local.mjs "$PWD/target/local-worker"
+cat target/local-worker/cli-sources.json
+```
+
+安装器为 DSH、Claude Code 和 Codex 分别查找兼容的 CLI，只在临时用户目录执行版本检查。未匹配时使用锁文件的配套版本。DSH 需要 JavaScript 入口，Codex 的 npm 启动器会解析到原生程序。DSH 和 Claude 的 SDK 桥始终安装。模型地址、授权和工作目录由接入方在运行时提供。
+
+可用 `KERNEL_CLI_SOURCE=bundled` 跳过自动发现，或在自动模式用 `KERNEL_DSH_BIN`、`KERNEL_CLAUDE_BIN`、`KERNEL_CODEX_BIN` 指定绝对路径。显式指定的版本不匹配会报错。可用 `KERNEL_BIN` 指向预构建的 worker，`KERNEL_HOST_DIR` 指向同版 Host 包以复用策略文件。更新外部 CLI 后重新安装到新目录。
 
 ## 使用当前 main 快速开发
 
@@ -40,7 +58,7 @@ node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/d
 
 只部署一个引擎时，在干净目录把上面的 `npm ci` 替换为 `node scripts/install-engines.mjs --engine dsh`，再运行 `node scripts/verify-engines.mjs --engine dsh`。同样支持 `claude`、`codex` 或 `all`。按需安装时只运行相应引擎的测试。详见[首次运行](docs/first-run.md)。
 
-Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。修改 `src/policy/` 后重跑 `node scripts/build-policy.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
+Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。消息收尾、模型与思考档位选择、用量、文本召回、重试和能力依赖由 `src/decisions/` 提供。修改这些规则、`src/policy/` 或 `src/gateway/` 后重跑 `node scripts/build-policy.mjs`。独立网关包另需执行 `node scripts/build-gateway.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
 
 回显和测试使用本机 HTTP 夹具，不消耗云端额度。应用接入请从[按实际能力组装 Agent](docs/agent-bundles.md)开始，使用[运行时管理器](docs/runtime-manager-integration.md)管理租约和会话，按[模型网关](docs/model-routing.md)选择模型和推理强度。客户端、Worker 与 Host 应来自同一提交。下方稳定版和旧的 rc.2 标签不包含当前分支的全部接口。
 

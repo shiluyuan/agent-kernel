@@ -1,7 +1,7 @@
-import { newPolicy, policy } from "./rust-policy.mjs";
+import { decide, newPolicy, policy } from "./rust-policy.mjs";
 
-// Values follow Failure in src/policy/provider.rs. Never pass raw provider
-// messages or credentials across the policy boundary.
+// Values follow Failure in src/policy/provider.rs. Only bounded error
+// hints enter the local classifier. Never serialize the entire provider response.
 const codes = [null, "INVALID_REQUEST", "AUTH", "QUOTA", "UNKNOWN_MODEL",
   "CONTEXT_WINDOW_EXCEEDED", "RATE_LIMIT", "UNCLASSIFIED_LIMIT", "TIMEOUT", "SERVER", "TRANSPORT"];
 
@@ -10,24 +10,12 @@ export function classifyProviderFailure(status, body) {
   const fixed = policy("provider").provider_fixed(status);
   if (fixed) return codes[fixed];
   const e = body?.response?.error ?? body?.error ?? body;
-  const hint = [
-    e?.code,
-    e?.type,
-    e?.message,
-    typeof e === "string" ? e : undefined,
-  ]
-    .filter((s) => typeof s === "string")
-    .map((s) => s.slice(0, 2048).toLowerCase().replace(/[_-]+/gu, " "))
-    .join(" ");
-  return codes[policy("provider").provider_classify(
+  const hint = (value) => typeof value === "string" ? value.slice(0, 2048).toWellFormed() : undefined;
+  return decide("provider", "failure", {
     status,
-    /insufficient (?:quota|balance|credits?|funds)|(?:quota|credit|balance|budget|billing hard limit) (?:exceeded|exhausted|depleted|insufficient|too low|reached)|exceed(?:ed)? (?:your )?(?:current )?quota|out of credits|payment required|(?:余额|额度|配额)(?:不足|用尽|耗尽|已用完)|欠费/.test(hint),
-    /invalid api key|authentication error|permission denied|permission error|unauthorized|access denied/.test(hint),
-    /context (?:length|window) exceeded/.test(hint),
-    /model not found|unknown model/.test(hint),
-    /rate limit|too many requests|requests per minute|tokens per minute|限流|请求过于频繁/.test(hint),
-    /overloaded error|server error/.test(hint),
-  )];
+    body: typeof e === "string" ? hint(e) :
+      { code: hint(e?.code), type: hint(e?.type), message: hint(e?.message) },
+  });
 }
 
 function retryAfterMs(header, now) {

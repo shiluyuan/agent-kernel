@@ -72,3 +72,39 @@ test("capability registry reports incompatibilities before start", async () => {
     "extension_unknown:missing_extension",
   ]);
 });
+
+test("registry uses the exact agent, classifies unsupported names and never serializes private definitions", async () => {
+  const source = client();
+  const catalog = await source.catalog();
+  catalog.backends.push({
+    backend: "dsh", agentRef: "limited", available: true, capabilities: ["stream"],
+  });
+  // Any attempt to forward a catalog entry wholesale fails the test.
+  catalog.tools[0].toJSON = () => { throw Error("private tool"); };
+  const extensions = await source.listExtensions();
+  extensions.items[0].available = false;
+  extensions.items[0].toJSON = () => { throw Error("private extension"); };
+  const registry = createCapabilityRegistry({
+    catalog: () => catalog,
+    listExtensions: () => extensions,
+  });
+  const request = {
+    policyRef: "p", workspaceRef: "w", backend: "dsh",
+    requiredCapabilities: ["stream", "mcp"], tools: ["read_volume", "unknown"],
+    skills: ["mri-review"], extensions: ["review"],
+  };
+  const { errors } = await registry.check({ ...request, agentRef: "limited" });
+  assert.deepEqual(errors, [
+    "capability_unavailable:mcp",
+    "tool_unavailable:read_volume",
+    "tool_unknown:unknown",
+    "skill_unavailable:mri-review",
+    "extension_unavailable:review",
+  ]);
+  assert.deepEqual((await registry.check(request)).errors, [
+    "capability_unavailable:mcp", "tool_unknown:unknown", "extension_unavailable:review",
+  ]);
+  assert.deepEqual((await registry.check({ ...request, agentRef: "missing" })).errors, [
+    "runtime_unavailable", "capability_unavailable:stream", ...errors,
+  ]);
+});

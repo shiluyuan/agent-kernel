@@ -18,6 +18,8 @@ Consider a document editor. A writer selects a paragraph and asks for a review. 
 
 **Modular SDK imports** · [Subpaths and measurements](docs/sdk-entrypoints.md) · [rc.5 upgrade notes](docs/releases/v0.8.0-rc.5.md)
 
+**[Rust model gateway](bindings/gateway/README.md)** · Use Responses, Chat Completions and Messages with one protocol engine for reasoning, streaming, tools and usage. Embed it in Rust, use the in-process Node.js WebAssembly package or connect over [standard I/O](docs/gateway-stdio.md).
+
 **Rust execution APIs** · [Preflight](docs/run-preview.md) · [Session routing and context budgets](docs/context-plan.md) · [Durable event recovery](docs/rust-recovery.md) · [Driver registry and SDK generation](docs/driver-spi.md) · [Live acceptance](docs/luna-acceptance.md)
 
 **Upgrade order** · Rust projects native [DSH](docs/dsh-event-projection.md) and [Claude Code](docs/runtime-events.md) activity. Upgrade the Worker before its SDK bridge. Roll back the bridge first. The public v1 event and ACK protocol is unchanged. Old native bindings that used a model selector in a config file lack proof of the resolved route. Review [native resume migration](docs/host-native-resume.md) before resetting any such session.
@@ -36,7 +38,7 @@ node examples/quickstart.mjs
 node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
 ```
 
-Node uses local Wasm for shared Rust scheduling, context budgets, native resume, event validation, workflow decisions, provider circuits and memory ranking. See [module boundaries and tests](docs/modules.md#rust-策略与宿主边界). Rebuild the local Rust policy modules after editing `src/policy/` with `node scripts/build-policy.mjs`. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
+Node uses local Wasm for shared Rust scheduling, context budgets, native resume, event validation, workflow decisions, provider circuits and memory ranking. See [module boundaries and tests](docs/modules.md#rust-策略与宿主边界). The `src/decisions/` modules cover message settlement, model and effort selection, usage, recall, recovery and capability dependencies. Run `node scripts/build-policy.mjs` after editing these modules, `src/policy/` or `src/gateway/`. Rebuild the standalone gateway package with `node scripts/build-gateway.mjs` as well when its sources change. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
 
 These checks use local fixtures. For application development see [Agent Bundle](docs/agent-bundles.md), [Runtime Manager](docs/runtime-manager-integration.md), [model routing](docs/model-routing.md) and [live prompt injection](docs/host-protocol.md#本轮追加输入). Earlier release tags have a smaller API surface.
 

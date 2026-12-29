@@ -1,15 +1,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { policy as rustPolicy } from "./rust-policy.mjs";
+import { decide } from "./rust-policy.mjs";
 
 export function receiptPolicy(options = {}) {
   const timeoutMs = options.timeoutMs ?? 5000;
   const maxAttempts = options.maxAttempts ?? 2;
   const backoffMs = options.backoffMs ?? 200;
-  const args = [timeoutMs, maxAttempts, backoffMs];
-  // Validate representation before converting to Wasm u32.
-  if (!args.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff))
+  if (![timeoutMs, maxAttempts, backoffMs].every(Number.isSafeInteger))
     throw TypeError("Invalid receipt policy");
-  const leaseMs = rustPolicy().receipt_lease(...args);
+  const leaseMs = decide("recovery", "receiptLease", { timeoutMs, maxAttempts, backoffMs });
   if (!leaseMs) throw TypeError("Invalid receipt policy");
   return { timeoutMs, maxAttempts, backoffMs, leaseMs };
 }
@@ -30,14 +28,17 @@ export async function interruptible(signal, invoke) {
   }
 }
 
-function retryAfter(error, now) {
+// Only status and parsed Retry-After cross the boundary. Preserve the
+// distinction between an absent HTTP status and an invalid status value.
+export function failureFacts(error) {
+  const code = error?.status;
+  const status = code == null ? null : Number.isSafeInteger(code) ? code : false;
   const raw = error?.retryAfter;
-  if (typeof raw !== "string" && typeof raw !== "number") return 0;
-  const seconds = String(raw).trim();
-  const until = /^\d+$/.test(seconds)
-    ? now + Number(seconds) * 1000
-    : Date.parse(seconds);
-  return Number.isSafeInteger(until) && until > now ? until : 0;
+  if (typeof raw !== "string" && typeof raw !== "number") return { status };
+  const value = String(raw).trim();
+  return /^\d+$/.test(value)
+    ? { status, seconds: Number(value) }
+    : { status, date: Date.parse(value) };
 }
 
 // Only the read-only callback can be retried. Never return a transport
@@ -65,16 +66,16 @@ export async function lookupWithDeadline({
     } catch (error) {
       signal.throwIfAborted();
       const timeout = controller.signal.aborted;
-      const status = error?.status;
-      // Zero denotes a transport failure. A malformed status must never
-      // wrap to a retryable HTTP code at the Wasm boundary.
-      const code = timeout || (status == null && error?.name !== "AbortError")
-        ? 0 : Number.isInteger(status) && status >= 100 && status <= 599 ? status : -1;
-      const time = now();
-      const cooldown = retryAfter(error, time);
+      const { cooldown, delay } = decide("recovery", "retry", {
+        ...failureFacts(error),
+        timeout,
+        aborted: error?.name === "AbortError",
+        now: now(),
+        expires,
+        attempt,
+        policy: { timeoutMs, maxAttempts, backoffMs },
+      });
       rememberCooldown(cooldown);
-      const delay = rustPolicy().receipt_retry(timeoutMs, maxAttempts, backoffMs,
-        attempt, code, cooldown - time, expires - time);
       notify(timeout ? "receipt_timeout" : "receipt_unavailable");
       // A longer server cooldown survives process restarts. We never sleep
       // beyond our lease or resume a write while waiting for one.

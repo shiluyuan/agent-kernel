@@ -20,7 +20,20 @@ jobs:
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
+      - name: Check the in-process Rust modules
+        run: |
+          for crate in decisions gateway; do
+            manifest="bindings/$crate/Cargo.toml"
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir "target/$crate" --release -- -D warnings
+          done
       - run: node scripts/build-policy.mjs
+      - name: Verify the portable Rust gateway and its Node binding
+        run: |
+          node scripts/build-gateway.mjs
+          git diff --exit-code -- bindings/gateway/levels.mjs bindings/gateway/levels.d.ts
+          node --test bindings/gateway/test.mjs
+          npm pack ./bindings/gateway --pack-destination "$RUNNER_TEMP"
       - run: node scripts/generate-protocol.mjs --check
       - run: npm ci --prefix bridges/sdk-node
       - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs

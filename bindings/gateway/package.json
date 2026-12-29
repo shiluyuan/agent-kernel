@@ -1,0 +1,36 @@
+{
+  "name": "@shiluyuan/agent-kernel-gateway",
+  "version": "0.1.0",
+  "description": "Rust Agent Kernel provider adapters and incremental streaming, in-process and transport-independent",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./levels": {
+      "types": "./levels.d.ts",
+      "import": "./levels.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "exchange.mjs",
+    "index.d.ts",
+    "levels.mjs",
+    "levels.d.ts",
+    "gateway.wasm",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "prepack": "node -e \"require('node:fs').accessSync('gateway.wasm')\"",
+    "build": "node ../../scripts/build-gateway.mjs",
+    "test": "node --test test.mjs"
+  }
+}

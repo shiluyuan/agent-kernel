@@ -1,14 +1,11 @@
+import { decide } from "./rust-policy.mjs";
 import { toolReplyStatuses } from "./contracts.generated.mjs";
 import { digest, fail, json } from "./store-values.mjs";
 import { lookupWithDeadline, receiptPolicy } from "./receipt-policy.mjs";
 
 // All downstream identifiers are derived from trusted persisted operations.
 // The browser only chooses a run. It cannot submit an outcome or a tool ID.
-export function recovery(
-  { store, lookupReceipt, retry, allowTool, effectKey },
-  guard,
-  notify,
-) {
+export function recovery({ store, lookupReceipt, retry, allowTool, effectKey }, guard, notify) {
   const policy = receiptPolicy(retry);
   const lookup = store.supervisor;
   const denied = () => ({ status: "denied", error: "Operation unavailable" });
@@ -48,14 +45,18 @@ export function recovery(
         },
       });
       if (receipt == null) return false;
+      const status = receipt.status;
       if (
-        receipt.receiptKey !== ref.receiptKey ||
-        receipt.status === "unknown" || !toolReplyStatuses.includes(receipt.status)
+        !decide("recovery", "verify", {
+          kind: "supervisor",
+          matches: receipt.receiptKey === ref.receiptKey,
+          status: toolReplyStatuses.includes(status) ? status : null,
+        })
       ) {
         notify("receipt_mismatch");
         return false;
       }
-      const result = { status: receipt.status };
+      const result = { status };
       if (receipt.output !== undefined) result.output = structuredClone(receipt.output);
       json(result);
       await guard(s, "reconcileRun", input);
@@ -74,7 +75,7 @@ export function recovery(
       // Bound one call even when a worker recorded many unknown effects.
       const work = issues;
       const tasks = await Promise.allSettled(
-        Array.from({ length: Math.min(4, work.length) }, async () => {
+        Array.from({ length: decide("recovery", "workers", { count: work.length }) }, async () => {
           while (work.length) {
             const issue = work.shift();
             if (await verify(s, input, issue)) resolved++;

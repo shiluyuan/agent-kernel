@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { decide } from "./rust-policy.mjs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { lookupWithDeadline } from "./receipt-policy.mjs";
 
@@ -34,21 +35,22 @@ export function receiptReconciler({
   };
 
   function verify(ticket, result) {
-    if (ticket.kind === "tool") {
-      check(
-        result.kind === "tool" &&
-          ticket.claim === result.claim &&
-          ticket.toolCallId === result.id &&
-          ["resolved", "failed"].includes(result.status),
-        "Mismatched tool receipt",
-      );
-    } else {
-      check(
-        result.kind === "continuation" &&
-          result.turn?.events?.[0]?.runId === ticket.nextRunId,
-        "Mismatched continuation receipt",
-      );
-    }
+    const tool = ticket.kind === "tool";
+    const status = tool && result.status;
+    const matches =
+      result.kind === ticket.kind &&
+      (tool
+        ? ticket.toolCallId === result.id
+        : result.turn?.events?.[0]?.runId === ticket.nextRunId);
+    check(
+      decide("recovery", "verify", {
+        kind: ticket.kind,
+        matches,
+        claim: tool && ticket.claim === result.claim,
+        status: typeof status === "string" && /^[a-z]{1,16}$/.test(status) ? status : null,
+      }),
+      tool ? "Mismatched tool receipt" : "Mismatched continuation receipt",
+    );
   }
 
   function authorization(s, k, head, runId, toolCallId, prior) {
@@ -57,19 +59,24 @@ export function receiptReconciler({
       // A competing process already committed the reserved continuation.
       if (prior && head.active === prior.nextRunId) return null;
       const r = current(k, head, runId);
-      if (!r.next) throw new conflict("No reserved continuation");
+      if (decide("recovery", "ticket", { kind: "continuation", next: !!r.next }) !== "lookup")
+        throw new conflict("No reserved continuation");
       permitContinuation(s, head, r, head.version);
       return { kind: "continuation", runId, nextRunId: r.next.runId };
     }
     const r = current(k, head, runId);
-    const job = r.jobs.find(
-      (j) => j.kind === "tool" && j.id === id(toolCallId),
-    );
+    const job = r.jobs.find((j) => j.kind === "tool" && j.id === id(toolCallId));
     check(job, "Unknown tool");
     permit(s, "present", job);
     permit(s, "reconcile", job);
-    if (job.answer) return null;
-    if (!job.claim || r.next) throw new conflict("No claimed action");
+    const action = decide("recovery", "ticket", {
+      kind: "tool",
+      answered: !!job.answer,
+      claimed: !!job.claim,
+      next: !!r.next,
+    });
+    if (action === "settled") return null;
+    if (action !== "lookup") throw new conflict("No claimed action");
     return {
       kind: "tool",
       runId,
@@ -84,9 +91,7 @@ export function receiptReconciler({
     const s = copy(scope),
       runId = id(run),
       { toolCallId } = options;
-    const signal = options.signal
-      ? AbortSignal.any([options.signal, closed])
-      : closed;
+    const signal = options.signal ? AbortSignal.any([options.signal, closed]) : closed;
     check(typeof lookupReceipt === "function", "Missing receipt lookup");
     signal.throwIfAborted();
     const name = "receipt:" + runId,
@@ -102,30 +107,30 @@ export function receiptReconciler({
     }
     const role = transaction(s, "reconcile", (k, head) => {
       ticket = authorization(s, k, head, runId, toolCallId);
-      if (!ticket) return "settled";
       const { lease, others } = inspect(k);
-      if (lease?.until > now()) return lease.token ? "wait" : "cooldown";
-      write(k, name, [...others, { item, token, until: expires }]);
-      return "leader";
+      const action = decide("recovery", "reserve", {
+        pending: !!ticket,
+        active: lease?.until > now(),
+        token: !!lease?.token,
+      });
+      if (action === "leader") write(k, name, [...others, { item, token, until: expires }]);
+      return action;
     });
     if (role === "settled") return "settled";
     if (role === "cooldown") return "unknown";
     const inspectResult = (result) =>
       transaction(s, "reconcile", (k, head) => {
-        const currentTicket = authorization(
-          s,
-          k,
-          head,
-          runId,
-          toolCallId,
-          ticket,
-        );
-        if (!currentTicket) return "settled";
+        const currentTicket = authorization(s, k, head, runId, toolCallId, ticket);
         const { lease } = inspect(k);
-        if (!lease?.token || lease.until <= now()) return "unknown";
-        if (role === "wait") return "wait";
-        if (lease.token !== token) return "unknown";
-        if (!result) return "leader";
+        const action = decide("recovery", "inspect", {
+          pending: !!currentTicket,
+          active: lease?.until > now(),
+          token: !!lease?.token,
+          role,
+          owns: lease?.token === token,
+          result: !!result,
+        });
+        if (action !== "commit") return action;
         commit(s, runId, result);
         return "settled";
       });
@@ -134,9 +139,9 @@ export function receiptReconciler({
       // receipt does not fan out into a fresh lookup from every subscriber.
       const end = performance.now() + policy.leaseMs;
       for (
-        let delay = 15;
+        let delay = decide("recovery", "poll", {});
         performance.now() < end;
-        delay = Math.min(250, delay * 2)
+        delay = decide("recovery", "poll", { delay })
       ) {
         await sleep(delay, undefined, { signal });
         signal.throwIfAborted();
@@ -170,11 +175,7 @@ export function receiptReconciler({
           cooldown = until;
         },
         lookup: (stop) =>
-          lookupReceipt(
-            { ownerId, agentId, threadId, provider },
-            copy(ticket),
-            stop,
-          ),
+          lookupReceipt({ ownerId, agentId, threadId, provider }, copy(ticket), stop),
         checkLease: () => inspectResult() === "leader",
       });
       signal.throwIfAborted();

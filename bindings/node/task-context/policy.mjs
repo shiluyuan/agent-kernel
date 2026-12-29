@@ -30,22 +30,3 @@ export function plan(rows, required, remaining) {
   }
   return { selected, remaining: result[0], share: api.task_share };
 }
-
-export const categories = ["decision", "todo", "preference"];
-
-export function balance(entries, max, correction) {
-  if (!max || !entries.length) return [];
-  if (entries.length <= max) return entries;
-  const values = new Float64Array(entries.length * 2);
-  for (const [i, entry] of entries.entries()) {
-    values[i * 2] = categories.indexOf(entry.category);
-    values[i * 2 + 1] = Number(correction(entry.text));
-  }
-  const api = policy("task");
-  const ptr = input(api, values);
-  const count = api.task_balance(max);
-  return Array.from(
-    new Float64Array(api.memory.buffer, ptr, count),
-    (index) => entries[index],
-  );
-}

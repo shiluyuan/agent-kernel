@@ -96,9 +96,13 @@ impl Managed {
             let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
             Ok(json!({"pid":self.pid,"hostIdentity":boot.trim(),"startIdentity":start}))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         {
-            anyhow::bail!("verified process identity requires Linux")
+            macos_identity(self.pid)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            anyhow::bail!("verified process identity requires Linux or macOS")
         }
     }
     #[cfg(unix)]
@@ -280,4 +284,59 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
         result["admission"] = failure;
     }
     let _ = s.emit("run.closed", result).await;
+}
+
+// Match the worker protocol on Darwin without relying on /proc, shell output,
+// or a PID alone. A boot session and the kernel's process birth time identify
+// this launch. A child which has already disappeared must fail admission.
+#[cfg(target_os = "macos")]
+fn macos_identity(pid: u32) -> Result<Value> {
+    let mut boot = [0u8; 64];
+    let mut length = boot.len();
+    // SAFETY: sysctlbyname writes at most length bytes to the supplied buffer.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            boot.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let host = std::ffi::CStr::from_bytes_until_nul(&boot[..length])?.to_str()?;
+    let host = uuid::Uuid::parse_str(host)?;
+    let mut data = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    // SAFETY: PROC_PIDTBSDINFO returns a proc_bsdinfo. Only consume a full result.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            data.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    ensure!(read == size, "could not verify process birth time");
+    // SAFETY: proc_pidinfo initialized the complete structure above.
+    let info = unsafe { data.assume_init() };
+    ensure!(
+        info.pbi_pid == pid && info.pbi_start_tvsec > 0,
+        "invalid process identity"
+    );
+    let birth = info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec;
+    Ok(json!({"pid":pid,"hostIdentity":host.to_string(),"startIdentity":birth.to_string()}))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn darwin_identity_is_stable_and_fails_closed() {
+    let pid = std::process::id();
+    let identity = macos_identity(pid).unwrap();
+    assert_eq!(macos_identity(pid).unwrap(), identity);
+    assert_eq!(identity["pid"], pid);
+    assert!(macos_identity(i32::MAX as u32).is_err());
 }

@@ -1,11 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  extractContextHighlights,
   summarizeUserContext,
   userContextChanges,
 } from "../bindings/node/index.mjs";
 
 const user = (id, text) => ({ id, kind: "user", text });
+
+test("dense context fails as a batch without dropping a late withdrawal", () => {
+  const first = user("a", "主题为蓝色。");
+  const dense = user("b", "a;".repeat(32_767) + "撤回主题。");
+  const overflow = {
+    name: "RangeError",
+    message: /32768 statements per batch/,
+  };
+  for (const read of [extractContextHighlights, summarizeUserContext, userContextChanges]) {
+    assert.throws(() => read({ sources: [first, dense] }), overflow);
+  }
+  const single = user("c", "a;".repeat(80_000));
+  assert.throws(() => userContextChanges({ sources: [single] }), overflow);
+  assert.deepEqual(userContextChanges({ sources: [first, single], authorizedIds: ["a"] }),
+    userContextChanges({ sources: [first] }));
+  assert.deepEqual(userContextChanges({ sources: [dense] }), [
+    { id: "b", key: "field:主题", action: "remove" },
+  ]);
+});
+
+test("empty projections still count toward the document limit", () => {
+  const sources = Array.from({ length: 16_385 }, (_, i) => user(String(i), "Q?"));
+  assert.throws(() => summarizeUserContext({ sources }), {
+    name: "RangeError",
+    message: /16384 documents per batch/,
+  });
+});
 
 test("index changes agree with the live digest across arbitrary batch boundaries", () => {
   const sources = [

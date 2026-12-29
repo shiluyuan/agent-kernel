@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { decide } from "./rust-policy.mjs";
 
 const kinds = ["runtime", "model", "skill", "tool", "mcp"];
 const precedence = ["blocked", "disabled", "unavailable"];
+const states = [...precedence, "ready"];
 
 function fail(code = "INVALID_CAPABILITIES") {
   throw Object.assign(Error(code), { code });
@@ -75,46 +77,38 @@ function inputOf(value) {
   return item;
 }
 
-function evaluate(inputs) {
-  const nodes = new Map();
+// Intern only (kind, id) pairs. Rust never receives scope, labels, issue
+// messages, credentials or any of the source objects.
+function graph(inputs) {
+  const items = [], ids = new Map();
   for (const input of array(inputs)) {
     const item = inputOf(input);
     const id = key(item);
-    if (nodes.has(id)) fail();
-    nodes.set(id, { item, pending: 0, dependents: [] });
+    if (ids.has(id)) fail();
+    ids.set(id, items.length);
+    items.push(item);
   }
+  const index = (ref) => ids.get(key(ref)) ?? null;
+  const nodes = items.map((item) => ({
+    issues: item.issues.map((issue) => precedence.indexOf(issue.state)),
+    requires: item.requires.map(index),
+  }));
+  return { items, nodes, index };
+}
 
-  // Process prerequisites before dependents, without recursion. The remaining
-  // nodes either form a cycle or require a node in a cycle.
-  const queue = [];
-  for (const node of nodes.values()) {
-    for (const ref of node.item.requires) {
-      const dep = nodes.get(key(ref));
-      if (!dep) {
-        node.item.issues.push(blocked("DEPENDENCY_MISSING", "缺少必需的能力"));
-      } else {
-        node.pending++;
-        dep.dependents.push(node);
-      }
-    }
-    if (!node.pending) queue.push(node);
-  }
-  for (const { item, dependents } of queue) {
-    for (const node of dependents) {
-      if (item.issues.length)
-        node.item.issues.push(
-          blocked("DEPENDENCY_NOT_READY", "所需能力当前不可用"),
-        );
-      if (--node.pending === 0) queue.push(node);
-    }
-  }
-  const items = [];
-  for (const { item, pending } of nodes.values()) {
-    if (pending)
+function evaluate(inputs) {
+  const { items, nodes } = graph(inputs);
+  const result = decide("capabilities", "evaluate", { nodes });
+  for (const [i, item] of items.entries()) {
+    const flags = result.flags[i];
+    if (flags & 1)
+      item.issues.push(blocked("DEPENDENCY_MISSING", "缺少必需的能力"));
+    if (flags & 2)
+      item.issues.push(blocked("DEPENDENCY_NOT_READY", "所需能力当前不可用"));
+    if (flags & 4)
       item.issues.push(blocked("DEPENDENCY_CYCLE", "依赖链中存在循环"));
     item.issues = normalizedIssues(item.issues);
-    item.state = item.issues[0]?.state ?? "ready";
-    items.push(item);
+    item.state = states[result.states[i]];
   }
   return items;
 }
@@ -136,7 +130,7 @@ export function resolveCapabilities(input) {
   return { scope, revision, items };
 }
 
-export function requireCapabilities(report, request) {
+function admit(report, request, explicit) {
   // Only a freshly resolved server-side report is authoritative. A revision
   // detects stale choices; it is neither a bearer credential nor a signature.
   const expected = scopeOf(record(report).scope);
@@ -145,19 +139,27 @@ export function requireCapabilities(report, request) {
     fail("CAPABILITY_SCOPE_MISMATCH");
   if (text(request.revision) !== text(report.revision))
     fail("CAPABILITY_REVISION_MISMATCH");
-  const states = new Map();
-  for (const [i, item] of evaluate(report.items).entries()) {
-    if (item.state !== report.items[i].state) fail();
-    states.set(key(item), item.state);
-  }
-  const seen = new Set();
-  for (const value of array(request.selected)) {
-    const id = key(refOf(value));
-    if (seen.has(id)) fail();
-    seen.add(id);
-    if (!states.has(id)) fail("CAPABILITY_NOT_FOUND");
-    if (states.get(id) !== "ready") fail("CAPABILITY_NOT_READY");
-  }
+  const { nodes, index } = graph(report.items);
+  const result = decide("capabilities", "evaluate", {
+    nodes,
+    selection: {
+      expected: Array.from(report.items, (item) => states.indexOf(item.state)),
+      selected: Array.from(array(request.selected), (value) => index(refOf(value))),
+      explicit,
+    },
+  });
+  if (result.error) fail(result.error);
+  return result.selected;
+}
+
+export function requireCapabilities(report, request) {
+  admit(report, request, false);
+}
+
+// Managed extensions need all dependencies explicitly selected. Return the
+// catalog indices to the supervisor for its per-item authorization checks.
+export function requireExtensionSelection(report, request) {
+  return admit(report, request, true);
 }
 
 // Convert only the registration summaries returned by Kernel listExtensions.
@@ -166,8 +168,13 @@ export function extensionCapabilities(catalog) {
   const { items, botDefaults = [] } = record(catalog);
   const defaults = new Set(Array.from(array(botDefaults), text));
   const ids = new Set();
-  const providers = new Map();
-  const entries = [];
+  const names = new Map();
+  function toolName(value) {
+    const name = text(value);
+    if (!names.has(name)) names.set(name, names.size);
+    return names.get(name);
+  }
+  const entries = [], facts = [];
   for (const value of array(items)) {
     const { id, kind, enabled, available, tools, requiredTools } =
       record(value);
@@ -180,52 +187,35 @@ export function extensionCapabilities(catalog) {
       typeof available !== "boolean"
     )
       fail();
-    const item = {
-      kind,
-      id,
-      label: id,
-      active: defaults.has(id),
-      issues: [],
-      requires: [],
-    };
-    if (!enabled)
-      item.issues.push({
+    entries.push({ kind, id, label: id, active: defaults.has(id) });
+    facts.push({
+      enabled, available,
+      provides: kind === "skill" ? [] : Array.from(array(tools), toolName),
+      requires: Array.from(array(requiredTools), toolName),
+    });
+  }
+  const providers = decide("capabilities", "extensions", facts);
+  return entries.map((item, i) => {
+    const [flags, refs] = providers[i];
+    const issues = [];
+    if (flags & 1)
+      issues.push({
         state: "disabled",
         code: "EXTENSION_DISABLED",
         message: "扩展已停用",
       });
-    else if (!available)
-      item.issues.push({
+    if (flags & 2)
+      issues.push({
         state: "unavailable",
         code: "EXTENSION_UNAVAILABLE",
         message: "当前引擎或策略不支持此扩展",
       });
-    if (kind === "tool" || kind === "mcp") {
-      for (const name of new Set(Array.from(array(tools), text))) {
-        providers.set(name, providers.has(name) ? null : { kind, id });
-      }
-    }
-    entries.push({
-      item,
-      requiredTools: Array.from(array(requiredTools), text),
-    });
-  }
-  return entries.map(({ item, requiredTools }) => {
-    const refs = new Map();
-    for (const name of requiredTools) {
-      const provider = providers.get(name);
-      if (provider === undefined)
-        item.issues.push(
-          blocked("TOOL_PROVIDER_MISSING", "未找到所需工具的提供方"),
-        );
-      else if (provider === null)
-        item.issues.push(
-          blocked("TOOL_PROVIDER_AMBIGUOUS", "所需工具存在多个提供方"),
-        );
-      else refs.set(key(provider), refOf(provider));
-    }
-    item.requires = [...refs.values()].sort(compareRef);
-    item.issues = normalizedIssues(item.issues);
+    if (flags & 4)
+      issues.push(blocked("TOOL_PROVIDER_MISSING", "未找到所需工具的提供方"));
+    if (flags & 8)
+      issues.push(blocked("TOOL_PROVIDER_AMBIGUOUS", "所需工具存在多个提供方"));
+    item.issues = normalizedIssues(issues);
+    item.requires = refs.map((index) => refOf(entries[index])).sort(compareRef);
     return item;
   });
 }

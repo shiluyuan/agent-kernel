@@ -1,28 +1,9 @@
 import { TurnConflict } from "./agent-turns.mjs";
+import { failureFacts } from "./receipt-policy.mjs";
+import { decide } from "./rust-policy.mjs";
 
 export function classifyModelFailure(error, attempt = 1, now = Date.now()) {
-  const code = error?.status;
-  const status =
-    Number.isInteger(code) && code >= 400 && code <= 599 ? code : null;
-  const kind =
-    status === 429
-      ? "limited"
-      : [502, 503, 504, 500].includes(status)
-        ? "unavailable"
-        : !status || status === 408
-          ? "uncertain"
-          : "blocked";
-  const raw = String(error?.retryAfter ?? "").trim();
-  const until = /^\d+$/.test(raw) ? now + Number(raw) * 1000 : Date.parse(raw);
-  const backoff = Math.min(60000, 1000 * 2 ** Math.max(0, attempt - 1));
-  return {
-    kind,
-    status,
-    retryAt:
-      kind === "blocked"
-        ? null
-        : Math.max(now + backoff, Number.isFinite(until) ? until : 0),
-  };
+  return decide("recovery", "failure", { ...failureFacts(error), attempt, now });
 }
 
 // One stable name per logical model call. Do not run tools inside invoke.
@@ -36,33 +17,37 @@ export function modelStep(
     typeof name !== "string" ||
     !name.trim() ||
     !Number.isSafeInteger(leaseMs) ||
-    leaseMs < 1 ||
     !Number.isSafeInteger(maxAttempts) ||
-    maxAttempts < 1 ||
-    maxAttempts > 100
+    !decide("recovery", "modelOptions", { leaseMs, maxAttempts })
   )
     throw TypeError("Invalid step options");
   const s = structuredClone(scope),
     key = "model:" + name;
-  function status() {
+
+  function inspect(expected, confirmed = false) {
     const { revision, value } = store.checkpoint(s, key);
-    const state = value ?? {
-      kind: "ready",
-      attempt: 0,
-      retryAt: null,
-      status: null,
-    };
-    const abandoned = state.kind === "running" && now() >= state.retryAt;
-    const kind = abandoned ? "uncertain" : state.kind;
-    return {
-      ...state,
-      kind,
-      revision,
-      retryable:
-        state.attempt < maxAttempts &&
-        ["limited", "unavailable", "uncertain"].includes(kind),
-    };
+    // Project the checkpoint, never the scope, call input or provider response.
+    const state =
+      value == null
+        ? null
+        : {
+            kind: value.kind,
+            attempt: value.attempt,
+            status: value.status,
+            retryAt: value.retryAt,
+          };
+    const view = decide("recovery", "model", {
+      state,
+      leaseMs,
+      maxAttempts,
+      now: now(),
+      current: revision === expected,
+      confirmed: confirmed === true,
+    });
+    view.state.revision = revision;
+    return view;
   }
+  const status = () => inspect().state;
   function complete(revision, attempt, result, commit) {
     store.commitCheckpoint(s, key, revision, () => {
       const out = commit(result);
@@ -72,52 +57,33 @@ export function modelStep(
     return status();
   }
   async function run({ revision, confirmUncertain = false, invoke, commit }) {
-    const head = status();
-    if (
-      head.revision !== revision ||
-      !(head.kind === "ready" || head.retryable) ||
-      (head.kind === "uncertain" && confirmUncertain !== true) ||
-      head.retryAt > now()
-    )
-      throw new TurnConflict("Model step unavailable");
+    const { ticket } = inspect(revision, confirmUncertain);
+    if (!ticket) throw new TurnConflict("Model step unavailable");
     if (
       typeof invoke !== "function" ||
       typeof commit !== "function" ||
       commit.constructor.name === "AsyncFunction"
     )
       throw TypeError("Invalid handlers");
-    const attempt = head.attempt + 1;
-    const ticket = store.commitCheckpoint(s, key, revision, () => ({
-      kind: "running",
-      attempt,
-      status: null,
-      retryAt: now() + leaseMs,
-    }));
+    const { attempt } = ticket;
+    const reserved = store.commitCheckpoint(s, key, revision, () => ticket);
     let result;
     try {
       result = await invoke();
     } catch (error) {
       const failure = classifyModelFailure(error, attempt, now());
-      store.commitCheckpoint(s, key, ticket.revision, () => ({
-        ...failure,
-        attempt,
-      }));
+      store.commitCheckpoint(s, key, reserved.revision, () => ({ ...failure, attempt }));
       return status();
     }
     // A late response cannot replace the winning retry or receipt.
-    return complete(ticket.revision, attempt, result, commit);
+    return complete(reserved.revision, attempt, result, commit);
   }
   async function reconcile({ revision, lookup, commit }) {
-    const head = status();
-    if (
-      head.revision !== revision ||
-      !["uncertain", "running", "unavailable"].includes(head.kind)
-    )
-      throw new TurnConflict("No unresolved model attempt");
-    const result = await lookup({ name, attempt: head.attempt });
-    return result == null
-      ? status()
-      : complete(revision, head.attempt, result, commit);
+    const view = inspect(revision);
+    if (!view.reconcile) throw new TurnConflict("No unresolved model attempt");
+    const { attempt } = view.state;
+    const result = await lookup({ name, attempt });
+    return result == null ? status() : complete(revision, attempt, result, commit);
   }
   return { status, run, reconcile };
 }

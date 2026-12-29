@@ -1,19 +1,6 @@
+import { decide } from "../rust-policy.mjs";
 import { idSet, normalize, matchSources } from "./recall.mjs";
 import { plan } from "./policy.mjs";
-
-const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
-// Count JSON escapes in validated, well-formed strings. A large source can
-// expand sixfold when stringified even if only a short passage will be used.
-function cost(text) {
-  let size = text.length;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c === 34 || c === 92) size++;
-    else if (c < 32)
-      size += (c >= 8 && c <= 10) || c === 12 || c === 13 ? 1 : 5;
-  }
-  return size;
-}
 
 function result(sources, omitted) {
   return {
@@ -23,68 +10,22 @@ function result(sources, omitted) {
   };
 }
 
-function passage(row, budget) {
-  const { text } = row.data;
-  if (row.size <= budget) return text;
-  const segments = graphemes.segment(text);
-  const hit = segments.containing(row.anchor);
-  let start = hit.index;
-  let end = start + hit.segment.length;
-  const render = () =>
-    (start ? "…" : "") +
-    text.slice(start, end) +
-    (end < text.length ? "…" : "");
-  let left = budget - cost(render());
-  // Stay on grapheme boundaries, including ZWJ sequences. Count encoded
-  // characters, refunding the ellipsis when an endpoint is reached.
-  function extend(side, limit) {
-    let used = 0;
-    while (side === "left" ? start > 0 : end < text.length) {
-      const { index, segment } = segments.containing(
-        side === "left" ? start - 1 : end,
-      );
-      const next = index + segment.length;
-      const edge = side === "left" ? index === 0 : next === text.length;
-      const added = cost(segment) - Number(edge);
-      if (added > limit - used) break;
-      used += added;
-      if (side === "left") start = index;
-      else end = next;
-    }
-    return used;
-  }
-  left -= extend("left", Math.floor(left / 3));
-  left -= extend("right", left);
-  extend("left", left);
-  return render();
-}
-
-function minimumCost(row) {
-  if (row.whole) return row.size;
-  const { text } = row.data;
-  const hit = graphemes.segment(text).containing(row.anchor);
-  return (
-    cost(hit.segment) +
-    Number(hit.index > 0) +
-    Number(hit.index + hit.segment.length < text.length)
-  );
-}
-
 // Rust ranks and reserves passages. Return the exact cost of each Unicode
 // cut to the pool before computing the next share of unused space.
 function allocate(rows, required, budget) {
   if (!rows.length) return { excerpts: [], remaining: budget };
   for (const row of rows) {
     row.overhead = JSON.stringify({ ...row.data, text: "" }).length + 1;
-    row.size = cost(row.data.text);
-    row.minimum = minimumCost(row);
   }
   const { selected, share, remaining: left } = plan(rows, required, budget);
   let remaining = left;
   const excerpts = [];
   for (const [i, { row, reserved }] of selected.entries()) {
-    const text = passage(row, share(reserved, remaining, selected.length - i));
-    remaining += reserved - cost(text);
+    const budget = share(reserved, remaining, selected.length - i);
+    const { text, cost } = row.size <= budget
+      ? { text: row.data.text, cost: row.size }
+      : decide("recall", "passage", { text: row.data.text, anchor: row.anchor, budget });
+    remaining += reserved - cost;
     excerpts.push({ index: row.index, data: { ...row.data, text } });
   }
   return { excerpts, remaining };

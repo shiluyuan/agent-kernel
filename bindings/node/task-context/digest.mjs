@@ -1,209 +1,50 @@
-import { cue, idSet, normalize } from "./recall.mjs";
-import { balance, categories } from "./policy.mjs";
-import { statements } from "./statements.mjs";
-
-// Only bind explicit assignments to the same named field. Never guess that
-// a bare "change it" refers to the last decision, or let a question revise it.
-const field =
-  /^([\p{L}\p{N} _.-]{1,40}?)(?:必须(?:为|是|使用|用)|设为|改为|改成|调整为|更新为|更正为|修正为|统一用|指定为|固定为|默认为|定为)\s*\S/iu;
-const common =
-  /^([\p{L}\p{N} _.-]{0,24}?(?:编号|代号|单位|币种|语言|日期|时间|格式|模型|版本|主题|颜色|字体|预算|上限|负责人|标准|口径|名称|目标|技术栈))\s*(?:为|是|用|使用|采用|[:=])\s*\S/iu;
-
-function key(text) {
-  return text.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
-}
-
-// English updates deliberately target a small set of explicit labels. Do
-// not treat arbitrary prose ("I changed my mind") as a field assignment.
-const englishLabel =
-  /^(?:(?:release|project|build|acceptance|report|output|delivery|default|target) )?(?:id|code|name|version|format|date|deadline|budget|limit|language|unit|currency|model|owner|theme|color|font|timezone|time zone)$/u;
-
-function englishOperation(value) {
-  const close = /^(?:withdraw|revoke|forget|remove) (?:the )?(.+)$/u.exec(
-    value,
-  );
-  if (close && englishLabel.test(close[1]))
-    return { key: "field:" + close[1], close: true };
-  const assignment =
-    /^(?:set|change|update|switch) (?:the )?(.+?) to \S/u.exec(value) ??
-    /^(?:the )?(.+?)(?:\s*[:=]\s*| is (?:now )?)\S/u.exec(value);
-  if (assignment && englishLabel.test(assignment[1]))
-    return { key: "field:" + assignment[1], category: "decision" };
-}
-
-const correction =
-  /改为|改成|调整为|更新为|更正为|修正为|更正[:：]|修正[:：]|\b(?:correct(?:ion)?\s*:|(?:change|update|switch) .{1,40} to |is now )/iu;
+import { decide } from "../rust-policy.mjs";
+import { idSet, normalize } from "./recall.mjs";
+import { digestDecision, normalizedDocuments } from "./statements.mjs";
 
 export function isContextCorrection(text) {
-  if (!correction.test(text)) return false;
-  for (const part of statements(text)) {
-    if (correction.test(part.text)) return true;
-  }
-  return false;
+  return decide("recall", "correction", { text });
 }
 
-function operation(text) {
-  if (text.length > 512) return;
-  const value = key(text)
-    .replace(/[。.!;]+$/u, "")
-    .replace(/^(?:[-*+]|\d{1,3}[.)、])\s+/u, "")
-    .replace(/^(?:更正|修正|纠正|correction)\s*:\s*/u, "")
-    .replace(/^please /u, "")
-    .replace(
-      /^(?:请|记住|最终决定|决定|最终确认|确定|以后|今后|最终|现在)[,: ]*/u,
-      "",
-    )
-    .replace(/^(?:把|将)/u, "");
-  const todo =
-    /^(待办|下一步|已完成|完成待办|取消待办|todo|done|cancel todo)\s*:\s*(.+)$/u.exec(
-      value,
-    );
-  if (todo)
-    return {
-      key: "todo:" + todo[2],
-      close: !["待办", "下一步", "todo"].includes(todo[1]),
-      category: "todo",
-    };
-  if (/^[a-z]/u.test(value)) {
-    const op = englishOperation(value);
-    if (op) return op;
-  }
-  const cancel =
-    /^(?:撤回|取消|作废|忘记)(?:之前的|关于)?[: ]*([\p{L}\p{N} _.-]{1,40}?)(?:的要求|的约定|的限制)?$/u.exec(
-      value,
-    );
-  if (cancel) return { key: "field:" + key(cancel[1]), close: true };
-  if (/^(?:如果|假如|是否|能否|可以|不|不要|禁止|取消|撤回)/u.test(value))
-    return;
-  const assignment = field.exec(value) ?? common.exec(value);
-  if (assignment)
-    return { key: "field:" + key(assignment[1]), category: "decision" };
-}
-
-// Keep evidence under its original source ID, so exclusions, authorization,
-// message links and later deletion continue to apply to the whole message.
-function sentences(data) {
-  const parts = [];
-  for (const { offset, end, text } of statements(data.text)) {
-    const op = operation(text);
-    const category = op?.close
-      ? undefined
-      : (op?.category ?? cue(text)?.category);
-    if (op || category) parts.push({ offset, end, text, category, op });
-  }
-  return parts;
-}
-
-function projected(text, parts) {
-  const pieces = [];
-  let start = 0;
-  for (const part of parts) {
-    if (!part.obsolete) continue;
-    pieces.push(text.slice(start, part.offset));
-    start = part.end;
-  }
-  return pieces.join("") + text.slice(start);
-}
-
-function activeMessages({
-  sources,
-  maxItems = 24,
-  previous,
-  authorizedIds,
-}) {
+// Keep source IDs and host metadata local. A replacement shadows a previous
+// revision even if it is no longer an authorized user record.
+function resolve(mode, { sources, maxItems = 24, previous, authorizedIds }) {
   if (!Number.isSafeInteger(maxItems) || maxItems < 0)
     throw new RangeError("Invalid maxItems");
   const allowed = authorizedIds === undefined ? null : idSet(authorizedIds);
   if (previous !== undefined && !allowed)
     throw new TypeError("Reauthorize previous context IDs");
   const rows = normalize(sources);
-  const replaced = new Set(rows.map((row) => row.data.id));
+  const replaced = new Set(rows.map(({ data }) => data.id));
   const input = [
-    ...normalize(previous ?? []).filter((row) => !replaced.has(row.data.id)),
+    ...normalize(previous ?? []).filter(({ data }) => !replaced.has(data.id)),
     ...rows,
-  ];
-  const active = new Map();
-  const messages = [];
-  for (const { data } of input) {
-    if (data.kind !== "user" || (allowed && !allowed.has(data.id))) continue;
-    const parts = sentences(data);
-    for (const part of parts) {
-      const { op, category, text } = part;
-      if (!op && !category) continue;
-      const id = op?.key ?? "text:" + text;
-      const old = active.get(id);
-      if (old) {
-        old.category = undefined;
-        if (op) old.obsolete = true;
-      }
-      if (op?.close) active.delete(id);
-      else active.set(id, part);
-    }
-    messages.push({ data, parts });
-  }
-  return { messages, maxItems, replaced };
+  ].map(({ data }) => data).filter(({ kind, id }) =>
+    kind === "user" && (!allowed || allowed.has(id))
+  );
+  const result = digestDecision(mode, {
+    documents: normalizedDocuments(input),
+    max: maxItems,
+  });
+  if (mode === "changes")
+    return result.map(({ index, ...op }) => ({ id: input[index].id, ...op }));
+  const highlights = result.entries.map(([i, text, category]) => ({
+    ...input[i], text, category,
+  }));
+  const edits = result.edits
+    .filter(([i]) => replaced.has(input[i].id))
+    .map(([i, text]) => ({ id: input[i].id, text }));
+  return { highlights, edits };
 }
 
-// A short suggestion uses the last still-active statement in each message.
-// Use the same field and task identities as the digest and durable changes.
 export function extractContextHighlights(options) {
-  const { messages, maxItems } = activeMessages(options);
-  const entries = [];
-  for (const { data, parts } of messages) {
-    const hit = parts.findLast((part) => part.category);
-    if (hit) entries.push({ ...data, text: hit.text, category: hit.category });
-  }
-  return maxItems ? entries.slice(-maxItems) : [];
+  return resolve("last", options).highlights;
 }
 
 export function summarizeUserContext(options) {
-  const { messages, maxItems, replaced } = activeMessages(options);
-  const entries = [],
-    edits = [];
-  for (const { data, parts } of messages) {
-    if (replaced.has(data.id) && parts.some((part) => part.obsolete))
-      edits.push({
-        id: data.id,
-        text: projected(data.text, parts).trim(),
-      });
-    const kept = parts.filter((part) => part.category);
-    if (!kept.length) continue;
-    const category = categories.find((kind) =>
-      kept.some((part) => part.category === kind),
-    );
-    entries.push({
-      ...data,
-      text: kept.map((part) => part.text).join("\n"),
-      category,
-    });
-  }
-  return { highlights: balance(entries, maxItems, isContextCorrection), edits };
+  return resolve("digest", options);
 }
 
-// Durable hosts can replace one clause at a time without a history window.
-// Use the same parser as summarizeUserContext, including closures and
-// in-message changes. Keys can contain private text and are scoped by the host.
 export function userContextChanges({ sources, authorizedIds }) {
-  const allowed = authorizedIds === undefined ? null : idSet(authorizedIds);
-  const changes = [];
-  for (const { data } of normalize(sources)) {
-    if (data.kind !== "user" || (allowed && !allowed.has(data.id))) continue;
-    for (const { op, text, offset, end, category } of sentences(data)) {
-      const key = op?.key ?? "text:" + text;
-      if (op?.close) {
-        changes.push({ id: data.id, key, action: "remove" });
-        continue;
-      }
-      const start = offset + data.text.slice(offset, end).indexOf(text);
-      changes.push({
-        id: data.id,
-        key,
-        action: "set",
-        category,
-        start,
-        end: start + text.length,
-      });
-    }
-  }
-  return changes;
+  return resolve("changes", { sources, authorizedIds });
 }

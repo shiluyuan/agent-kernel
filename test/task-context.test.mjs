@@ -345,3 +345,36 @@ test("ranking preserves fractional priorities, signed zero ties and safe integer
     assert.deepEqual(build(sources, { maxChars }), build(sources));
   }
 });
+
+test("folded query matches keep the original Unicode passage and host scope", (t) => {
+  const hidden = user("hidden", "EXCLUDED");
+  const visible = user("a", "👩🏽‍🚀".repeat(80) + " ﬁle𠮷野家 " + "b".repeat(90));
+  const normalize = String.prototype.normalize;
+  t.mock.method(String.prototype, "normalize", function (...args) {
+    assert.notEqual(String(this), hidden.text);
+    return normalize.apply(this, args);
+  });
+  const result = build([hidden, visible], {
+    query: "ＦＩＬＥ",
+    excludeIds: [hidden.id],
+    maxChars: 90,
+  });
+  assert.equal(result.sources.length, 1);
+  assert.match(result.sources[0].text, / ﬁle𠮷野家 /u);
+  assert.ok(result.text.length <= 90);
+  assert.deepEqual(extractContextHighlights({
+    sources: [hidden, user("b", "我喜欢双栏。")], authorizedIds: ["b"],
+  }).map((item) => item.id), ["b"]);
+});
+
+test("folding limits apply to unique changed words after source selection", () => {
+  const dense = user("a", Array.from({ length: 65_537 }, (_, i) => "W" + i).join(" "));
+  const keep = user("b", "OK ".repeat(65_537) + "WANTED");
+  const options = { query: "wanted", maxChars: 96 };
+  assert.throws(() => build([dense], options), {
+    name: "RangeError",
+    message: /65536 unique folded words/,
+  });
+  const result = build([dense, keep], { ...options, excludeIds: ["a"] });
+  assert.match(result.sources[0].text, /WANTED$/);
+});

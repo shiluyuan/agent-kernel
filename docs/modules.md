@@ -37,10 +37,17 @@
 | 续接与上下文 | `src/policy/session.rs`、`context.rs` | 宿主解析账户与模型路由，校验授权并分页保存历史和摘要。见 `test/host-resume.test.mjs` 与 `test/context-store.test.mjs` |
 | 事件、审批与完成证据 | `src/policy/contracts.rs` | 宿主校验对象形状和执行身份，提交事件后再确认。见 `test/contract-parity.test.mjs` |
 | 工作流依赖、预算和恢复 | `src/policy/workflow.rs` | 宿主生成操作 ID、保存快照、调用外部操作和对账。见 `test/workflow-compatibility.test.mjs` |
-| 模型错误分类与熔断 | `src/policy/provider.rs` | 宿主从错误响应提取信号，按路由隔离实例，决定何时发请求。见 `test/provider.test.mjs` |
-| 授权记忆的打分与排序 | `src/policy/memory.rs` | 宿主过滤权限、过期和禁用项，分词、计算向量特征并处理同分顺序。见 `test/memory-recall.test.mjs` |
+| 供应商响应、错误分类与熔断 | `src/gateway/`、`src/policy/provider.rs` | Host 维护本地 Go 路由、请求头、取消和背压。Rust 识别流终态及协议错误。见 `test/go-gateway.test.mjs` |
+| DSH 和 Claude 的消息收尾 | `src/decisions/settlement/` | SDK 只传可见文本、关联标识和状态。每次执行独立匹配增量、结束信号和最终正文。见 `test/settlement.test.mjs` |
+| 模型选择与会话切换 | `src/decisions/routing.rs`、`src/model.rs` | 宿主加载私有配置和凭据并生成路由摘要，Rust 选择字段来源、校验思考档位和切换条件。见 `test/routing-decisions.test.mjs` |
+| 用量、公开摘要与工具状态 | `src/decisions/telemetry/` | 宿主提供事件范围、单调时间与价格，Rust 按序去重并保留十进制计量精度。见 `test/telemetry-boundary.test.mjs` |
+| 文本切片、修订和记忆召回 | `src/decisions/recall/`、`src/policy/memory.rs` | [上下文](context.md)和[记忆](memory-recall.md)先经宿主权限过滤。Rust 处理已授权文本和评分，向量服务在宿主侧调用。 |
+| 模型重试与回执恢复 | `src/decisions/recovery.rs` | 宿主在事务中重查授权、租约与版本，按 Rust 返回的动作读取或提交回执。结果不明时仍需确认。见 `test/recovery-p0.test.mjs` |
+| 能力依赖与选择 | `src/decisions/capabilities.rs` | 宿主提供图中编号，保留资源、授权、版本和提示。Rust 检查缺失、循环、冲突和显式依赖。见 `test/capabilities.test.mjs` |
 
-修改策略后执行 `node scripts/build-policy.mjs`。协议发生变化时运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中各功能的 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
+原生 Rust 使用 `agent_kernel::decisions` 和 `agent_kernel::gateway`。Client、Host 和 SDK 通过 `bindings/decisions/wasm.rs` 共用 `kernel-policy.wasm`。有状态的消息和用量投影各自使用独立实例。无状态查询共享编译产物和临时内存。单次决策的 JSON 输入上限为 32 MiB，实例线性内存上限为 256 MiB。异常终止或临时内存超过 16 MiB 时丢弃共享实例，下一次调用重新创建，不重放请求。
+
+修改策略后执行 `node scripts/build-policy.mjs`。修改网关后还需执行 `node scripts/build-gateway.mjs`。修改协议、共享加载器、路由或网关适配层后运行 `node scripts/generate-protocol.mjs` 并提交生成文件。验证时加 `--check`。分发包中各功能的 Wasm 分别与各自 npm 包逐字节核对，构建产物不提交到 Git。
 
 ## 给引擎维护者
 

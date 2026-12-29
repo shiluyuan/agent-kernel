@@ -1,3 +1,4 @@
+import { decide } from "./rust-policy.mjs";
 import { drivers } from "./protocol.generated.mjs";
 
 function text(value, name, max = 512) {
@@ -79,6 +80,9 @@ export function createRuntimeProfile(input = {}) {
     const value = check(input[key], key);
     if (value !== undefined) spec[key] = value;
   }
+  if (spec.reasoningEffort !== undefined &&
+      !decide("routing", "effort", [spec.modelRef != null || spec.model != null, spec.reasoningEffort]))
+    throw new TypeError("Invalid runtime profile reasoningEffort");
   const profile = {
     kind: "agent-kernel.runtime-profile",
     version: 1,

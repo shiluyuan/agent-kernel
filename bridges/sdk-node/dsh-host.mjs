@@ -1,28 +1,17 @@
 import { createServer } from "node:http";
+import { createMessages } from "./dsh-messages.mjs";
+export { createMessages };
 import { createToolDispatch } from "./dsh-tools.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 
-// Each execution owns its HTTP callbacks and the join between stream attempts
-// and committed assistant events. DSH sequence numbers are session-local.
 function createRoute(out, stream, mcp) {
-  const messages = new Map(),
-    ended = new Map(),
-    visible = new Set(),
-    injections = new Map();
+  const messages = createMessages(out, stream);
+  const injections = new Map();
   const dispatch = createToolDispatch(out, mcp);
   const monitoring = new Set();
   let cancelled = false;
-  function finish(seq) {
-    if (!messages.has(seq) || !ended.has(seq)) return;
-    const messageId = ended.get(seq);
-    const text = messages.get(seq);
-    ended.delete(seq);
-    messages.delete(seq);
-    if (text || visible.has(messageId))
-      out.event("message.completed", { messageId, role: "assistant", text });
-    visible.delete(messageId);
-  }
   return {
+    ...messages,
     key: randomUUID(),
     get cancelled() {
       return cancelled;
@@ -43,29 +32,9 @@ function createRoute(out, stream, mcp) {
     },
     cancel() {
       cancelled = true;
+      messages.cancel();
       dispatch.close();
       for (const notify of monitoring) notify();
-    },
-    frame(f) {
-      if (cancelled) return;
-      const messageId = "dsh-" + f.attemptId;
-      if (typeof f.text === "string" && f.text) {
-        visible.add(messageId);
-        out.event("message.delta", {
-          messageId,
-          role: "assistant",
-          text: f.text,
-        });
-      } else if (f.outcome?.eventType === "assistant/message") {
-        ended.set(f.outcome.seq, messageId);
-        finish(f.outcome.seq);
-      } else if (f.outcome && visible.delete(messageId)) {
-        out.event("message.completed", {
-          messageId,
-          role: "assistant",
-          text: "",
-        });
-      }
     },
     call: dispatch.call,
     toolStatus: dispatch.status,
@@ -95,23 +64,6 @@ function createRoute(out, stream, mcp) {
         if (injections.delete(id)) await out.injection?.(id, "accepted");
       }
       return { state: "applied" };
-    },
-    completed(seq, text) {
-      if (!stream) {
-        if (text)
-          out.event("message.completed", {
-            messageId: "dsh-" + seq,
-            role: "assistant",
-            text,
-          });
-        return;
-      }
-      messages.set(seq, text);
-      finish(seq);
-    },
-    verify() {
-      if (messages.size || ended.size)
-        throw Error("Native stream settlement incomplete");
     },
   };
 }

@@ -34,6 +34,8 @@ try {
   );
   const versions = await verifyComponents(root, version(binary));
   if (engines.packages.length) {
+    const { createDecider } = await import("../bindings/host/rust-policy.mjs");
+    assert.equal(createDecider("settlement")("verify"), true, "Invalid SDK decision runtime");
     const manifest = await pkg(sdk);
     for (const name of engines.packages) {
       versions[name] = (await pkg(join(modules, name))).version;
