@@ -15,6 +15,7 @@ reported separately from real-model evidence.
 | Managed Host | Host tests and managed Host Node tests | 85 Host tests passed with 5 expected ignored probes. 34 Node integration tests passed with a compiled release Host |
 | TypeScript and Python SDK | Node protocol suite and Python unittest suite | 639 Node tests with 637 passed, 2 platform-bound skips and 0 failures. Python 6 passed |
 | Load | Runtime pool and Codex pool load scripts | 120 sessions, 345 runs, 100 active streams and process cleanup passed |
+| Current real mode | Rust Kernel → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | `examples/probe-codex.mjs` passed chat, callback tool and workspace-write/file-diffs checks with exit 0 |
 | Ark | `npm test` | 235 files passed, 6 skipped. 1162 tests passed, 24 skipped |
 | Ark build | Typecheck, format check and production build | Passed |
 
@@ -34,13 +35,13 @@ The managed Host used for real-process checks was
 | P0-F Tools, MCP, Skills and Hooks | Pass for deterministic contracts | Permission, descriptor, callback, MCP and hook tests pass. External provider behavior remains dependent on Harness certification |
 | P0-G Context and recovery | Pass for deterministic and Host recovery | Snapshots, branch fencing, worker recovery and Host recovery pass |
 | P0-H Workspace and resources | Partial | Workspace leases, concurrency, quotas and cleanup pass. Rust now interrupts and fences a Run on reported CPU, memory, file-byte or file-count overage. OS-level CPU, RSS and file-limit enforcement is still unassessed |
-| P0-I SDK and Harness | Partial | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. Codex, DSH and Claude have deterministic contract coverage and real-process Host coverage, but no real model certification |
+| P0-I SDK and Harness | Partial | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. Codex now has current L3 evidence. DSH and Claude have deterministic contract and real-process coverage, but no current real-model certification |
 
 ## P1 decision matrix
 
 | Group | Decision | Evidence and boundary |
 | --- | --- | --- |
-| P1-A Harness SPI | Partial | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. The certification registry remains `unassessed` for real Harness and model checks |
+| P1-A Harness SPI | Partial | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. Codex has a current real-model smoke. DSH, Claude and the remaining Harness targets remain `unassessed` in the certification registry |
 | P1-B Parent and Child | Pass for Rust scheduler decisions | Join strategies, partial failure, cancellation cascade, depth, tenant and root fencing pass |
 | P1-C Fleet | Partial | Two-node capability routing, quotas, fairness, lost-node recovery, stale leases, heartbeat rejection, event cursor replay and resource backpressure pass in the deterministic scheduler. Persistent control-plane state, cross-node transport, restart takeover and real multi-node recovery are not implemented or tested |
 | P1-D Security | Partial | Rust policy and receipt isolation tests pass. A complete authenticated HTTP and multi-tenant Fleet matrix has not been executed |
@@ -50,16 +51,24 @@ The managed Host used for real-process checks was
 ## Acceptance conclusion
 
 P0 and P1 deterministic acceptance is green for the Rust Kernel, Host, Fleet
-decision layer, SDK contracts and Ark product regression. The overall P0/P1
-release gate in the test plan is not green yet because it explicitly requires
-real model requests, real Codex/DSH/Claude Harness certification, persistent
+decision layer, SDK contracts and Ark product regression. A current real-model
+Codex path is also green. The overall P0/P1 release gate in the test plan is
+not green yet because it explicitly requires real model requests for each
+required Harness, persistent
 multi-node Fleet recovery, OS resource-limit enforcement and larger load and
 soak evidence.
 
-No real DeepSeek or Luna request was made in this run because the current
-process environment did not contain model credentials or a configured real
-Harness installation. The deterministic tests must not be described as real
-model certification.
+The current real-model run used the locally configured Codex route and
+`gpt-6.2-sol` through a temporary sanitized `CODEX_HOME`. It did not expose or
+commit credentials. No current DeepSeek or Luna route was run, Claude is not
+authenticated in this environment, and no DSH model credential is configured.
+The deterministic DSH and Claude tests must not be described as real-model
+certification.
+
+The host Codex CLI configuration contained an obsolete Pencil MCP `type` field
+that causes strict startup to exit. The real smoke used a temporary config with
+that invalid entry removed. User configuration and repository files were not
+modified.
 
 The resource changes in this worktree make reported Fleet budget overage a
 Rust-owned lifecycle decision. The scheduler emits `run.resource_exceeded`,

@@ -1,7 +1,7 @@
 {
   "version": "1.4",
-  "kernel": "5d3962e78bea16a27ead0379f0617a16d6df226b",
-  "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域与模型路由独立落账。当前各行均未在本轮做引擎实机认证。",
+  "kernel": "528f6bd81e38403d5ff695ab8077d58796c1b921",
+  "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域与模型路由独立落账。Codex 当前记录为有限真实模型证据，其余目标仍需独立实机认证。",
   "requiredEvidence": [
     "kernelCommit",
     "driverVersion",
@@ -125,8 +125,32 @@
         "HT08",
         "HT09"
       ],
-      "certification": "unassessed",
-      "evidence": []
+      "certification": "limited",
+      "evidence": [
+        {
+          "kernelCommit": "528f6bd81e38403d5ff695ab8077d58796c1b921",
+          "driverVersion": "agent-kernel codex app-server adapter",
+          "engineVersion": "codex-cli 0.178.0",
+          "platform": "darwin-arm64",
+          "routeId": "operator-configured-codex-provider",
+          "profileRevision": "probe-codex-v1",
+          "scopeClass": "temporary-isolated-workspace",
+          "checkId": ["HT02", "HT03", "HT04", "HT06", "HT07"],
+          "capability": [
+            "stream",
+            "callback-tools",
+            "steer",
+            "native-resume",
+            "file-diffs"
+          ],
+          "actualRoute": "Rust Kernel to Codex app-server to operator-configured model provider",
+          "evidenceLevel": "real-model",
+          "result": "passed",
+          "artifactRef": "docs/acceptance/p0-p1-acceptance-2026-12-31.md",
+          "observedAt": "2026-12-30T20:25:50Z",
+          "limitations": "Short synthetic chat, callback, stream, steer, native resume and workspace edit only. Approval, crash recovery, large-output, concurrency and long-soak checks remain unassessed."
+        }
+      ]
     },
     {
       "id": "claude",
