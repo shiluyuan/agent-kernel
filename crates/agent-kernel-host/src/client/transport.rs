@@ -109,8 +109,8 @@ impl WorkerConnection {
     /// Spawn the complete Rust server scheduler for a fixed trusted route.
     /// The outer multiplex protocol is identical to `serve --pool`, while the
     /// server command additionally owns engine groups, queueing and admission
-    /// limits.  Keeping this launch in Rust lets the Node facade drop its
-    /// duplicate legacy Node multiplex process path.
+    /// limits. Keeping this launch in Rust keeps the Node facade free of a
+    /// duplicate process scheduler.
     pub fn spawn_server(
         binary: &Path,
         config: &Path,
@@ -144,6 +144,12 @@ impl WorkerConnection {
         }
         if limits.session_only {
             owned.push("--session-only".to_owned());
+        }
+        for (backend, flag) in [("codex", "--mode-codex"), ("claude", "--mode-claude"), ("dsh", "--mode-dsh")] {
+            if let Some(mode) = limits.mode_for(backend) {
+                owned.push(flag.to_owned());
+                owned.push(mode.name().to_owned());
+            }
         }
         Self::spawn_with_args(binary, config, env, owned.iter().map(String::as_str), true)
     }

@@ -116,7 +116,7 @@ Import public functions from `@shiluyuan/agent-kernel-client/core` for the minim
 | Need | Public entry | Source |
 | --- | --- | --- |
 | Run, cancel or resume | `createKernelClient` | `index.mjs` owns the process, `worker-frames.mjs` parses stdio, `event-scope.mjs` validates ownership and `host-tool.mjs` bounds callbacks |
-| Manage product runtime leases | `createRuntimeManager`, `createRouteMultiplexer` | `runtime-manager.mjs` owns profile admission and lease lifecycle, `runtime-route.mjs` isolates model and tool route lanes, Rust Host Supervisor owns physical worker reuse; `runtime-pool.mjs` is a compatibility fallback |
+| Manage product runtime leases | `createRuntimeManager`, `createRouteMultiplexer` | `runtime-manager.mjs` adapts product profiles and callbacks, `runtime-route.mjs` isolates model and tool route lanes, and the Rust Host Supervisor owns admission, leases, queueing and worker reuse. `runtime-pool.mjs` is only the Node facade for that Rust service |
 | Schedule dependent tasks | `createWorkflow`, `runWorkflowWorker` | `workflow.mjs`, `workflow-plan.mjs` |
 | Save and fork conversation state | `createSessionContext`, `createContextStore` | `context.mjs` |
 | Select task sources and summarize updates | `buildTaskContext`, `summarizeUserContext` | `task-context/` |

@@ -2,6 +2,54 @@
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 
+use crate::policy::pool::route::Mode;
+
+/// Per-driver mode overrides supplied by a trusted Host adapter. `None`
+/// retains the driver's catalog strategy. This stays compact and Copy so the
+/// scheduler can carry limits without introducing shared mutable config.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ModeOverrides {
+    codex: Option<Mode>,
+    claude: Option<Mode>,
+    dsh: Option<Mode>,
+}
+
+impl ModeOverrides {
+    pub fn get(self, backend: &str) -> Option<Mode> {
+        match backend {
+            "codex" => self.codex,
+            "claude" => self.claude,
+            "dsh" => self.dsh,
+            _ => None,
+        }
+    }
+
+    fn set(&mut self, backend: &str, mode: Mode) -> Result<()> {
+        let target = match backend {
+            "codex" => &mut self.codex,
+            "claude" => &mut self.claude,
+            "dsh" => &mut self.dsh,
+            _ => bail!("unknown runtime mode backend: {backend}"),
+        };
+        *target = Some(mode);
+        Ok(())
+    }
+
+    fn json(self) -> Value {
+        let mut result = serde_json::Map::new();
+        for (backend, mode) in [
+            ("codex", self.codex),
+            ("claude", self.claude),
+            ("dsh", self.dsh),
+        ] {
+            if let Some(mode) = mode {
+                result.insert(backend.to_owned(), json!(mode.name()));
+            }
+        }
+        Value::Object(result)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub max_workers: usize,
@@ -17,6 +65,8 @@ pub struct Limits {
     pub idle_rss_mib: u64,
     /// Disable cross-session sharing even for Codex and DSH.
     pub session_only: bool,
+    /// Trusted per-driver mode narrowing from a Host adapter.
+    pub mode_overrides: ModeOverrides,
 }
 
 impl Default for Limits {
@@ -32,6 +82,7 @@ impl Default for Limits {
             wait_ms: 15_000,
             idle_rss_mib: 0,
             session_only: false,
+            mode_overrides: ModeOverrides::default(),
         }
     }
 }
@@ -87,6 +138,32 @@ const RULES: &[Rule] = &[
 ];
 
 impl Limits {
+    pub fn mode_for(&self, backend: &str) -> Option<Mode> {
+        self.mode_overrides.get(backend)
+    }
+
+    pub fn set_mode_override(&mut self, backend: &str, mode: &str) -> Result<()> {
+        let mode = match mode {
+            "ephemeral" => Mode::Ephemeral,
+            "session" => Mode::Session,
+            "shared" => Mode::Shared,
+            _ => bail!("invalid runtime mode: {mode}"),
+        };
+        let supported = crate::protocol::driver(backend)
+            .map(|driver| match driver.session_strategy {
+                "shared" => Mode::Shared,
+                "session" => Mode::Session,
+                _ => Mode::Ephemeral,
+            })
+            .unwrap_or(Mode::Ephemeral);
+        ensure!(mode <= supported, "unsupported runtime mode for {backend}");
+        self.mode_overrides.set(backend, mode)
+    }
+
+    pub fn mode_overrides_json(&self) -> Value {
+        self.mode_overrides.json()
+    }
+
     pub fn numeric_flags() -> impl Iterator<Item = &'static str> {
         RULES.iter().map(|r| r.flag)
     }
@@ -159,5 +236,17 @@ mod tests {
             assert!(limits.validate().is_err());
             assert!(limits.set_numeric(rule.flag, "-1").is_err());
         }
+    }
+
+    #[test]
+    fn mode_overrides_only_narrow_catalog_strategies() {
+        let mut limits = Limits::default();
+        limits.set_mode_override("codex", "session").unwrap();
+        limits.set_mode_override("dsh", "ephemeral").unwrap();
+        assert_eq!(limits.mode_for("codex"), Some(Mode::Session));
+        assert_eq!(limits.mode_for("dsh"), Some(Mode::Ephemeral));
+        assert!(limits.set_mode_override("claude", "shared").is_err());
+        assert!(limits.set_mode_override("unknown", "ephemeral").is_err());
+        assert!(limits.set_mode_override("dsh", "invalid").is_err());
     }
 }

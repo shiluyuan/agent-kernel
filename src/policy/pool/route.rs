@@ -10,6 +10,16 @@ pub enum Mode {
     Shared = 2,
 }
 
+impl Mode {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ephemeral => "ephemeral",
+            Self::Session => "session",
+            Self::Shared => "shared",
+        }
+    }
+}
+
 /// A host may narrow a driver strategy. One-use MCP endpoints and DSH
 /// steering grants always bind a process to a single execution.
 pub fn resolve(

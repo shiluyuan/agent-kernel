@@ -30,6 +30,7 @@ class SupervisorTransport extends EventEmitter {
     this.admitted = new Set();
     this.workerPids = new Set();
     this.queueStats = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
+    this.admissionPending = 0;
     this.sequence = 0;
     this.closed = false;
     this.closing = false;
@@ -40,7 +41,9 @@ class SupervisorTransport extends EventEmitter {
     // reused with different scheduling semantics.
     this.workerMode = options.workerMode ?? "pool";
     this.workerLimits = options.workerLimits;
+    this.snapshotConfig = options.snapshotConfig === true;
     this.fixedConfigDigest = undefined;
+    this.configDigests = new Map();
     const env = options.env ?? process.env;
     const args = [
       "runtime", "--stdio",
@@ -218,9 +221,23 @@ class SupervisorTransport extends EventEmitter {
         queue = queue.then(async () => {
           for (const line of lines) {
             const frame = JSON.parse(line);
+            if (frame.method === "run.start") channel.started = true;
             if (frame.method === "kernel.shutdown") {
               shutdownId = frame.id;
               channel.shutdownId = frame.id;
+            }
+            if (frame.method === "run.start" && !channel.runStarted) {
+              channel.runStarted = true;
+              if (!this.snapshotConfig && channel.configPath && channel.configDigest) {
+                let current;
+                try {
+                  current = createHash("sha256").update(readFileSync(channel.configPath)).digest("hex");
+                } catch {
+                  throw Object.assign(Error("RUNTIME_CONFIG_UNAVAILABLE"), { code: "RUNTIME_CONFIG_UNAVAILABLE" });
+                }
+                if (current !== channel.configDigest)
+                  throw Object.assign(Error("RUNTIME_CONFIG_CHANGED"), { code: "RUNTIME_CONFIG_CHANGED" });
+              }
             }
             if (channel.hostClosed) {
               if (frame.method === "kernel.shutdown")
@@ -228,7 +245,7 @@ class SupervisorTransport extends EventEmitter {
               continue;
             }
             await this.request("channelFrame", { channelId, frame }).catch(error => {
-              if (channel.hostClosed && frame.method === "kernel.shutdown") return;
+              if (channel.hostClosed || error?.code === "RUNTIME_UNKNOWN_CHANNEL") return;
               throw error;
             });
           }
@@ -276,6 +293,7 @@ class SupervisorTransport extends EventEmitter {
       exitCode: null,
       signalCode: null,
       hostInitialized: true,
+      started: false,
     };
     channel.acknowledgeShutdown = frame => {
       if (!frame || (shutdownId && frame?.id === shutdownId && !frame.method)) resolveShutdown();
@@ -292,22 +310,60 @@ class SupervisorTransport extends EventEmitter {
     const profile = await this.ensureWorker(request);
     if (request.runtimeSignal?.aborted)
       throw Object.assign(Error("RUNTIME_CANCELLED"), { code: "RUNTIME_CANCELLED" });
+    const admissionId = randomUUID();
+    const cancelAdmission = () => {
+      void this.request("cancelOpen", { admissionId }).catch(() => {});
+    };
+    request.runtimeSignal?.addEventListener("abort", cancelAdmission, { once: true });
+    try {
     // Rust owns the stable partition digest. Node only supplies opaque
     // identity facts and forwards the returned scope/actor to admission.
     const partition = await this.request("partition", {
       owner, actor, session, generation, profile,
     });
-    const opened = await this.request("open", {
-      scope: partition.scope, actor: partition.actor, profile,
-    });
+    if (request.runtimeSignal?.aborted)
+      throw Object.assign(Error("RUNTIME_CANCELLED"), { code: "RUNTIME_CANCELLED" });
+    this.admissionPending++;
+    let opened;
     try {
+      // KernelServer allocates a private Host partition per client, while the
+      // product chooses the public sessionId on the first run.start. Keep the
+      // private partition identity out of the server route fence so a server
+      // client can bind that public session without widening its backend,
+      // workspace or capability route.
+      const route = this.workerMode === "server" && request.runtimeSessionId !== undefined && request.runtimeSpec
+        ? Object.fromEntries(Object.entries(request.runtimeSpec).filter(([key]) => key !== "sessionId"))
+        : request.runtimeSpec;
+      opened = await this.request("open", {
+        admissionId,
+        owner: partition.owner, scope: partition.scope, actor: partition.actor, profile,
+        route,
+      });
+    } finally {
+      this.admissionPending--;
+    }
+    try {
+      if (request.runtimeSignal?.aborted)
+        throw Object.assign(Error("RUNTIME_CANCELLED"), { code: "RUNTIME_CANCELLED" });
       await this.request("ready", { handleId: opened.handleId });
+      if (request.runtimeSignal?.aborted)
+        throw Object.assign(Error("RUNTIME_CANCELLED"), { code: "RUNTIME_CANCELLED" });
       const channel = await this.request("channelOpen", { handleId: opened.handleId });
-      return this.attach(channel.channelId, opened.handleId, request.executionMs);
+      const attached = this.attach(channel.channelId, opened.handleId, request.executionMs);
+      attached.configPath = resolve(request.config);
+      try {
+        attached.configDigest = createHash("sha256").update(readFileSync(attached.configPath)).digest("hex");
+      } catch {
+        attached.configDigest = undefined;
+      }
+      return attached;
     } catch (error) {
       if (error?.code === "RUNTIME_WORKER_UNAVAILABLE") this.forgetWorker(profile);
       await this.request("release", { handleId: opened.handleId }).catch(() => {});
       throw error;
+    }
+    } finally {
+      request.runtimeSignal?.removeEventListener("abort", cancelAdmission);
     }
   }
 
@@ -328,13 +384,21 @@ class SupervisorTransport extends EventEmitter {
     let configDigest;
     try { configDigest = createHash("sha256").update(readFileSync(config)).digest("hex"); }
     catch { throw Object.assign(Error("RUNTIME_CONFIG_UNAVAILABLE"), { code: "RUNTIME_CONFIG_UNAVAILABLE" }); }
-    // A fixed-route server snapshots its trusted configuration at first
+    // A server with snapshotConfig pins its trusted configuration at first
     // registration. Later turns must keep using that Worker even if the file
     // is replaced, otherwise a half-written config could start a second
     // process with different permissions.
     if (this.workerMode === "server") {
-      this.fixedConfigDigest ??= configDigest;
-      configDigest = this.fixedConfigDigest;
+      if (this.snapshotConfig) {
+        this.fixedConfigDigest ??= configDigest;
+        configDigest = this.fixedConfigDigest;
+      } else {
+        const previousDigest = this.configDigests.get(config);
+        if (previousDigest && previousDigest !== configDigest) {
+          throw Object.assign(Error("RUNTIME_CONFIG_CHANGED"), { code: "RUNTIME_CONFIG_CHANGED" });
+        }
+      }
+      this.configDigests.set(config, configDigest);
     }
     const routeKey = JSON.stringify([
       binary, config, configDigest, Object.entries(env).sort(),
@@ -347,7 +411,7 @@ class SupervisorTransport extends EventEmitter {
       registration = this.request("registerWorker", {
         binary, config, env,
         mode: this.workerMode,
-        ...(this.workerMode === "server" && { limits: this.workerLimits ?? {} }),
+        ...(this.workerLimits && { limits: this.workerLimits }),
       }).then(result => {
         const profile = result?.profile;
         if (!validId(profile))
@@ -379,8 +443,21 @@ class SupervisorTransport extends EventEmitter {
   }
 
   statsSnapshot() {
-    // `RuntimeManager.stats()` is intentionally synchronous for compatibility
-    // with the legacy pool. Keep a live local snapshot between asynchronous
+    if (this.closed) {
+      return {
+        backend: "rust-supervisor",
+        workers: 0,
+        active: 0,
+        pending: 0,
+        idle: 0,
+        retiring: 0,
+        draining: true,
+        closed: true,
+        queue: { ...this.queueStats },
+      };
+    }
+    // `RuntimeManager.stats()` is intentionally synchronous for the Node
+    // facade. Keep a live local snapshot between asynchronous
     // Rust `stats` RPC calls so callers do not see an all-zero supervisor
     // while channels are already admitted. Rust remains authoritative for
     // durable counters once a stats response has arrived.
@@ -390,6 +467,11 @@ class SupervisorTransport extends EventEmitter {
     const inner = server && snapshot.queue && typeof snapshot.queue === "object"
       && snapshot.workers !== undefined;
     if (inner) {
+      // The server worker reports scheduler slots, which are distinct from
+      // the number of open transport channels. Keep Rust's counters as the
+      // authority once an async stats response has arrived. Falling back to
+      // channel counts here made a queued run look active merely because its
+      // logical client had already been opened.
       snapshot.active = Number(snapshot.active ?? 0);
       snapshot.pending = Number(snapshot.pending ?? 0);
       snapshot.workers = Number(snapshot.workers ?? 0);
@@ -407,8 +489,15 @@ class SupervisorTransport extends EventEmitter {
       return snapshot;
     }
     snapshot.workers = server ? this.workerPids.size : this.workers.size;
-    snapshot.active = server ? this.admitted.size : this.channels.size;
-    snapshot.pending = server ? Math.max(0, this.channels.size - this.admitted.size) : this.pending.size;
+    // Before the first asynchronous Rust stats reply, report logical Host
+    // leases and in-flight admissions. A queued open has no channel yet, so
+    // using event ownership here would make an already-reserved lease look
+    // idle until its first run.input_accepted event.
+    const waitingChannels = server
+      ? [...this.channels.entries()].filter(([id, channel]) => channel.started && !this.admitted.has(id)).length
+      : 0;
+    snapshot.active = server ? Math.max(0, this.channels.size - waitingChannels) : this.channels.size;
+    snapshot.pending = server ? this.admissionPending + waitingChannels : this.pending.size;
     if (server) {
       snapshot.activeSlots = snapshot.active;
       snapshot.pendingSlots = snapshot.pending;

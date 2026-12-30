@@ -82,11 +82,10 @@ pub(crate) struct Lease {
 
 // Config, program environment and account are fixed at worker creation. Check
 // resolved policy inputs again here: an extension can change after admission.
-pub(crate) fn can_pool(c: &Launch) -> bool {
-    supports(c, Mode::Session)
-}
-
-fn supports(c: &Launch, requested: Mode) -> bool {
+/// Resolve a trusted requested mode against the actual launch facts. Dynamic
+/// relays and steering grants are narrowed to ephemeral execution, while an
+/// unsupported widening is rejected.
+pub(crate) fn resolve_mode(c: &Launch, requested: Mode) -> Option<Mode> {
     let supported = match crate::protocol::driver(&c.spec.backend).map(|d| d.session_strategy) {
         Some("shared") => Mode::Shared,
         Some("session") => Mode::Session,
@@ -104,7 +103,11 @@ fn supports(c: &Launch, requested: Mode) -> bool {
         c.relay.is_some(),
         c.spec.backend == "dsh",
         steering,
-    ) == Some(requested)
+    )
+}
+
+fn supports(c: &Launch, requested: Mode) -> bool {
+    resolve_mode(c, requested) == Some(requested)
 }
 
 pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {

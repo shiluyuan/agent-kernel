@@ -22,6 +22,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 /// A generation reserved by [`RuntimeService`].
 ///
@@ -122,13 +123,20 @@ pub struct RuntimeService {
     active: AtomicUsize,
     closing: AtomicBool,
     drained: Notify,
-    guards: std::sync::Mutex<HashMap<String, tokio::sync::OwnedSemaphorePermit>>,
+    guards: std::sync::Mutex<HashMap<String, RuntimeGuards>>,
+    owner_slots: tokio::sync::Mutex<HashMap<String, Arc<Semaphore>>>,
+    max_per_owner: AtomicUsize,
     workers: tokio::sync::Mutex<HashMap<String, Arc<RuntimeWorker>>>,
     worker_last_used: tokio::sync::Mutex<HashMap<String, Instant>>,
     profile_active: std::sync::Mutex<HashMap<String, usize>>,
     idle_after: Duration,
     idle_reaped: AtomicUsize,
     self_ref: OnceLock<Weak<RuntimeService>>,
+}
+
+struct RuntimeGuards {
+    global: tokio::sync::OwnedSemaphorePermit,
+    owner: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl RuntimeService {
@@ -177,6 +185,8 @@ impl RuntimeService {
             closing: AtomicBool::new(false),
             drained: Notify::new(),
             guards: std::sync::Mutex::new(HashMap::new()),
+            owner_slots: tokio::sync::Mutex::new(HashMap::new()),
+            max_per_owner: AtomicUsize::new(max_active),
             workers: tokio::sync::Mutex::new(HashMap::new()),
             worker_last_used: tokio::sync::Mutex::new(HashMap::new()),
             profile_active: std::sync::Mutex::new(HashMap::new()),
@@ -192,6 +202,14 @@ impl RuntimeService {
 
     pub fn kernel(&self) -> &Arc<NativeKernel> {
         &self.kernel
+    }
+
+    /// Update the per-owner concurrency cap before the first admission. The
+    /// supervisor registers trusted pool limits before it exposes a handle.
+    pub fn set_max_per_owner(&self, limit: usize) -> Result<()> {
+        ensure!((1..=self.capacity).contains(&limit), "invalid owner runtime limit");
+        self.max_per_owner.store(limit, Ordering::Release);
+        Ok(())
     }
 
     /// Register one immutable Worker process for a profile.  Replacing a
@@ -329,6 +347,41 @@ impl RuntimeService {
         actor: &str,
         profile: &str,
     ) -> Result<RuntimeHandle> {
+        self.open_runtime_for_owner("default", scope, actor, profile)
+            .await
+    }
+
+    /// Reserve a runtime for an opaque owner identity. Global capacity and
+    /// owner capacity are both acquired in Rust, so a noisy tenant cannot
+    /// consume every slot while other owners wait behind it.
+    pub async fn open_runtime_for_owner(
+        &self,
+        owner: &str,
+        scope: &str,
+        actor: &str,
+        profile: &str,
+    ) -> Result<RuntimeHandle> {
+        self.open_runtime_for_owner_cancelled(
+            owner,
+            scope,
+            actor,
+            profile,
+            CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// Abortable form used by the Host RPC. Cancellation drops both pending
+    /// semaphore waits and therefore cannot leave a phantom queue entry.
+    pub async fn open_runtime_for_owner_cancelled(
+        &self,
+        owner: &str,
+        scope: &str,
+        actor: &str,
+        profile: &str,
+        cancel: CancellationToken,
+    ) -> Result<RuntimeHandle> {
+        ensure!(!owner.is_empty() && owner.len() <= 512, "invalid runtime owner");
         self.reap_idle_workers().await?;
         let service = self
             .self_ref
@@ -339,16 +392,34 @@ impl RuntimeService {
             anyhow::bail!("RUNTIME_MANAGER_CLOSED");
         }
         let pending = PendingSlot::new(&self.pending);
-        let permit = self.slots.clone().acquire_owned().await;
+        let owner_slot = {
+            let mut slots = self.owner_slots.lock().await;
+            slots
+                .entry(owner.to_owned())
+                .or_insert_with(|| Arc::new(Semaphore::new(self.max_per_owner.load(Ordering::Acquire))))
+                .clone()
+        };
+        let owner_permit = tokio::select! {
+            _ = cancel.cancelled() => anyhow::bail!("RUNTIME_CANCELLED"),
+            permit = owner_slot.acquire_owned() => permit.context("RUNTIME_MANAGER_CLOSED")?,
+        };
+        let permit = tokio::select! {
+            _ = cancel.cancelled() => {
+                drop(owner_permit);
+                anyhow::bail!("RUNTIME_CANCELLED");
+            }
+            permit = self.slots.clone().acquire_owned() => permit.context("RUNTIME_MANAGER_CLOSED")?,
+        };
         pending.complete();
-        let permit = permit.context("RUNTIME_MANAGER_CLOSED")?;
         if self.closing.load(Ordering::Acquire) {
+            drop(owner_permit);
             drop(permit);
             anyhow::bail!("RUNTIME_MANAGER_CLOSED");
         }
         let lease = match self.kernel.open_runtime(scope, actor, profile) {
             Ok(lease) => lease,
             Err(error) => {
+                drop(owner_permit);
                 drop(permit);
                 return Err(error);
             }
@@ -367,6 +438,7 @@ impl RuntimeService {
             Ok(guards) => guards,
             Err(_) => {
                 self.kernel.release_runtime(&lease);
+                drop(owner_permit);
                 drop(permit);
                 return Err(anyhow::anyhow!("RUNTIME_GUARDS_POISONED"));
             }
@@ -375,7 +447,7 @@ impl RuntimeService {
         if let Ok(mut active) = self.profile_active.lock() {
             *active.entry(profile.to_owned()).or_default() += 1;
         }
-        guards.insert(key, permit);
+        guards.insert(key, RuntimeGuards { global: permit, owner: owner_permit });
         Ok(RuntimeHandle {
             service,
             lease,
@@ -412,7 +484,10 @@ impl RuntimeService {
         self.kernel.release_runtime(&handle.lease);
         let guard_error = match self.guards.lock() {
             Ok(mut guards) => {
-                guards.remove(&lease_key(&handle.lease));
+                if let Some(RuntimeGuards { global, owner }) = guards.remove(&lease_key(&handle.lease)) {
+                    drop(global);
+                    drop(owner);
+                }
                 None
             }
             Err(_) => Some(anyhow::anyhow!("RUNTIME_GUARDS_POISONED")),
@@ -684,6 +759,36 @@ mod tests {
         service.release_runtime(&first).await?;
         let next = service.open_runtime("run-1", "session", "profile").await?;
         service.release_runtime(&next).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn owner_limit_queues_one_owner_without_blocking_another() -> Result<()> {
+        let service = RuntimeService::open(SqliteStore::open(":memory:").await?, 8, 3).await?;
+        service.set_max_per_owner(1)?;
+        let first = service
+            .open_runtime_for_owner("owner-a", "scope-a", "actor", "profile")
+            .await?;
+        let waiting = {
+            let service = service.clone();
+            tokio::spawn(async move {
+                service
+                    .open_runtime_for_owner("owner-a", "scope-b", "actor", "profile")
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        assert_eq!(service.stats()["activeSlots"], 1);
+        assert_eq!(service.stats()["pendingSlots"], 1);
+        let other = service
+            .open_runtime_for_owner("owner-b", "scope-c", "actor", "profile")
+            .await?;
+        assert_eq!(service.stats()["activeSlots"], 2);
+        service.release_runtime(&first).await?;
+        let next = waiting.await??;
+        service.release_runtime(&next).await?;
+        service.release_runtime(&other).await?;
+        assert_eq!(service.stats()["activeSlots"], 0);
         Ok(())
     }
 }

@@ -1,9 +1,8 @@
-// Fixed-route server facade backed by the Rust server scheduler.
+// Rust-owned server facade backed by the Rust server scheduler.
 //
 // The product host owns durable callbacks and tools. Rust owns the physical
 // Worker, engine admission, queueing, channel lifecycle and shutdown. Keeping
-// this boundary in the Host lets the old JavaScript multiplex implementation
-// be removed from the fixed-route path.
+// this boundary in the Host keeps product callbacks outside the scheduler.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -89,6 +88,7 @@ export function kernelServer(
     maxActive: channels + serverChannelReserve,
     idleMs: limits.idleMs,
     workerMode: "server",
+    snapshotConfig: true,
     workerLimits: limits,
   });
   const sessions = new Set();
@@ -112,10 +112,9 @@ export function kernelServer(
         executionMs,
         runtimePool: supervisor,
         runtimeSpec: {
-          backend: "dsh",
           sessionStrategy: "shared",
-          sessionId: randomUUID(),
         },
+        runtimeSessionId: randomUUID(),
         runtimeOwnerId: "kernel-server",
         runtimeActorId: "kernel-server",
       });

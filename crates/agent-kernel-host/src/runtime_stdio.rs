@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -22,17 +22,19 @@ use tokio::{
     sync::{Mutex, mpsc},
     task::JoinSet,
 };
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 // Keep the supervisor envelope at the same limit as the Worker wire. A
 // `run.start` can legitimately carry a large context plan, and lowering the
 // limit at the Host boundary would make the Rust-owned path less capable than
-// the legacy direct Worker path.
+// the direct Worker path.
 const FRAME_LIMIT: usize = agent_kernel::protocol::FRAME_LIMIT;
 
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ServerWorkerLimits {
+    max_per_owner: Option<usize>,
     max_workers: Option<usize>,
     max_idle_workers: Option<usize>,
     max_active: Option<usize>,
@@ -44,12 +46,15 @@ struct ServerWorkerLimits {
     #[serde(rename = "idleRssMiB", alias = "idleRssMib")]
     idle_rss_mib: Option<u64>,
     session_only: Option<bool>,
+    #[serde(default)]
+    modes: HashMap<String, String>,
 }
 
 impl ServerWorkerLimits {
     fn resolve(self) -> Result<agent_kernel::server::Limits> {
+        let modes = self.modes;
         let defaults = agent_kernel::server::Limits::default();
-        let limits = agent_kernel::server::Limits {
+        let mut limits = agent_kernel::server::Limits {
             max_workers: self.max_workers.unwrap_or(defaults.max_workers),
             max_idle_workers: self.max_idle_workers.or(defaults.max_idle_workers),
             max_active: self.max_active.unwrap_or(defaults.max_active),
@@ -60,7 +65,11 @@ impl ServerWorkerLimits {
             wait_ms: self.wait_ms.unwrap_or(defaults.wait_ms),
             idle_rss_mib: self.idle_rss_mib.unwrap_or(defaults.idle_rss_mib),
             session_only: self.session_only.unwrap_or(defaults.session_only),
+            mode_overrides: defaults.mode_overrides,
         };
+        for (backend, mode) in modes {
+            limits.set_mode_override(&backend, &mode)?;
+        }
         limits.validate()?;
         Ok(limits)
     }
@@ -73,8 +82,15 @@ impl ServerWorkerLimits {
     content = "params",
     deny_unknown_fields
 )]
+#[allow(clippy::large_enum_variant)]
 enum Request {
     Open {
+        #[serde(rename = "admissionId", default)]
+        admission_id: Option<String>,
+        #[serde(default)]
+        owner: Option<String>,
+        #[serde(default)]
+        route: Option<Value>,
         scope: String,
         actor: String,
         profile: String,
@@ -126,14 +142,25 @@ enum Request {
     },
     Stats,
     Drain,
+    CancelOpen {
+        #[serde(rename = "admissionId")]
+        admission_id: String,
+    },
     Close,
 }
 
-type Handles = Arc<Mutex<HashMap<String, RuntimeHandle>>>;
+struct HandleEntry {
+    runtime: RuntimeHandle,
+    route: Option<Value>,
+}
+type Handles = Arc<Mutex<HashMap<String, HandleEntry>>>;
+type Opens = Arc<Mutex<HashMap<String, CancellationToken>>>;
+type CancelledOpens = Arc<Mutex<HashSet<String>>>;
 
 struct Channel {
     sender: LaneSender,
     handle: RuntimeHandle,
+    route: Option<Value>,
     bound: bool,
 }
 type Channels = Arc<Mutex<HashMap<String, Channel>>>;
@@ -168,6 +195,8 @@ pub async fn serve(args: &[String]) -> Result<()> {
     )
     .await?;
     let handles: Handles = Arc::new(Mutex::new(HashMap::new()));
+    let opens: Opens = Arc::new(Mutex::new(HashMap::new()));
+    let cancelled_opens: CancelledOpens = Arc::new(Mutex::new(HashSet::new()));
     let channels: Channels = Arc::new(Mutex::new(HashMap::new()));
     let mut input = BufReader::new(tokio::io::stdin());
     let (out, mut output) = mpsc::channel::<Vec<u8>>(64);
@@ -204,10 +233,22 @@ pub async fn serve(args: &[String]) -> Result<()> {
         let request: Request = serde_json::from_value(payload).context("INVALID_REQUEST")?;
         let service = service.clone();
         let handles = handles.clone();
+        let opens = opens.clone();
+        let cancelled_opens = cancelled_opens.clone();
         let channels = channels.clone();
         let out = out.clone();
         tasks.spawn(async move {
-            let response = match dispatch(&service, &handles, &channels, &out, request).await {
+            let response = match dispatch(
+                &service,
+                &handles,
+                &channels,
+                &opens,
+                &cancelled_opens,
+                &out,
+                request,
+            )
+            .await
+            {
                 Ok(result) => json!({"id":id,"result":result}),
                 Err(error) => json!({"id":id,"error":{"code":error_code(&error)}}),
             };
@@ -226,7 +267,7 @@ pub async fn serve(args: &[String]) -> Result<()> {
         .lock()
         .await
         .drain()
-        .map(|(_, handle)| handle)
+        .map(|(_, entry)| entry.runtime)
         .collect::<Vec<_>>();
     for handle in leaked {
         service.release_runtime(&handle).await?;
@@ -250,6 +291,8 @@ async fn dispatch(
     service: &Arc<RuntimeService>,
     handles: &Handles,
     channels: &Channels,
+    opens: &Opens,
+    cancelled_opens: &CancelledOpens,
     out: &mpsc::Sender<Vec<u8>>,
     request: Request,
 ) -> Result<Value> {
@@ -283,17 +326,41 @@ async fn dispatch(
                 generation.as_str(),
                 profile.as_str(),
             ]);
+            let owner_digest = digest_json(&[owner.as_str()]);
             let actor = digest_json(&[actor.as_str()]);
-            Ok(json!({"scope": scope, "actor": actor}))
+            Ok(json!({"scope": scope, "actor": actor, "owner": owner_digest}))
         }
         Request::Open {
+            admission_id,
+            owner,
+            route,
             scope,
             actor,
             profile,
         } => {
-            let handle = service.open_runtime(&scope, &actor, &profile).await?;
+            let cancel = CancellationToken::new();
+            if let Some(id) = admission_id.as_deref() {
+                ensure!(!id.is_empty() && id.len() <= 128, "invalid admission id");
+                if cancelled_opens.lock().await.remove(id) {
+                    anyhow::bail!("RUNTIME_CANCELLED");
+                }
+                opens.lock().await.insert(id.to_owned(), cancel.clone());
+            }
+            let result = service
+                .open_runtime_for_owner_cancelled(
+                    owner.as_deref().unwrap_or("default"),
+                    &scope,
+                    &actor,
+                    &profile,
+                    cancel,
+                )
+                .await;
+            if let Some(id) = admission_id.as_deref() {
+                opens.lock().await.remove(id);
+            }
+            let handle = result?;
             let handle_id = Uuid::new_v4().to_string();
-            handles.lock().await.insert(handle_id.clone(), handle);
+            handles.lock().await.insert(handle_id.clone(), HandleEntry { runtime: handle, route });
             Ok(json!({"handleId":handle_id,"ready":false,"profile":profile}))
         }
         Request::RegisterWorker {
@@ -309,26 +376,55 @@ async fn dispatch(
                 matches!(mode.as_str(), "pool" | "server"),
                 "invalid worker mode"
             );
+            let raw_limits = limits.clone();
             let limits = if mode == "server" {
+                if let Some(limit) = raw_limits.as_ref().and_then(|value| value.max_per_owner) {
+                    service.set_max_per_owner(limit)?;
+                }
                 Some(limits.unwrap_or_default().resolve()?)
             } else {
-                ensure!(limits.is_none(), "server limits require server worker mode");
+                if let Some(value) = &limits {
+                    if let Some(limit) = value.max_per_owner {
+                        service.set_max_per_owner(limit)?;
+                    }
+                    ensure!(
+                        value.max_workers.is_none()
+                            && value.max_idle_workers.is_none()
+                            && value.max_active.is_none()
+                            && value.max_pending.is_none()
+                            && value.max_per_runtime.is_none()
+                            && value.max_uses.is_none()
+                            && value.idle_ms.is_none()
+                            && value.wait_ms.is_none()
+                            && value.idle_rss_mib.is_none()
+                            && value.session_only.is_none(),
+                        "pool mode accepts only maxPerOwner"
+                    );
+                }
                 None
             };
-            let launch = limits.as_ref().map(|value| {
-                json!({
-                    "maxWorkers": value.max_workers,
-                    "maxIdleWorkers": value.max_idle_workers,
-                    "maxActive": value.max_active,
-                    "maxPending": value.max_pending,
-                    "maxPerRuntime": value.max_per_runtime,
-                    "maxUses": value.max_uses,
-                    "idleMs": value.idle_ms,
-                    "waitMs": value.wait_ms,
-                    "idleRssMiB": value.idle_rss_mib,
-                    "sessionOnly": value.session_only,
+            let launch = if mode == "server" {
+                limits.as_ref().map(|value| {
+                    json!({
+                        "maxWorkers": value.max_workers,
+                        "maxIdleWorkers": value.max_idle_workers,
+                        "maxActive": value.max_active,
+                        "maxPending": value.max_pending,
+                        "maxPerRuntime": value.max_per_runtime,
+                        "maxUses": value.max_uses,
+                        "idleMs": value.idle_ms,
+                        "waitMs": value.wait_ms,
+                        "idleRssMiB": value.idle_rss_mib,
+                        "sessionOnly": value.session_only,
+                        "maxPerOwner": raw_limits.as_ref().and_then(|raw| raw.max_per_owner),
+                        "modes": value.mode_overrides_json(),
+                    })
                 })
-            });
+            } else {
+                raw_limits.as_ref().map(|value| json!({
+                    "maxPerOwner": value.max_per_owner,
+                }))
+            };
             let launch = json!({"mode":mode,"limits":launch});
             let computed = worker_profile_with_launch(&binary, &config, &env, &launch)?;
             if let Some(expected) = profile {
@@ -358,12 +454,12 @@ async fn dispatch(
             Ok(json!({"removed":true,"profile":profile}))
         }
         Request::ChannelOpen { handle_id } => {
-            let handle = handles
+            let entry = handles
                 .lock()
                 .await
                 .remove(&handle_id)
                 .context("RUNTIME_UNKNOWN_LEASE")?;
-            match service.open_channel(&handle).await {
+            match service.open_channel(&entry.runtime).await {
                 Ok(mut lane) => {
                     let sender = lane.sender();
                     let channel_id = Uuid::new_v4().to_string();
@@ -379,7 +475,8 @@ async fn dispatch(
                         channel_id.clone(),
                         Channel {
                             sender,
-                            handle,
+                                handle: entry.runtime,
+                                route: entry.route,
                             bound: false,
                         },
                     );
@@ -412,7 +509,7 @@ async fn dispatch(
                     Ok(json!({"channelId":channel_id,"hostInitialized":true}))
                 }
                 Err(error) => {
-                    handles.lock().await.insert(handle_id, handle);
+                    handles.lock().await.insert(handle_id, entry);
                     Err(error)
                 }
             }
@@ -423,6 +520,7 @@ async fn dispatch(
                 .get_mut(&channel_id)
                 .context("RUNTIME_UNKNOWN_CHANNEL")?;
             if frame["method"] == "run.start" && !channel.bound {
+                ensure!(route_matches(channel.route.as_ref(), frame.get("params")), "RUNTIME_SCOPE_MISMATCH");
                 channel.sender.bind_spec(&frame["params"])?;
                 channel.bound = true;
             }
@@ -437,17 +535,17 @@ async fn dispatch(
         }
         Request::Ready { handle_id } => {
             let handles = handles.lock().await;
-            let handle = handles.get(&handle_id).context("RUNTIME_UNKNOWN_LEASE")?;
-            service.ready_runtime(handle).await?;
+            let entry = handles.get(&handle_id).context("RUNTIME_UNKNOWN_LEASE")?;
+            service.ready_runtime(&entry.runtime).await?;
             Ok(json!({"ready":true}))
         }
         Request::Release { handle_id } => {
-            let handle = handles
+            let entry = handles
                 .lock()
                 .await
                 .remove(&handle_id)
                 .context("RUNTIME_UNKNOWN_LEASE")?;
-            service.release_runtime(&handle).await?;
+            service.release_runtime(&entry.runtime).await?;
             Ok(json!({"released":true}))
         }
         Request::Stats => Ok(service
@@ -458,12 +556,28 @@ async fn dispatch(
             service.drain_workers().await?;
             Ok(json!({"draining":true}))
         }
+        Request::CancelOpen { admission_id } => {
+            ensure!(!admission_id.is_empty() && admission_id.len() <= 128, "invalid admission id");
+            let token = opens.lock().await.get(&admission_id).cloned();
+            let cancelled = if let Some(token) = token {
+                token.cancel();
+                true
+            } else {
+                let mut cancelled = cancelled_opens.lock().await;
+                if cancelled.len() >= 4096 {
+                    cancelled.clear();
+                }
+                cancelled.insert(admission_id.clone());
+                true
+            };
+            Ok(json!({"cancelled":cancelled}))
+        }
         Request::Close => {
             let handles = handles
                 .lock()
                 .await
                 .drain()
-                .map(|(_, handle)| handle)
+                .map(|(_, entry)| entry.runtime)
                 .collect::<Vec<_>>();
             for handle in handles {
                 service.release_runtime(&handle).await?;
@@ -482,6 +596,23 @@ async fn dispatch(
             Ok(json!({"closed":true}))
         }
     }
+}
+
+/// Compare the immutable route selected during admission with the first turn
+/// sent through the logical channel. Turn-local fields such as input, IDs,
+/// history and attachments are intentionally excluded from this fence.
+fn route_matches(expected: Option<&Value>, actual: Option<&Value>) -> bool {
+    let Some(expected) = expected else { return true };
+    let Some(actual) = actual else { return false };
+    const FIELDS: &[&str] = &[
+        "backend", "sessionId", "policyRef", "workspaceRef", "requiredCapabilities",
+        "agentRef", "botRef", "model", "modelRef", "providerRef", "reasoningEffort",
+        "modeId", "systemPrompt", "credentialRef", "tools", "skills", "extensions",
+        "extensionRevision",
+    ];
+    FIELDS.iter().all(|field| {
+        expected.get(*field).is_none_or(|value| actual.get(*field) == Some(value))
+    })
 }
 
 fn digest_json(parts: &[&str]) -> String {
@@ -578,7 +709,8 @@ mod tests {
                 "binary":"/opt/kernel/bin/agent-kernel",
                 "config":"/opt/kernel/server.json",
                 "mode":"server",
-                "limits":{"maxWorkers":2,"maxPending":3,"sessionOnly":true}
+                "limits":{"maxWorkers":2,"maxPending":3,"sessionOnly":true,
+                    "modes":{"codex":"session","dsh":"ephemeral"}}
             }
         }))?;
         match server {
@@ -588,6 +720,8 @@ mod tests {
                 assert_eq!(limits.max_workers, 2);
                 assert_eq!(limits.max_pending, 3);
                 assert!(limits.session_only);
+                assert_eq!(limits.mode_for("codex"), Some(agent_kernel::policy::pool::route::Mode::Session));
+                assert_eq!(limits.mode_for("dsh"), Some(agent_kernel::policy::pool::route::Mode::Ephemeral));
             }
             _ => unreachable!(),
         }
@@ -596,6 +730,11 @@ mod tests {
             "params":{"channelId":"channel-1","frame":{"jsonrpc":"2.0"}}
         }))?;
         assert!(matches!(frame, Request::ChannelFrame { .. }));
+        let cancel: Request = serde_json::from_value(json!({
+            "method": "cancelOpen",
+            "params": {"admissionId": "open-1"}
+        }))?;
+        assert!(matches!(cancel, Request::CancelOpen { .. }));
         Ok(())
     }
 
@@ -687,6 +826,13 @@ mod tests {
             &json!({"mode":"server","limits":{"maxWorkers":2}}),
         )?;
         assert_ne!(pool, server);
+        let owner_limited = worker_profile_with_launch(
+            "/worker",
+            config.path().to_str().unwrap(),
+            &first,
+            &json!({"mode":"server","limits":{"maxWorkers":2,"maxPerOwner":1}}),
+        )?;
+        assert_ne!(server, owner_limited);
         Ok(())
     }
 

@@ -229,6 +229,16 @@ export interface RuntimePoolOptions {
   waitMs?: number;
   idleMs?: number;
   maxUses?: number;
+  /** Explicit Rust Host Supervisor binary. */
+  hostBinary?: string;
+  /** Distribution directory containing the Rust Host binary. */
+  distribution?: string;
+  /** Supervisor SQLite state path. Defaults to an in-memory store. */
+  db?: string;
+  /** Environment passed to the Rust Host Supervisor process. */
+  env?: Record<string, string | undefined>;
+  /** Maximum logical sessions held by the Rust Host. */
+  maxSessions?: number;
 }
 export interface RuntimeStats {
   active: number;
@@ -277,8 +287,10 @@ export interface RuntimeSupervisorOptions {
   idleMs?: number;
   /** Internal launch mode used by the fixed-route Rust server facade. */
   workerMode?: "pool" | "server";
+  /** Pin the trusted config digest for the lifetime of a fixed server. */
+  snapshotConfig?: boolean;
   /** Rust server limits forwarded when workerMode is `server`. */
-  workerLimits?: Record<string, number | boolean | null>;
+  workerLimits?: Record<string, unknown>;
 }
 export interface RuntimeSupervisorPool {
   open(request: Record<string, unknown>): Promise<unknown>;
@@ -378,11 +390,11 @@ export interface ManagedRuntime {
 export interface RuntimeManagerOptions {
   runtimePool?: RuntimePool;
   poolOptions?: RuntimePoolOptions;
-  /** Explicit Rust Supervisor pool. When omitted, eligible routes prefer Rust automatically. */
+  /** Explicit Rust Supervisor pool. When omitted, the manager creates the Rust pool facade. */
   runtimeSupervisorPool?: RuntimeSupervisorPool;
-  /** Options for the automatically-created Rust Supervisor. */
+  /** Options forwarded to the automatically-created Rust Host Supervisor. */
   runtimeSupervisorOptions?: Partial<RuntimeSupervisorOptions>;
-  /** Set false only for a controlled compatibility rollout. */
+  /** Deprecated. The manager no longer has a JavaScript scheduler fallback. */
   preferRustSupervisor?: boolean;
   /** Defaults used when routeForProfile and open.route omit a field. */
   binary?: string;
@@ -844,6 +856,8 @@ export interface KernelClientOptions {
   runtimeOwnerId?: string;
   runtimeActorId?: string;
   runtimeRevision?: string;
+  /** Internal physical partition identity when the turn session is supplied later. */
+  runtimeSessionId?: string;
   runtimeSignal?: AbortSignal;
   /** Internal two-phase Harness switch admission. */
   runtimeReplacement?: boolean;

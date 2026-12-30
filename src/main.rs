@@ -19,7 +19,11 @@ fn server_limits(args: &[String]) -> Result<server::Limits> {
         }
         let value = rest.next().context("missing server option value")?;
         if key != "--config" {
-            limits.set_numeric(key, value)?;
+            if let Some(backend) = key.strip_prefix("--mode-") {
+                limits.set_mode_override(backend, value)?;
+            } else {
+                limits.set_numeric(key, value)?;
+            }
         }
     }
     anyhow::ensure!(seen.contains("--stdio"), "server requires --stdio");
@@ -50,7 +54,7 @@ async fn run() -> Result<()> {
             .collect::<Vec<_>>()
             .join(" ");
         println!(
-            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE {limits} [--session-only]\nagent-kernel doctor --json --config FILE\nagent-kernel gateway --stdio"
+            "agent-kernel serve --stdio --config FILE [--pool session|shared --capacity N]\nagent-kernel server --stdio --config FILE {limits} [--session-only] [--mode-codex MODE --mode-claude MODE --mode-dsh MODE]\nagent-kernel doctor --json --config FILE\nagent-kernel gateway --stdio"
         );
         return Ok(());
     }

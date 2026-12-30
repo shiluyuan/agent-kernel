@@ -5,6 +5,7 @@ mod limits;
 mod memory;
 mod scheduler;
 
+use crate::policy::pool::route::Mode;
 use crate::{
     config::{Config, Launch},
     host::pooled,
@@ -145,12 +146,25 @@ impl Manager {
     }
 
     pub(crate) async fn acquire(&self, c: &Launch) -> Result<Permit> {
-        let shared = !self.limits.session_only
-            && crate::protocol::driver(&c.spec.backend)
-                .is_some_and(|d| d.session_strategy == "shared");
+        let catalog_mode = crate::protocol::driver(&c.spec.backend)
+            .map(|d| match d.session_strategy {
+                "shared" => Mode::Shared,
+                "session" => Mode::Session,
+                _ => Mode::Ephemeral,
+            })
+            .unwrap_or(Mode::Ephemeral);
+        let requested = self
+            .limits
+            .mode_for(&c.spec.backend)
+            .unwrap_or(catalog_mode);
+        // Dynamic credentials and steering grants can only narrow a trusted
+        // mode to an ephemeral process. An explicit unsupported override was
+        // rejected while the Host registered the worker profile.
+        let effective = runtime::resolve_mode(c, requested).unwrap_or(Mode::Ephemeral);
+        let shared = !self.limits.session_only && effective == Mode::Shared;
         // Only stable profiles can own warm engines. The existing profile check
         // explicitly excludes per-execution relays and steering credentials.
-        let key = if c.policy.extension_registry.is_none() && runtime::can_pool(c) {
+        let key = if c.policy.extension_registry.is_none() && effective != Mode::Ephemeral {
             Some(runtime::profile(c, shared)?)
         } else {
             None

@@ -23,6 +23,7 @@ export async function createKernelClient({
   binary,
   config,
   runtimePool, runtimeProfile, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+  runtimeSessionId,
   runtimeReplacement = false,
   executionMs,
   commitEvent,
@@ -48,7 +49,7 @@ export async function createKernelClient({
   const tools = new AbortController();
   const callbacks = new Map();
   const child = runtimePool ? await openRuntime(runtimePool, {
-    binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+    binary, config, env, runtimeSpec, runtimeSessionId, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
     runtimeReplacement, executionMs,
   }) : spawnWorker(binary, config, env);
   const pending = new Map();
@@ -110,6 +111,11 @@ export async function createKernelClient({
     settleReceipts();
     fail(failure);
     frames.end();
+    // A failed frame on a Rust supervisor lane must release its logical lease
+    // immediately.  Ending the compatibility stream alone can wait forever
+    // behind a rejected write callback, leaving `close()` unable to observe
+    // the lane's terminal close event.
+    interruptTransport();
   };
   child.once("error", fatal);
   child.stdin?.on("error", fatal);

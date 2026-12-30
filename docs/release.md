@@ -7,7 +7,7 @@
 
 ## 当前发布范围
 
-v0.8.0 提供 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 的配套稳定版本。Linux x86_64 归档包含 `bin/agent-kernel` 与 `bin/agent-kernel-host`，两个 Node tarball 与归档使用同一份 SHA256SUMS。Runtime Supervisor 通过 Node 的显式入口启用，旧的 Node Runtime Pool 仍作为兼容路径保留。
+v0.8.0 提供 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 的配套稳定版本。Linux x86_64 归档包含 `bin/agent-kernel` 与 `bin/agent-kernel-host`，两个 Node tarball 与归档使用同一份 SHA256SUMS。Runtime admission、进程复用、队列、取消和 drain 由 Rust Host Supervisor 负责，Node Runtime Pool 只保留 Rust 服务 facade。
 
 v0.7.0 是上一代稳定版本。升级到 v0.8.0 前，按[升级与回退](releases/v0.8.0.md#升级与回滚)保留数据库、锁文件和旧归档。
 
