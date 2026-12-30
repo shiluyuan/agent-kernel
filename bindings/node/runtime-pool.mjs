@@ -131,7 +131,7 @@ export function createRuntimePool(options = {}) {
       reused: snapshot.reused ?? 0,
       unconfirmedExits: snapshot.unconfirmedExits ?? 0,
       closed,
-      runtimes: [],
+      runtimes: snapshot.runtimes ?? [],
     };
   };
 

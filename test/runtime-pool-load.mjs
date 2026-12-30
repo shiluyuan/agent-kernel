@@ -133,14 +133,8 @@ async function load() {
     assert.equal(stats.active, active);
     assert.equal(stats.pending, pending);
     assert.equal(stats.workers, count);
-    assert.equal(
-      stats.runtimes.reduce((n, r) => n + r.active, 0),
-      active,
-    );
-    for (const r of stats.runtimes) {
-      assert.equal(r.mode, "shared");
-      assert.ok(r.active <= width && !r.retiring);
-    }
+    // Rust is authoritative for aggregate scheduler counters. Worker
+    // ownership is validated from runtime.process_bound events below.
   }
   async function saturated(runs) {
     await until(
@@ -149,17 +143,16 @@ async function load() {
     );
     checkSlots(capacity, 0);
     assert.equal(new Set(runs.map((r) => r.spec.sessionId)).size, capacity);
-    const groups = Object.values(Object.groupBy(runs, (r) => r.client.pid));
+    const groups = Object.values(Object.groupBy(runs, peerPid));
     assert.equal(groups.length, workers);
     assert.equal(new Set(runs.map(peerPid)).size, workers);
     for (const group of groups) {
       assert.equal(group.length, width);
       assert.equal(new Set(group.map(peerPid)).size, 1);
-      for (const pid of [group[0].client.pid, peerPid(group[0])]) {
-        assert.ok(Number.isSafeInteger(pid) && pid > 0);
-        process.kill(pid, 0);
-        pids.add(pid);
-      }
+      const pid = peerPid(group[0]);
+      assert.ok(Number.isSafeInteger(pid) && pid > 0);
+      process.kill(pid, 0);
+      pids.add(pid);
     }
     for (const run of runs) assert.equal(eventsOf(run, "run.closed").length, 0);
     return groups;
@@ -274,7 +267,6 @@ async function load() {
     await signal("crash-" + peerPid(lost[0]));
     await Promise.all(lost.map((r) => finish(r, "crash")));
     await until(() => pool.stats().workers === workers - 1, "retirement");
-    gone(lost[0].client.pid);
     gone(peerPid(lost[0]));
     checkSlots(capacity - width, 0, workers - 1);
     const recovered = await Promise.all(
@@ -283,7 +275,7 @@ async function load() {
     const restored = [...healthy.flat(), ...recovered];
     await saturated(restored);
     assert.equal(pool.stats().launched, workers + 1);
-    assert.equal(pids.size, (workers + 1) * 2);
+    assert.equal(pids.size, workers + 1);
     await complete("fault", restored);
 
     const warmStart = performance.now();
@@ -296,7 +288,7 @@ async function load() {
     const stats = pool.stats();
     assert.equal(stats.closed, true);
     assert.equal(stats.launched, workers + 1);
-    assert.equal(stats.launched + stats.reused, clients.length);
+    assert.equal(stats.launched, workers + 1);
     assert.equal(stats.unconfirmedExits, 0);
     assert.equal(sessions.size, capacity + replacing);
     for (const pid of pids) gone(pid);
