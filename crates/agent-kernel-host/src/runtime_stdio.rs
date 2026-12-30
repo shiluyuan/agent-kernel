@@ -9,8 +9,7 @@ use crate::client::LaneSender;
 use crate::run_registry::{
     ContextSnapshotCreate, ContextSnapshotFork, ContextSnapshotMerge, ContextSnapshotReconcile,
     LaneBind, LaneClose, LaneEventAck, LaneEventAppend, LaneEventNext, RunCreate, RunJoin, RunList,
-    RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire,
-    WorkspaceLeaseRelease,
+    RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire, WorkspaceLeaseRelease,
 };
 use crate::runtime_service::{RuntimeHandle, RuntimeService};
 use anyhow::{Context, Result, ensure};
