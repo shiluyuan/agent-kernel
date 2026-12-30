@@ -9,9 +9,12 @@ from uuid import uuid4
 
 from ._wire import Action, RunHandle, RunStatus, ServiceErrorCode
 from ._transport import Connection, Handler, HostError, PathLike
+from .run import BotRuntime, RegistryRun, RunRegistry
+from .fleet import FleetClient
 
 __all__ = ["Action", "AgentApp", "Builder", "Event", "HostError", "Receipt",
-           "Run", "RunStatus", "ServiceErrorCode"]
+           "Run", "RunStatus", "ServiceErrorCode", "BotRuntime", "RegistryRun",
+           "RunRegistry", "FleetClient"]
 
 
 @dataclass(frozen=True, slots=True)

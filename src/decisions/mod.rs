@@ -1,6 +1,7 @@
 //! Portable host decisions. No I/O, credentials, clocks or host callbacks.
 pub mod assembly;
 pub mod capabilities;
+pub mod context_snapshot;
 pub mod delivery;
 pub mod inbox;
 pub mod lanes;
@@ -11,9 +12,13 @@ pub mod projection;
 pub mod recall;
 pub mod recovery;
 pub mod routing;
+pub mod run;
+pub mod run_relation;
+pub mod run_state;
 pub mod settlement;
 pub mod storage;
 pub mod telemetry;
 pub mod transcript;
 pub mod turns;
 pub mod workspace;
+pub mod workspace_lease;

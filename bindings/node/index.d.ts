@@ -5,6 +5,12 @@ export type {
   Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
   ContextPlan, ContextReport, RuntimeEventType, HostToolReply,
 } from "./protocol.generated.js";
+export {
+  createRunRegistry,
+  createBotRuntime,
+  RunRegistryError,
+} from "./run-registry.mjs";
+export type { RunRegistry, RunRegistryOptions } from "./run-registry.mjs";
 export interface RuntimeEvent {
   eventVersion: 1;
   executionId: string;

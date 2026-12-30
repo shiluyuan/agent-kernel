@@ -6,6 +6,12 @@
 //! product-specific HOME or event handlers into the Host protocol.
 
 use crate::client::LaneSender;
+use crate::run_registry::{
+    ContextSnapshotCreate, ContextSnapshotFork, ContextSnapshotMerge, ContextSnapshotReconcile,
+    LaneBind, LaneClose, LaneEventAck, LaneEventAppend, LaneEventNext, RunCreate, RunJoin, RunList,
+    RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire,
+    WorkspaceLeaseRelease,
+};
 use crate::runtime_service::{RuntimeHandle, RuntimeService};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -84,6 +90,121 @@ impl ServerWorkerLimits {
 )]
 #[allow(clippy::large_enum_variant)]
 enum Request {
+    #[serde(rename = "context.snapshot.create")]
+    ContextSnapshotCreate {
+        #[serde(flatten)]
+        input: ContextSnapshotCreate,
+    },
+    #[serde(rename = "context.snapshot.fork")]
+    ContextSnapshotFork {
+        #[serde(flatten)]
+        input: ContextSnapshotFork,
+    },
+    #[serde(rename = "context.snapshot.merge")]
+    ContextSnapshotMerge {
+        #[serde(flatten)]
+        input: ContextSnapshotMerge,
+    },
+    #[serde(rename = "context.snapshot.reconcile")]
+    ContextSnapshotReconcile {
+        #[serde(flatten)]
+        input: ContextSnapshotReconcile,
+    },
+    #[serde(rename = "workspace.lease.acquire")]
+    WorkspaceLeaseAcquire {
+        #[serde(flatten)]
+        input: WorkspaceLeaseAcquire,
+    },
+    #[serde(rename = "workspace.lease.release")]
+    WorkspaceLeaseRelease {
+        #[serde(flatten)]
+        input: WorkspaceLeaseRelease,
+    },
+    #[serde(rename = "run.create")]
+    RunCreate {
+        #[serde(flatten)]
+        input: RunCreate,
+    },
+    #[serde(rename = "run.spawn")]
+    RunSpawn {
+        #[serde(flatten)]
+        input: RunCreate,
+    },
+    #[serde(rename = "run.admit")]
+    RunAdmit {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.start")]
+    RunStart {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.recover")]
+    RunRecover {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.cancel")]
+    RunCancel {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.pause")]
+    RunPause {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.resume")]
+    RunResume {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.close")]
+    RunClose {
+        #[serde(flatten)]
+        input: RunTransition,
+    },
+    #[serde(rename = "run.get")]
+    RunGet {
+        #[serde(rename = "runId")]
+        run_id: String,
+    },
+    #[serde(rename = "run.list")]
+    RunList {
+        #[serde(flatten)]
+        filter: RunList,
+    },
+    #[serde(rename = "run.join")]
+    RunJoin {
+        #[serde(flatten)]
+        input: RunJoin,
+    },
+    #[serde(rename = "run.bind_lane")]
+    RunBindLane {
+        #[serde(flatten)]
+        input: LaneBind,
+    },
+    #[serde(rename = "run.event.append")]
+    RunEventAppend {
+        #[serde(flatten)]
+        input: LaneEventAppend,
+    },
+    #[serde(rename = "run.event.next")]
+    RunEventNext {
+        #[serde(flatten)]
+        input: LaneEventNext,
+    },
+    #[serde(rename = "run.event.ack")]
+    RunEventAck {
+        #[serde(flatten)]
+        input: LaneEventAck,
+    },
+    #[serde(rename = "run.lane.close")]
+    RunLaneClose {
+        #[serde(flatten)]
+        input: LaneClose,
+    },
     Open {
         #[serde(rename = "admissionId", default)]
         admission_id: Option<String>,
@@ -187,6 +308,7 @@ async fn release_channel(
 pub async fn serve(args: &[String]) -> Result<()> {
     let (db, max_sessions, max_active, idle_ms) = parse_args(args)?;
     let store = crate::store::SqliteStore::open(db).await?;
+    let registry = RunRegistry::open(store.clone()).await?;
     let service = RuntimeService::open_with_idle(
         store,
         max_sessions,
@@ -232,6 +354,7 @@ pub async fn serve(args: &[String]) -> Result<()> {
             .remove("id");
         let request: Request = serde_json::from_value(payload).context("INVALID_REQUEST")?;
         let service = service.clone();
+        let registry = registry.clone();
         let handles = handles.clone();
         let opens = opens.clone();
         let cancelled_opens = cancelled_opens.clone();
@@ -240,6 +363,7 @@ pub async fn serve(args: &[String]) -> Result<()> {
         tasks.spawn(async move {
             let response = match dispatch(
                 &service,
+                &registry,
                 &handles,
                 &channels,
                 &opens,
@@ -287,8 +411,10 @@ pub async fn serve(args: &[String]) -> Result<()> {
     service.close().await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn dispatch(
     service: &Arc<RuntimeService>,
+    registry: &RunRegistry,
     handles: &Handles,
     channels: &Channels,
     opens: &Opens,
@@ -297,6 +423,91 @@ async fn dispatch(
     request: Request,
 ) -> Result<Value> {
     match request {
+        Request::ContextSnapshotCreate { input } => {
+            Ok(json!({"snapshot": registry.create_snapshot(input).await?}))
+        }
+        Request::ContextSnapshotFork { input } => {
+            Ok(json!({"snapshot": registry.fork_snapshot(input).await?}))
+        }
+        Request::ContextSnapshotMerge { input } => {
+            Ok(json!({"snapshot": registry.merge_snapshot(input).await?}))
+        }
+        Request::ContextSnapshotReconcile { input } => {
+            Ok(json!({"snapshot": registry.reconcile_snapshot(input).await?}))
+        }
+        Request::WorkspaceLeaseAcquire { input } => {
+            Ok(json!({"lease": registry.acquire_workspace_lease(input).await?}))
+        }
+        Request::WorkspaceLeaseRelease { input } => {
+            Ok(json!({"lease": registry.release_workspace_lease(input).await?}))
+        }
+        Request::RunCreate { input } => {
+            let (run, created) = registry.create(input).await?;
+            Ok(json!({"run":run,"created":created}))
+        }
+        Request::RunSpawn { input } => {
+            let (run, created) = registry.spawn(input).await?;
+            Ok(json!({"run":run,"created":created}))
+        }
+        Request::RunAdmit { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.admit(input).await?}))
+        }
+        Request::RunStart { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.start(input).await?}))
+        }
+        Request::RunRecover { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.recover(input).await?}))
+        }
+        Request::RunCancel { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.transition(input, RunState::Cancelled).await?}))
+        }
+        Request::RunPause { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.transition(input, RunState::Paused).await?}))
+        }
+        Request::RunResume { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.transition(input, RunState::Active).await?}))
+        }
+        Request::RunClose { input } => {
+            ensure!(
+                input.runtime_revision.is_some(),
+                "RUNTIME_REVISION_REQUIRED"
+            );
+            Ok(json!({"run": registry.transition(input, RunState::Closed).await?}))
+        }
+        Request::RunGet { run_id } => Ok(json!({"run": registry.get(&run_id).await?})),
+        Request::RunList { filter } => Ok(json!({"runs": registry.list(filter).await?})),
+        Request::RunJoin { input } => Ok(json!({"join": registry.join(input).await?})),
+        Request::RunBindLane { input } => Ok(json!({"run": registry.bind_lane(input).await?})),
+        Request::RunEventAppend { input } => {
+            Ok(json!({"event": registry.append_event(input).await?}))
+        }
+        Request::RunEventNext { input } => Ok(json!({"events": registry.next_event(input).await?})),
+        Request::RunEventAck { input } => Ok(json!({"event": registry.ack_event(input).await?})),
+        Request::RunLaneClose { input } => Ok(json!({"run": registry.close_lane(input).await?})),
         Request::Partition {
             owner,
             actor,
@@ -744,6 +955,51 @@ mod tests {
 
     #[test]
     fn parses_worker_registration_and_channel_requests() -> Result<()> {
+        let run: Request = serde_json::from_value(json!({
+            "method":"run.create",
+            "params": {
+                "runId":"run-1", "idempotencyKey":"idem-1", "tenantId":"tenant",
+                "botId":"bot", "botRevision":"rev-1", "sessionId":"session",
+                "taskId":"task", "harnessId":"codex", "runtimeRevision":"runtime-1"
+            }
+        }))?;
+        assert!(matches!(run, Request::RunCreate { .. }));
+        let snapshot: Request = serde_json::from_value(json!({
+            "method":"context.snapshot.create",
+            "params":{"snapshotId":"snap","runId":"run-1","runtimeRevision":"runtime-1","digest":"digest"}
+        }))?;
+        assert!(matches!(snapshot, Request::ContextSnapshotCreate { .. }));
+        let lease: Request = serde_json::from_value(json!({
+            "method":"workspace.lease.acquire",
+            "params":{"leaseId":"lease","workspaceRef":"workspace","runId":"run-1","runtimeRevision":"runtime-1","mode":"writeExclusive","ttlMs":1000}
+        }))?;
+        assert!(matches!(lease, Request::WorkspaceLeaseAcquire { .. }));
+        let spawn: Request = serde_json::from_value(json!({
+            "method":"run.spawn",
+            "params": {
+                "runId":"run-child", "idempotencyKey":"idem-child", "tenantId":"tenant",
+                "botId":"bot", "botRevision":"rev-1", "sessionId":"session",
+                "taskId":"task-child", "parentRunId":"run-1", "harnessId":"dsh",
+                "runtimeRevision":"runtime-1"
+            }
+        }))?;
+        assert!(matches!(spawn, Request::RunSpawn { .. }));
+        let transition: Request = serde_json::from_value(json!({
+            "method":"run.start", "params":{"runId":"run-1", "runtimeRevision":"runtime-1"}
+        }))?;
+        assert!(matches!(transition, Request::RunStart { .. }));
+        let recover: Request = serde_json::from_value(json!({
+            "method":"run.recover", "params":{"runId":"run-1", "runtimeRevision":"runtime-1"}
+        }))?;
+        assert!(matches!(recover, Request::RunRecover { .. }));
+        let list: Request = serde_json::from_value(json!({
+            "method":"run.list", "params":{"tenantId":"tenant", "limit":10}
+        }))?;
+        assert!(matches!(list, Request::RunList { .. }));
+        let join: Request = serde_json::from_value(json!({
+            "method":"run.join", "params":{"parentRunId":"run-1", "strategy":"all"}
+        }))?;
+        assert!(matches!(join, Request::RunJoin { .. }));
         let register: Request = serde_json::from_value(json!({
             "method":"registerWorker",
             "params": {

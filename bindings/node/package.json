@@ -66,6 +66,10 @@
       "types": "./managed/index.d.ts",
       "import": "./managed/index.mjs"
     },
+    "./run-registry": {
+      "types": "./run-registry.d.ts",
+      "import": "./run-registry.mjs"
+    },
     "./process-recorder": {
       "types": "./process-recorder.d.ts",
       "import": "./process-recorder.mjs"
@@ -117,6 +121,8 @@
     "task-context",
     "local-mcp",
     "managed",
+    "run-registry.mjs",
+    "run-registry.d.ts",
     "telemetry.mjs",
     "process-recorder.mjs",
     "portable-transcript.mjs",

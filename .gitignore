@@ -11,3 +11,5 @@ node_modules/
 /crates/agent-kernel-host/target/
 /crates/agent-kernel-pi/target/
 .DS_Store
+
+/crates/agent-kernel-fleet/target/

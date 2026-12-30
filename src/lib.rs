@@ -14,6 +14,7 @@ pub mod context;
 pub mod decisions;
 pub mod evidence;
 pub mod gateway;
+pub mod harness;
 pub mod host;
 mod mcp;
 pub mod model;

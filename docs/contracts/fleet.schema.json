@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-kernel.dev/contracts/fleet.schema.json",
+  "title": "Agent Kernel Fleet entities and decisions",
+  "oneOf": [
+    { "$ref": "#/$defs/run" },
+    { "$ref": "#/$defs/node" },
+    { "$ref": "#/$defs/quotas" },
+    { "$ref": "#/$defs/lease" },
+    { "$ref": "#/$defs/event" }
+  ],
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+    "budget": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "cpuMs": { "type": "integer", "minimum": 0 }, "memoryMiB": { "type": "integer", "minimum": 0 },
+        "pids": { "type": "integer", "minimum": 0 }, "fileBytes": { "type": "integer", "minimum": 0 },
+        "networkBytes": { "type": "integer", "minimum": 0 }, "toolSlots": { "type": "integer", "minimum": 0 },
+        "maxWallTimeMs": { "type": "integer", "minimum": 0 }, "maxChildRuns": { "type": "integer", "minimum": 0 },
+        "maxDepth": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "run": {
+      "type": "object", "required": ["runId", "tenantId", "botId", "sessionId", "harnessId", "revision"],
+      "properties": {
+        "runId": { "$ref": "#/$defs/id" }, "idempotencyKey": { "$ref": "#/$defs/id" },
+        "tenantId": { "$ref": "#/$defs/id" }, "userId": { "$ref": "#/$defs/id" },
+        "botId": { "$ref": "#/$defs/id" }, "botRevision": { "$ref": "#/$defs/id" },
+        "taskId": { "$ref": "#/$defs/id" }, "sessionId": { "$ref": "#/$defs/id" },
+        "laneId": { "$ref": "#/$defs/id" }, "laneKind": { "type": "string" },
+        "rootRunId": { "$ref": "#/$defs/id" }, "parentRunId": { "type": ["string", "null"], "maxLength": 512 },
+        "contextSnapshotId": { "$ref": "#/$defs/id" }, "workspaceRef": { "type": ["string", "null"], "maxLength": 512 },
+        "workspaceWrite": { "type": "boolean" }, "policyRef": { "type": ["string", "null"], "maxLength": 512 },
+        "harnessId": { "$ref": "#/$defs/id" }, "modelRef": { "type": ["string", "null"], "maxLength": 512 },
+        "runtimeRevision": { "$ref": "#/$defs/id" }, "revision": { "type": "integer", "minimum": 1 },
+        "depth": { "type": "integer", "minimum": 0 }, "priority": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "status": { "enum": ["created", "queued", "admitted", "starting", "active", "waiting", "paused", "completed", "failed", "cancelled", "interrupted", "closed"] },
+        "nodeId": { "type": ["string", "null"], "maxLength": 512 }, "leaseEpoch": { "type": "integer", "minimum": 0 },
+        "attempt": { "type": "integer", "minimum": 1 }, "resultRef": { "type": ["string", "null"], "maxLength": 512 },
+        "errorCode": { "type": ["string", "null"], "maxLength": 512 }, "budget": { "$ref": "#/$defs/budget" },
+        "resourceBudget": { "$ref": "#/$defs/budget" }, "usage": { "type": "object" },
+        "childBudgetReserved": { "type": "object" }, "children": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+      },
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object", "required": ["nodeId", "kernelVersion", "hostVersion", "harnesses", "capacity", "lastHeartbeatMs"],
+      "properties": {
+        "nodeId": { "$ref": "#/$defs/id" }, "kernelVersion": { "$ref": "#/$defs/id" }, "hostVersion": { "$ref": "#/$defs/id" },
+        "harnesses": { "type": "array", "items": { "$ref": "#/$defs/id" }, "uniqueItems": true },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/id" }, "uniqueItems": true },
+        "capacity": { "type": "object", "required": ["maxActiveRuns", "memoryMiB"], "properties": { "maxActiveRuns": { "type": "integer", "minimum": 1 }, "memoryMiB": { "type": "integer", "minimum": 1 }, "cpuCores": { "type": "number", "minimum": 0 } }, "additionalProperties": false },
+        "activeRuns": { "type": "integer", "minimum": 0 }, "reservedMemoryMiB": { "type": "integer", "minimum": 0 }, "queueLen": { "type": "integer", "minimum": 0 },
+        "draining": { "type": "boolean" }, "lastHeartbeatMs": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "quotas": {
+      "type": "object", "required": ["tenantMaxActive", "userMaxActive", "botMaxActive", "sessionMaxActive", "harnessMaxActive", "workspaceMaxWriters", "parentMaxChildren", "nodeMaxActive"],
+      "properties": { "tenantMaxActive": { "type": "integer", "minimum": 1 }, "userMaxActive": { "type": "integer", "minimum": 1 }, "botMaxActive": { "type": "integer", "minimum": 1 }, "sessionMaxActive": { "type": "integer", "minimum": 1 }, "harnessMaxActive": { "type": "integer", "minimum": 1 }, "workspaceMaxWriters": { "type": "integer", "minimum": 1 }, "parentMaxChildren": { "type": "integer", "minimum": 1 }, "nodeMaxActive": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "lease": {
+      "type": "object", "required": ["runId", "nodeId", "epoch", "revision"],
+      "properties": { "runId": { "$ref": "#/$defs/id" }, "nodeId": { "$ref": "#/$defs/id" }, "epoch": { "type": "integer", "minimum": 1 }, "revision": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object", "required": ["sequence", "kind"],
+      "properties": { "sequence": { "type": "integer", "minimum": 1 }, "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]+$" }, "tenantId": { "$ref": "#/$defs/id" }, "botId": { "$ref": "#/$defs/id" }, "taskId": { "$ref": "#/$defs/id" }, "runId": { "type": ["string", "null"], "maxLength": 512 }, "laneId": { "type": ["string", "null"], "maxLength": 512 }, "rootRunId": { "type": ["string", "null"], "maxLength": 512 }, "revision": { "type": "integer", "minimum": 0 }, "nodeId": { "type": ["string", "null"], "maxLength": 512 } },
+      "additionalProperties": false
+    }
+  }
+}

@@ -16,6 +16,7 @@ pub mod lease_stdio;
 pub mod portable;
 pub mod profile;
 pub mod receipts;
+pub mod run_registry;
 pub mod runtime;
 pub mod runtime_service;
 pub mod runtime_stdio;

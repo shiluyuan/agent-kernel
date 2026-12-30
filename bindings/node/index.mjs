@@ -1,6 +1,7 @@
 export * from "./client.mjs";
 export * from "./server.mjs";
 export { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
+export { createRunRegistry, createBotRuntime, RunRegistryError } from "./run-registry.mjs";
 export {
   exportAgentBundle,
   hashAgentBundle,

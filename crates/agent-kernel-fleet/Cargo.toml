@@ -1,0 +1,11 @@
+[package]
+name = "agent-kernel-fleet"
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "Deterministic multi-run and fleet scheduler for Agent Kernel"
+repository = "https://github.com/shiluyuan/agent-kernel"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

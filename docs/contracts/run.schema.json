@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-kernel.dev/contracts/run.schema.json",
+  "title": "Agent Kernel Run Registry protocol",
+  "type": "object",
+  "required": ["method", "params"],
+  "properties": {
+    "method": {
+      "type": "string",
+      "enum": ["context.snapshot.create", "context.snapshot.fork", "context.snapshot.merge", "context.snapshot.reconcile", "workspace.lease.acquire", "workspace.lease.release", "run.create", "run.spawn", "run.admit", "run.start", "run.recover", "run.cancel", "run.pause", "run.resume", "run.close", "run.get", "run.list", "run.bind_lane", "run.event.append", "run.event.next", "run.event.ack", "run.lane.close", "run.join"]
+    },
+    "params": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+    "revision": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+    "identity": {
+      "type": "object",
+      "required": ["runId", "idempotencyKey", "tenantId", "botId", "botRevision", "sessionId", "taskId", "harnessId", "runtimeRevision"],
+      "properties": {
+        "runId": { "$ref": "#/$defs/id" }, "idempotencyKey": { "$ref": "#/$defs/id" },
+        "tenantId": { "$ref": "#/$defs/id" }, "botId": { "$ref": "#/$defs/id" },
+        "botRevision": { "$ref": "#/$defs/id" }, "sessionId": { "$ref": "#/$defs/id" },
+        "taskId": { "$ref": "#/$defs/id" }, "laneId": { "$ref": "#/$defs/id" },
+        "laneKind": { "enum": ["foregroundChat", "backgroundTask", "subAgent", "workflowStep", "approval", "foreground-chat", "background-task", "sub-agent", "workflow-step"] },
+        "parentRunId": { "$ref": "#/$defs/id" }, "rootRunId": { "$ref": "#/$defs/id" },
+        "contextSnapshotId": { "$ref": "#/$defs/id" }, "workspaceRef": { "$ref": "#/$defs/id" },
+        "policyRef": { "$ref": "#/$defs/id" }, "harnessId": { "$ref": "#/$defs/id" },
+        "modelRef": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" },
+        "attempt": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "resourceBudget": { "type": "object", "maxProperties": 64 }
+      },
+      "additionalProperties": false
+    },
+    "transition": {
+      "type": "object", "required": ["runId"],
+      "properties": { "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "reason": { "type": "string", "maxLength": 2048 } },
+      "additionalProperties": false
+    },
+    "laneBind": {
+      "type": "object", "required": ["runId", "laneId"],
+      "properties": { "runId": { "$ref": "#/$defs/id" }, "laneId": { "$ref": "#/$defs/id" }, "laneKind": { "type": "string" }, "runtimeRevision": { "$ref": "#/$defs/revision" } },
+      "additionalProperties": false
+    },
+    "laneEventAppend": {
+      "type": "object", "required": ["laneId", "runtimeRevision", "payload"],
+      "properties": { "laneId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "payload": {} },
+      "additionalProperties": false
+    },
+    "laneEventNext": {
+      "type": "object", "required": ["laneId", "runtimeRevision"],
+      "properties": { "laneId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "after": { "type": "integer", "minimum": 0 }, "limit": { "type": "integer", "minimum": 1, "maximum": 100 } },
+      "additionalProperties": false
+    },
+    "laneEventAck": {
+      "type": "object", "required": ["laneId", "runtimeRevision", "sequence"],
+      "properties": { "laneId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "sequence": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "laneClose": {
+      "type": "object", "required": ["laneId", "runtimeRevision"],
+      "properties": { "laneId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" } },
+      "additionalProperties": false
+    },
+    "list": {
+      "type": "object",
+      "properties": { "tenantId": { "$ref": "#/$defs/id" }, "botId": { "$ref": "#/$defs/id" }, "sessionId": { "$ref": "#/$defs/id" }, "parentRunId": { "$ref": "#/$defs/id" }, "limit": { "type": "integer", "minimum": 1, "maximum": 1000 } },
+      "additionalProperties": false
+    },
+    "join": {
+      "type": "object", "required": ["parentRunId"],
+      "properties": { "parentRunId": { "$ref": "#/$defs/id" }, "strategy": { "enum": ["all", "anySuccess", "collectSuccess", "failFast", "anysuccess", "collectsuccess", "failfast"] } },
+      "additionalProperties": false
+    },
+    "snapshotCreate": {
+      "type": "object", "required": ["snapshotId", "runId", "runtimeRevision", "digest"],
+      "properties": { "snapshotId": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "parentSnapshotId": { "$ref": "#/$defs/id" }, "digest": { "$ref": "#/$defs/id" }, "revision": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "snapshotFork": {
+      "type": "object", "required": ["sourceSnapshotId", "snapshotId", "runId", "runtimeRevision"],
+      "properties": { "sourceSnapshotId": { "$ref": "#/$defs/id" }, "snapshotId": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "digest": { "$ref": "#/$defs/id" } },
+      "additionalProperties": false
+    },
+    "snapshotMerge": {
+      "type": "object", "required": ["parentSnapshotId", "childSnapshotId", "runId", "runtimeRevision", "expectedRevision"],
+      "properties": { "parentSnapshotId": { "$ref": "#/$defs/id" }, "childSnapshotId": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "expectedRevision": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "snapshotReconcile": {
+      "type": "object", "required": ["snapshotId", "runId", "runtimeRevision", "expectedRevision"],
+      "properties": { "snapshotId": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "expectedRevision": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+    "workspaceAcquire": {
+      "type": "object", "required": ["leaseId", "workspaceRef", "runId", "runtimeRevision", "mode", "ttlMs"],
+      "properties": { "leaseId": { "$ref": "#/$defs/id" }, "workspaceRef": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "mode": { "enum": ["readShared", "writeExclusive", "read_shared", "write_exclusive"] }, "ttlMs": { "type": "integer", "minimum": 1, "maximum": 86400000 } },
+      "additionalProperties": false
+    },
+    "workspaceRelease": {
+      "type": "object", "required": ["leaseId", "runId", "runtimeRevision", "generation"],
+      "properties": { "leaseId": { "$ref": "#/$defs/id" }, "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "generation": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    { "if": { "properties": { "method": { "enum": ["run.create", "run.spawn"] } } }, "then": { "properties": { "params": { "$ref": "#/$defs/identity" } } } },
+    { "if": { "properties": { "method": { "enum": ["run.admit", "run.start", "run.recover", "run.cancel", "run.pause", "run.resume", "run.close"] } } }, "then": { "properties": { "params": { "$ref": "#/$defs/transition" } } } },
+    { "if": { "properties": { "method": { "const": "run.get" } } }, "then": { "properties": { "params": { "type": "object", "required": ["runId"], "properties": { "runId": { "$ref": "#/$defs/id" } }, "additionalProperties": false } } } },
+    { "if": { "properties": { "method": { "const": "run.list" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/list" } } } },
+    { "if": { "properties": { "method": { "const": "run.join" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/join" } } } },
+    { "if": { "properties": { "method": { "const": "run.bind_lane" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/laneBind" } } } },
+    { "if": { "properties": { "method": { "const": "run.event.append" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/laneEventAppend" } } } },
+    { "if": { "properties": { "method": { "const": "run.event.next" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/laneEventNext" } } } },
+    { "if": { "properties": { "method": { "const": "run.event.ack" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/laneEventAck" } } } },
+    { "if": { "properties": { "method": { "const": "run.lane.close" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/laneClose" } } } }
+    ,{ "if": { "properties": { "method": { "const": "context.snapshot.create" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/snapshotCreate" } } } }
+    ,{ "if": { "properties": { "method": { "const": "context.snapshot.fork" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/snapshotFork" } } } }
+    ,{ "if": { "properties": { "method": { "const": "context.snapshot.merge" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/snapshotMerge" } } } }
+    ,{ "if": { "properties": { "method": { "const": "context.snapshot.reconcile" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/snapshotReconcile" } } } }
+    ,{ "if": { "properties": { "method": { "const": "workspace.lease.acquire" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/workspaceAcquire" } } } }
+    ,{ "if": { "properties": { "method": { "const": "workspace.lease.release" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/workspaceRelease" } } } }
+  ]
+}

@@ -21,6 +21,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features
+      - name: Test the standalone Rust Fleet Scheduler
+        run: |
+          cargo fmt --manifest-path crates/agent-kernel-fleet/Cargo.toml --check
+          cargo clippy --locked --manifest-path crates/agent-kernel-fleet/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path crates/agent-kernel-fleet/Cargo.toml
       - run: cargo build --locked --release
       - name: Build the Rust Host Supervisor for Node integration
         run: cargo build --locked --release --manifest-path crates/agent-kernel-host/Cargo.toml --bin agent-kernel-host
