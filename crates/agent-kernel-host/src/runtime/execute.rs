@@ -1,14 +1,12 @@
 use super::*;
 use crate::delegation::{ChildContext, Delegation, Handle, Summary};
-use std::{collections::BTreeSet, future::Future, sync::Weak};
-use tokio::sync::Semaphore;
+use std::{collections::BTreeSet, future::Future};
 
 #[derive(Clone)]
 pub(super) struct Execution {
     app: ResolvedApp,
     pub store: SqliteStore,
-    connection: Weak<WorkerConnection>,
-    slots: Arc<Semaphore>,
+    runtime: Arc<RuntimeService>,
     limit: Duration,
 }
 
@@ -39,28 +37,33 @@ impl Execution {
             app: host.app.clone(),
             store: host.store.clone(),
             limit: host.limit,
-            connection: Arc::downgrade(&host.connection),
-            slots: host.slots.clone(),
+            runtime: host.runtime.clone(),
         }
     }
 
     pub async fn run(
         &self,
         lane: Lane,
+        handle: RuntimeHandle,
         lease: &Lease,
         spec: Value,
         updates: &tokio::sync::watch::Sender<()>,
     ) -> Result<Value> {
         let pool = if self.app.definition().manifest().delegation.is_some() {
-            Some(Arc::new(
-                Delegation::new(
-                    self.app.clone(),
-                    self.store.clone(),
-                    lease.clone(),
-                    self.slots.available_permits(),
-                )
-                .await?,
-            ))
+            match Delegation::new(
+                self.app.clone(),
+                self.store.clone(),
+                lease.clone(),
+                self.runtime.available_slots(),
+            )
+            .await
+            {
+                Ok(pool) => Some(Arc::new(pool)),
+                Err(error) => {
+                    let _ = self.runtime.release_runtime(&handle).await;
+                    return Err(error);
+                }
+            }
         } else {
             None
         };
@@ -83,9 +86,14 @@ impl Execution {
             },
         );
         let result = self.maintain(lease, None, task).await;
-        if let Some(pool) = pool {
-            pool.close().await?;
-        }
+        let pool_result = if let Some(pool) = pool {
+            pool.close().await
+        } else {
+            Ok(())
+        };
+        let release_result = self.runtime.release_runtime(&handle).await;
+        pool_result?;
+        release_result?;
         result
     }
 
@@ -149,104 +157,115 @@ impl Execution {
     // A fresh, restricted Worker lane per child. Only committed assistant
     // text and references attested by successful tools leave this scope.
     async fn child(&self, ctx: ChildContext) -> Result<Summary> {
-        let _permit = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .context("INSUFFICIENT_CAPACITY")?;
         let lease = ctx.lease();
         let role = ctx.role();
-        let lane = self
-            .connection
-            .upgrade()
-            .context("DRAINING")?
-            .open()
-            .await?;
-        let (spec, _) = prepare(&self.app, &lane, lease, Some(role), ctx.input(), None).await?;
-        ensure!(!ctx.cancel_token().is_cancelled(), "CANCELLED");
-        let intent = json!([role, ctx.input(), self.app.revision()]);
-        let mut guard = PendingLease::new(&self.store, lease);
-        let claim = self.store.begin(lease, &lease.run_id, &intent).await?;
-        ensure!(claim.created, "CONFLICT");
-        let output = Arc::new(Mutex::new(ChildOutput::default()));
-        let control = lane.control(lease);
-        let task = lane.run(
-            lease,
-            spec,
-            self.limit,
-            |fact| {
-                let output = output.clone();
-                async move {
-                    let commit = self.store.commit(lease, &fact).await?;
-                    let mut result = output.lock().unwrap();
-                    for event in commit.events {
-                        if event["type"] == "message.completed" {
-                            let text = event["data"]["text"].as_str().context("INVALID_TEXT")?;
-                            result.text = if text.len() <= 8192 {
-                                text.into()
-                            } else {
-                                String::new()
-                            };
-                        }
-                        if event["type"] == "run.status" {
-                            result.succeeded = event["data"]["status"] == "succeeded";
-                        }
-                    }
-                    Ok(commit.through)
+        let handle = tokio::select! {
+            _ = ctx.cancelled() => anyhow::bail!("CANCELLED"),
+            handle = self.runtime.open_runtime(&lease.run_id, &lease.session_id, "default") => handle?,
+        };
+        if let Err(error) = self.runtime.ready_runtime(&handle).await {
+            let _ = self.runtime.release_runtime(&handle).await;
+            return Err(error);
+        }
+        let result = async {
+            let lane = match self.runtime.open_channel(&handle).await {
+                Ok(lane) => lane,
+                Err(error) => {
+                    let _ = self.runtime.release_runtime(&handle).await;
+                    return Err(error);
                 }
-            },
-            |params| {
-                let (host, lease, role, output, stop) = (
-                    self.clone(),
-                    lease.clone(),
-                    role.to_owned(),
-                    output.clone(),
-                    ctx.cancel_token(),
-                );
-                async move {
-                    ensure!(!stop.is_cancelled(), "CANCELLED");
-                    let call = invocation(&params, Some(&role))?;
-                    let value = host
-                        .app
-                        .invoke_durable(&host.store, &lease, call, None)
-                        .await;
-                    if let Ok(v) = &value
-                        && let Some(reference) = v["ref"].as_str()
-                    {
+            };
+            let (spec, _) = prepare(&self.app, &lane, lease, Some(role), ctx.input(), None).await?;
+            ensure!(!ctx.cancel_token().is_cancelled(), "CANCELLED");
+            let intent = json!([role, ctx.input(), self.app.revision()]);
+            let mut guard = PendingLease::new(&self.store, lease);
+            let claim = self.store.begin(lease, &lease.run_id, &intent).await?;
+            ensure!(claim.created, "CONFLICT");
+            let output = Arc::new(Mutex::new(ChildOutput::default()));
+            let control = lane.control(lease);
+            let task = lane.run(
+                lease,
+                spec,
+                self.limit,
+                |fact| {
+                    let output = output.clone();
+                    async move {
+                        let commit = self.store.commit(lease, &fact).await?;
                         let mut result = output.lock().unwrap();
-                        if result.refs.len() < 32 && reference.len() <= 256 {
-                            result.refs.insert(reference.into());
+                        for event in commit.events {
+                            if event["type"] == "message.completed" {
+                                let text =
+                                    event["data"]["text"].as_str().context("INVALID_TEXT")?;
+                                result.text = if text.len() <= 8192 {
+                                    text.into()
+                                } else {
+                                    String::new()
+                                };
+                            }
+                            if event["type"] == "run.status" {
+                                result.succeeded = event["data"]["status"] == "succeeded";
+                            }
                         }
+                        Ok(commit.through)
                     }
-                    Ok(reply(value))
+                },
+                |params| {
+                    let (host, lease, role, output, stop) = (
+                        self.clone(),
+                        lease.clone(),
+                        role.to_owned(),
+                        output.clone(),
+                        ctx.cancel_token(),
+                    );
+                    async move {
+                        ensure!(!stop.is_cancelled(), "CANCELLED");
+                        let call = invocation(&params, Some(&role))?;
+                        let value = host
+                            .app
+                            .invoke_durable(&host.store, &lease, call, None)
+                            .await;
+                        if let Ok(v) = &value
+                            && let Some(reference) = v["ref"].as_str()
+                        {
+                            let mut result = output.lock().unwrap();
+                            if result.refs.len() < 32 && reference.len() <= 256 {
+                                result.refs.insert(reference.into());
+                            }
+                        }
+                        Ok(reply(value))
+                    }
+                },
+            );
+            guard.dispatched = true;
+            let work = self.maintain(lease, Some(role), task);
+            tokio::pin!(work);
+            let end = tokio::select! {
+                result = &mut work => result,
+                _ = ctx.cancelled() => {
+                    let command = uuid();
+                    let (_,result) = tokio::join!(control.cancel(&command), &mut work);
+                    result
                 }
-            },
-        );
-        guard.dispatched = true;
-        let work = self.maintain(lease, Some(role), task);
-        tokio::pin!(work);
-        let end = tokio::select! {
-            result = &mut work => result,
-            _ = ctx.cancelled() => {
-                let command = uuid();
-                let (_,result) = tokio::join!(control.cancel(&command), &mut work);
-                result
-            }
-        }?;
-        guard.disarm();
-        let result = output.lock().unwrap();
-        ensure!(
-            end["data"]["cleanup"] == "confirmed"
-                && result.succeeded
-                && !ctx.cancel_token().is_cancelled(),
-            "CHILD_FAILED"
-        );
-        Ok(Summary {
-            text: result.text.clone(),
-            evidence: result.refs.iter().cloned().collect(),
-            // Without trustworthy metering, charge the entire reservation.
-            tokens: ctx.tokens(),
-        })
+            }?;
+            guard.disarm();
+            let result = output.lock().unwrap();
+            ensure!(
+                end["data"]["cleanup"] == "confirmed"
+                    && result.succeeded
+                    && !ctx.cancel_token().is_cancelled(),
+                "CHILD_FAILED"
+            );
+            Ok::<Summary, anyhow::Error>(Summary {
+                text: result.text.clone(),
+                evidence: result.refs.iter().cloned().collect(),
+                // Without trustworthy metering, charge the entire reservation.
+                tokens: ctx.tokens(),
+            })
+        }
+        .await;
+        let release = self.runtime.release_runtime(&handle).await;
+        release?;
+        result
     }
 }
 

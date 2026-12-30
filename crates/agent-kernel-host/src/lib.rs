@@ -15,8 +15,11 @@ pub mod portable;
 pub mod profile;
 pub mod receipts;
 pub mod runtime;
+pub mod runtime_service;
 pub mod service;
 pub mod store;
 pub mod turn;
+pub mod workflow;
 
 pub use runtime::AgentApp;
+pub use runtime_service::{RuntimeHandle, RuntimeService, RuntimeWorker};

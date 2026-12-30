@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub struct NativeKernel {
     manager: Mutex<Manager>,
     store: SqliteStore,
+    workflows: crate::workflow::WorkflowService,
 }
 
 impl NativeKernel {
@@ -34,6 +35,7 @@ impl NativeKernel {
         Ok(Arc::new(Self {
             manager: Mutex::new(Manager::new(max_sessions)?),
             store,
+            workflows: crate::workflow::WorkflowService::new(),
         }))
     }
 
@@ -135,6 +137,13 @@ impl NativeKernel {
         self.store.clone()
     }
 
+    /// Access the Rust-owned workflow lifecycle for this Host.  The service
+    /// keeps one engine per opaque operation ID and is safe to share across
+    /// thin protocol adapters.
+    pub fn workflows(&self) -> &crate::workflow::WorkflowService {
+        &self.workflows
+    }
+
     /// Construct the Rust workflow state machine used by a native Host.
     pub fn workflow(
         &self,
@@ -204,6 +213,20 @@ mod tests {
             kernel.queue_plan("reserve", json!({"existing":false,"next":true}))?["first"],
             true
         );
+        let workflow = kernel.workflows().start(
+            "native-workflow",
+            vec![Step::default()],
+            Limits::default(),
+            1,
+        )?;
+        assert_eq!(workflow.revision, 0);
+        assert!(matches!(
+            kernel.workflows().advance("native-workflow", 0)?,
+            crate::workflow::WorkflowTransition::Save {
+                expected_revision: 0
+            }
+        ));
+        kernel.workflows().commit("native-workflow", 0, true)?;
 
         let mut workflow = kernel.workflow(
             vec![

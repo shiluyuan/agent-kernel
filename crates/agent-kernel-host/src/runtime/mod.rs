@@ -3,9 +3,11 @@
 use crate::{
     app::{AppBuilder, Invocation, ResolvedApp},
     capability,
-    client::{Control, Lane, WorkerConnection},
+    client::{Control, Lane},
     definition::AgentDefinition,
+    kernel::NativeKernel,
     profile::Profile,
+    runtime_service::{RuntimeHandle, RuntimeService, RuntimeWorker},
     store::{SqliteStore, digest},
     turn::Lease,
 };
@@ -49,11 +51,10 @@ type Controls = Arc<Mutex<HashMap<String, ActiveRun>>>;
 pub struct AgentApp {
     pub(crate) app: ResolvedApp,
     pub(crate) store: SqliteStore,
-    connection: Arc<WorkerConnection>,
     pub(crate) owner: String,
     controls: Controls,
     limit: Duration,
-    slots: Arc<tokio::sync::Semaphore>,
+    pub(crate) runtime: Arc<RuntimeService>,
     closing: CancellationToken,
     recovery: Option<tokio_util::task::AbortOnDropHandle<()>>,
 }
@@ -91,17 +92,19 @@ impl AgentApp {
             app.definition().manifest().id
         ]))?;
         let limit = Duration::from_secs(config.timeout_seconds.clamp(1, 86400) + 15);
-        let slots = Arc::new(tokio::sync::Semaphore::new(
-            limits.max_active.min(limits.max_workers),
-        ));
+        let kernel = NativeKernel::open(store.clone(), limits.max_active).await?;
+        let runtime =
+            RuntimeService::from_kernel(kernel, limits.max_active.min(limits.max_workers))?;
+        runtime
+            .register_worker("default", RuntimeWorker::embedded(config, limits))
+            .await;
         let mut host = Self {
             app,
             owner,
             store,
             limit,
-            connection: Arc::new(WorkerConnection::embedded(config, limits)),
             controls: Default::default(),
-            slots,
+            runtime,
             closing: CancellationToken::new(),
             recovery: None,
         };
@@ -141,8 +144,11 @@ impl AgentApp {
             .collect();
         for role in roles {
             let lease = Lease::new(&self.owner, "preview", "preview");
-            let lane = self.connection.open().await?;
-            let (_, preview) = prepare(&self.app, &lane, &lease, role, "preview", None).await?;
+            let preview_scope = format!("preview:{}", uuid());
+            let (handle, lane) = self.open_lane(&preview_scope, "preview", "default").await?;
+            let result = prepare(&self.app, &lane, &lease, role, "preview", None).await;
+            self.runtime.release_runtime(&handle).await?;
+            let (_, preview) = result?;
             reports.insert(role.unwrap_or("primary"), preview);
         }
         Ok(
@@ -191,53 +197,60 @@ impl AgentApp {
             return Ok(run);
         }
         let dispatch = async {
-            let _permit = self
-                .slots
-                .clone()
-                .try_acquire_owned()
-                .context("INSUFFICIENT_CAPACITY")?;
-            let prompt = self
-                .app
-                .submit_claimed(&digest(&json!([lease.owner_id, session, request]))?, input)
+            let (handle, lane) = self.open_lane(&lease.run_id, session, "default").await?;
+            let mut handle = Some(handle);
+            let result = async {
+                let prompt = self
+                    .app
+                    .submit_claimed(&digest(&json!([lease.owner_id, session, request]))?, input)
+                    .await?;
+                let (spec, _) = prepare(
+                    &self.app,
+                    &lane,
+                    &lease,
+                    None,
+                    &prompt,
+                    claim.native_session_id.as_deref(),
+                )
                 .await?;
-            let lane = self.connection.open().await?;
-            let (spec, _) = prepare(
-                &self.app,
-                &lane,
-                &lease,
-                None,
-                &prompt,
-                claim.native_session_id.as_deref(),
-            )
-            .await?;
-            self.store.heartbeat(&lease).await?;
-            self.app.check(None)?;
-            let operation = execute::Execution::new(self);
-            let control = lane.control(&lease);
-            let (updates, _) = tokio::sync::watch::channel(());
-            // Serialize the final admission with the shutdown snapshot.
-            let mut active = self.controls.lock().unwrap();
-            ensure!(!self.closing.is_cancelled(), "DRAINING");
-            active.insert(
-                lease.run_id.clone(),
-                ActiveRun {
-                    lease: lease.clone(),
-                    control,
-                    updates: updates.clone(),
-                },
-            );
-            drop(active);
-            let task_lease = lease.clone();
-            let controls = self.controls.clone();
-            tokio::spawn(async move {
-                let _permit = _permit;
-                let _retire = Retire(task_lease.run_id.clone(), controls);
-                let result = operation.run(lane, &task_lease, spec, &updates).await;
-                if result.is_err() {
-                    let _ = operation.store.finish(&task_lease, "interrupted").await;
-                }
-            });
-            Ok::<_, anyhow::Error>(())
+                self.store.heartbeat(&lease).await?;
+                self.app.check(None)?;
+                let operation = execute::Execution::new(self);
+                let control = lane.control(&lease);
+                let (updates, _) = tokio::sync::watch::channel(());
+                // Serialize the final admission with the shutdown snapshot.
+                let mut active = self.controls.lock().unwrap();
+                ensure!(!self.closing.is_cancelled(), "DRAINING");
+                active.insert(
+                    lease.run_id.clone(),
+                    ActiveRun {
+                        lease: lease.clone(),
+                        control,
+                        updates: updates.clone(),
+                    },
+                );
+                drop(active);
+                let task_lease = lease.clone();
+                let controls = self.controls.clone();
+                let operation_handle = handle.take().expect("runtime handle available");
+                tokio::spawn(async move {
+                    let _retire = Retire(task_lease.run_id.clone(), controls);
+                    let result = operation
+                        .run(lane, operation_handle, &task_lease, spec, &updates)
+                        .await;
+                    if result.is_err() {
+                        let _ = operation.store.finish(&task_lease, "interrupted").await;
+                    }
+                });
+                Ok::<_, anyhow::Error>(())
+            }
+            .await;
+            if result.is_err()
+                && let Some(handle) = handle.take()
+            {
+                let _ = self.runtime.release_runtime(&handle).await;
+            }
+            result
         };
         let result = tokio::select! {
             biased;
@@ -339,9 +352,29 @@ impl AgentApp {
         })
         .await
         .context("cleanup not confirmed");
-        let worker = self.connection.shutdown(Duration::from_secs(10)).await;
+        let worker = self.runtime.close().await;
         runs?;
         worker
+    }
+
+    pub(crate) async fn open_lane(
+        &self,
+        scope: &str,
+        actor: &str,
+        profile: &str,
+    ) -> Result<(RuntimeHandle, Lane)> {
+        let handle = self.runtime.open_runtime(scope, actor, profile).await?;
+        if let Err(error) = self.runtime.ready_runtime(&handle).await {
+            let _ = self.runtime.release_runtime(&handle).await;
+            return Err(error);
+        }
+        match self.runtime.open_channel(&handle).await {
+            Ok(lane) => Ok((handle, lane)),
+            Err(error) => {
+                let _ = self.runtime.release_runtime(&handle).await;
+                Err(error)
+            }
+        }
     }
 }
 
