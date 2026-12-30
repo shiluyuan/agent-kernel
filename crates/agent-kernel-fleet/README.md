@@ -8,6 +8,11 @@ lease-epoch fencing, tenant/user/Bot/session/Harness/workspace quotas,
 Parent/Child Run joins, resource-budget reservation, node heartbeat recovery
 and replayable Fleet events.
 
+Resource usage reports include CPU time, memory, process count, file bytes,
+file count, network bytes and tool slots. An over-budget report emits a
+`run.resource_exceeded` event, fences the current lease, interrupts the Run
+with `RESOURCE_LIMIT_EXCEEDED` and releases its node and Workspace capacity.
+
 Hosts own persistence and authorization. They submit an immutable `RunSpec`,
 keep the returned `RunLease` private to the assigned worker, and forward the
 result or receipt after validating the lease revision. A late worker receives

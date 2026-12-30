@@ -59,6 +59,12 @@ export async function createAgentHost({
     t.stopping = true;
     t.admission?.abort();
     if (t.started && !t.settled) await (t.cancel ??= t.client.cancel());
+    // A queued run has not handed input to a worker. Wait for its execution
+    // finally block so the terminal Store record is published only after the
+    // Rust admission has released its pending slot. Once dispatch has begun,
+    // skip this wait because execute() may call stop() while resolving its own
+    // completion promise or while the start receipt is still in flight.
+    if (!t.dispatched && t.done) await t.done;
   }
   async function sweep() {
     await Promise.all(

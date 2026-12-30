@@ -23,6 +23,9 @@ pub struct ResourceBudget {
     pub memory_mib: u64,
     pub pids: u32,
     pub file_bytes: u64,
+    /// Maximum number of files the run may create or retain in its workspace.
+    #[serde(default = "default_max_files")]
+    pub file_count: u64,
     pub network_bytes: u64,
     pub tool_slots: u32,
     pub max_wall_time_ms: u64,
@@ -37,6 +40,7 @@ impl Default for ResourceBudget {
             memory_mib: 1_024,
             pids: 64,
             file_bytes: 100 * 1024 * 1024,
+            file_count: default_max_files(),
             network_bytes: 100 * 1024 * 1024,
             tool_slots: 8,
             max_wall_time_ms: 300_000,
@@ -44,6 +48,10 @@ impl Default for ResourceBudget {
             max_depth: 2,
         }
     }
+}
+
+const fn default_max_files() -> u64 {
+    10_000
 }
 
 impl ResourceBudget {
@@ -56,6 +64,7 @@ impl ResourceBudget {
             && used.memory_mib.saturating_add(child.memory_mib) <= self.memory_mib
             && used.pids.saturating_add(child.pids) <= self.pids
             && used.file_bytes.saturating_add(child.file_bytes) <= self.file_bytes
+            && used.file_count.saturating_add(child.file_count) <= self.file_count
             && used.network_bytes.saturating_add(child.network_bytes) <= self.network_bytes
             && used.tool_slots.saturating_add(child.tool_slots) <= self.tool_slots
             && child.max_wall_time_ms <= self.max_wall_time_ms
@@ -69,6 +78,10 @@ pub struct ResourceUsage {
     pub memory_mib: u64,
     pub pids: u32,
     pub file_bytes: u64,
+    /// Number of files observed by the run. Older serialized usage records
+    /// omit this field, so decode them as zero for compatibility.
+    #[serde(default)]
+    pub file_count: u64,
     pub network_bytes: u64,
     pub tool_slots: u32,
 }
@@ -79,6 +92,7 @@ impl ResourceUsage {
         self.memory_mib = self.memory_mib.saturating_add(budget.memory_mib);
         self.pids = self.pids.saturating_add(budget.pids);
         self.file_bytes = self.file_bytes.saturating_add(budget.file_bytes);
+        self.file_count = self.file_count.saturating_add(budget.file_count);
         self.network_bytes = self.network_bytes.saturating_add(budget.network_bytes);
         self.tool_slots = self.tool_slots.saturating_add(budget.tool_slots);
     }
@@ -88,6 +102,7 @@ impl ResourceUsage {
             || self.memory_mib > budget.memory_mib
             || self.pids > budget.pids
             || self.file_bytes > budget.file_bytes
+            || self.file_count > budget.file_count
             || self.network_bytes > budget.network_bytes
             || self.tool_slots > budget.tool_slots
     }
@@ -737,12 +752,15 @@ impl FleetScheduler {
         run.usage.memory_mib = run.usage.memory_mib.max(delta.memory_mib);
         run.usage.pids = run.usage.pids.max(delta.pids);
         run.usage.file_bytes = run.usage.file_bytes.saturating_add(delta.file_bytes);
+        run.usage.file_count = run.usage.file_count.saturating_add(delta.file_count);
         run.usage.network_bytes = run.usage.network_bytes.saturating_add(delta.network_bytes);
         run.usage.tool_slots = run.usage.tool_slots.max(delta.tool_slots);
         let exceeded = run.usage.exceeds(&run.spec.budget);
         let warning = !exceeded
             && (run.usage.cpu_ms.saturating_mul(100) / run.spec.budget.cpu_ms.max(1) >= 80
                 || run.usage.file_bytes.saturating_mul(100) / run.spec.budget.file_bytes.max(1)
+                    >= 80
+                || run.usage.file_count.saturating_mul(100) / run.spec.budget.file_count.max(1)
                     >= 80);
         self.emit(
             FleetEventKind::BudgetConsumed,
@@ -755,6 +773,16 @@ impl FleetScheduler {
                 self.runs.get(&lease.run_id).cloned(),
                 None,
             );
+            // Resource enforcement is a lifecycle decision. Once a worker
+            // reports usage beyond its immutable budget, fence the lease and
+            // release its node slot so the run cannot keep executing after
+            // the error has been observed.
+            self.finish(
+                lease,
+                RunStatus::Interrupted,
+                None,
+                Some("RESOURCE_LIMIT_EXCEEDED".to_owned()),
+            )?;
             return Err(FleetError::QuotaExceeded("resource_budget"));
         }
         if warning {
