@@ -1,12 +1,16 @@
-import { isRecord, identifier, checked, controller, wire } from "./runtime-connection.mjs";
+import { isRecord, identifier, checked, controller, wire, connect, preflight } from "./runtime-connection.mjs";
 import { historyText } from "./history-text.mjs";
 import { interruptible } from "./host-callback.mjs";
 import { historyLimits } from "./protocol.generated.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { createRuntimePool, error as managerError } from "./runtime-pool.mjs";
+import { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
 import { continuationSpec, profileInfo, runtimeProfileOptions } from "./runtime-profile.mjs";
 import { portableTranscriptToHistory } from "./portable-transcript.mjs";
+import { harnesses } from "./protocol.generated.mjs";
 
 const path = (value, key) => identifier(value, "route." + key + " must be a non-empty string", Infinity);
 
@@ -53,6 +57,92 @@ function routeSnapshot(route) {
   return Object.freeze(copy);
 }
 
+function supervisorEligible(request) {
+  const spec = request.runtimeSpec ?? {};
+  // The generated descriptor is produced from the Rust catalog. Explicit
+  // profile metadata wins, which keeps custom Harness IDs fully dynamic while
+  // preserving compatibility for old backend-only profiles.
+  const descriptor = harnesses.find(entry =>
+    entry.harnessId === spec.harnessRef || entry.backend === spec.backend);
+  const strategy = spec.sessionStrategy ?? descriptor?.sessionStrategy;
+  return strategy === "shared" || strategy === "session";
+}
+
+function supervisorHostBinary(request, options) {
+  const explicit = options?.hostBinary ?? process.env.AGENT_KERNEL_HOST;
+  if (explicit) return resolvePath(explicit);
+  if (!request.binary) return null;
+  return join(dirname(resolvePath(request.binary)), "agent-kernel-host");
+}
+
+function adaptiveRuntimePool(createLegacy, options = {}) {
+  let legacy;
+  const getLegacy = () => legacy ??= createLegacy();
+  const supervisors = new Map();
+  const disabled = new Set();
+  let closed = false;
+  const prefer = options.preferRustSupervisor !== false;
+  const supervisorOptions = options.runtimeSupervisorOptions ?? {};
+  const fallback = (error) => [
+    "ENOENT", "EACCES", "RUNTIME_SUPERVISOR_EXITED",
+    "RUNTIME_SUPERVISOR_CLOSED", "RUNTIME_SUPERVISOR_UNSUPPORTED",
+  ].includes(error?.code);
+  const getSupervisor = (request) => {
+    if (!prefer || !supervisorEligible(request)) return null;
+    const hostBinary = supervisorHostBinary(request, supervisorOptions);
+    if (!hostBinary || !existsSync(hostBinary) || disabled.has(hostBinary)) return null;
+    let pool = supervisors.get(hostBinary);
+    if (!pool) {
+      pool = createRuntimeSupervisorPool({
+        ...supervisorOptions,
+        hostBinary,
+        distribution: supervisorOptions.distribution ?? dirname(dirname(hostBinary)),
+        maxSessions: supervisorOptions.maxSessions ?? options.maxSessions,
+        maxActive: supervisorOptions.maxActive ?? options.maxActive ?? 32,
+      });
+      supervisors.set(hostBinary, pool);
+    }
+    return pool;
+  };
+  const call = async (symbol, request) => {
+    const supervisor = getSupervisor(request);
+    if (!supervisor) return getLegacy()[symbol](request);
+    try {
+      return await supervisor[symbol](request);
+    } catch (error) {
+      if (!fallback(error)) throw error;
+      disabled.add(supervisorHostBinary(request, supervisorOptions));
+      return getLegacy()[symbol](request);
+    }
+  };
+  return Object.freeze({
+    async [connect](request) { return call(connect, request); },
+    async [preflight](request) { return call(preflight, request); },
+    stats() {
+      const legacyStats = legacy?.stats?.();
+      const supervisorStats = [...supervisors.values()]
+        .map(pool => pool.statsSnapshot?.())
+        .filter(Boolean);
+      if (!legacyStats && supervisorStats.length === 1) return supervisorStats[0];
+      if (!legacyStats && supervisorStats.length > 0) return { supervisors: supervisorStats };
+      if (legacyStats && supervisorStats.length > 0)
+        return { ...legacyStats, supervisors: supervisorStats };
+      return legacyStats ?? {
+        backend: "adaptive-runtime-pool",
+        workers: 0,
+        active: 0,
+        pending: 0,
+        closed,
+      };
+    },
+    async close() {
+      closed = true;
+      await Promise.allSettled([...supervisors.values()].map(pool => pool.close?.()));
+      await legacy?.close?.();
+    },
+  });
+}
+
 function physicalRouteKey(route, fields) {
   if (!route) return null;
   return hashCanonical([
@@ -67,7 +157,8 @@ function physicalRouteKey(route, fields) {
 // The manager keeps only callbacks and process handles. Private route values
 // and actor IDs are represented by per-instance equality keys inside Rust.
 export function createRuntimeManager({
-  createClient, previewContinuation, runtimePool, poolOptions, ownsPool,
+  createClient, previewContinuation, runtimePool, poolOptions, runtimeSupervisorPool,
+  runtimeSupervisorOptions, preferRustSupervisor = true, ownsPool,
   binary, config, env = process.env, routeForProfile, maxSessions = 1024,
 } = {}) {
   if (typeof createClient !== "function") throw TypeError("createClient must be a function");
@@ -80,8 +171,15 @@ export function createRuntimeManager({
   step("init", Number.isSafeInteger(maxSessions) ? maxSessions : null);
 
   const defaults = routeSnapshot({ binary, config, env });
-  const pool = runtimePool ?? createRuntimePool(poolOptions);
-  const closePool = ownsPool ?? runtimePool === undefined;
+  const pool = runtimePool ?? runtimeSupervisorPool ?? adaptiveRuntimePool(
+    () => createRuntimePool(poolOptions), {
+    maxSessions,
+    maxActive: poolOptions?.maxActive,
+    preferRustSupervisor,
+    runtimeSupervisorOptions,
+    },
+  );
+  const closePool = ownsPool ?? (runtimePool === undefined && runtimeSupervisorPool === undefined);
 
   function plan(input) {
     const { profile, identity, sessionId } = profileInfo(input);

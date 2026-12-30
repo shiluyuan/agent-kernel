@@ -144,7 +144,8 @@ export function validToolReply(value) {
 save(
   "protocol.generated.d.ts",
   [
-    "export type Backend = " + union(names) + ";",
+    "export type KnownBackend = " + union(names) + ";",
+    "export type Backend = string;",
     "export type RuntimeEventType =\n  | " +
       manifest.events.map(JSON.stringify).join("\n  | ") +
       ";",

@@ -113,7 +113,7 @@ async fn run() -> Result<()> {
     }
     if cmd == "--help" {
         println!(
-            "agent-kernel-host init DIR --template minimal\nagent-kernel-host check DIR --offline\nagent-kernel-host check DIR [--profile ID] [--deployment FILE]\nagent-kernel-host run DIR --input TEXT\nagent-kernel-host serve DIR (--stdio | --listen 127.0.0.1:PORT)\nagent-kernel-host runtime --stdio [--db PATH] [--max-sessions N] [--max-active N]\nagent-kernel-host lease --stdio [--db PATH] [--max-sessions N]\nLease stdio protocol is agent-kernel-lease/v1. Check ignores --db. Run and serve require --db PATH with --deployment FILE. HTTP requires AGENT_HOST_TOKEN."
+            "agent-kernel-host init DIR --template minimal\nagent-kernel-host check DIR --offline\nagent-kernel-host check DIR [--profile ID] [--deployment FILE]\nagent-kernel-host run DIR --input TEXT\nagent-kernel-host serve DIR (--stdio | --listen 127.0.0.1:PORT)\nagent-kernel-host runtime --stdio [--db PATH] [--max-sessions N] [--max-active N] [--idle-ms N]\nagent-kernel-host lease --stdio [--db PATH] [--max-sessions N]\nLease stdio protocol is agent-kernel-lease/v1. Check ignores --db. Run and serve require --db PATH with --deployment FILE. HTTP requires AGENT_HOST_TOKEN."
         );
         return Ok(());
     }

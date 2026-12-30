@@ -22,6 +22,11 @@ class SupervisorTransport extends EventEmitter {
     this.pending = new Map();
     this.channels = new Map();
     this.workers = new Map();
+    // Multiple sessions can enter admission at the same time. Keep one
+    // registration promise per immutable worker profile so concurrent opens
+    // cannot spawn and replace the same Rust Worker twice.
+    this.workerRegistrations = new Map();
+    this.lastStats = null;
     this.sequence = 0;
     this.closed = false;
     this.closing = false;
@@ -30,8 +35,9 @@ class SupervisorTransport extends EventEmitter {
     const args = [
       "runtime", "--stdio",
       "--max-sessions", String(options.maxSessions ?? 1024),
-      "--max-active", String(options.maxActive ?? options.maxSessions ?? 32),
+      "--max-active", String(options.maxActive ?? 32),
     ];
+    if (options.idleMs !== undefined) args.push("--idle-ms", String(options.idleMs));
     if (options.db && options.db !== ":memory:") args.push("--db", resolve(options.db));
     const hostBinary = options.hostBinary ?? join(resolve(distribution), "bin", "agent-kernel-host");
     const child = spawn(hostBinary, args, {
@@ -54,7 +60,10 @@ class SupervisorTransport extends EventEmitter {
     });
     child.once("error", error => this.fail(error));
     child.once("close", (code, signal) => {
-      if (!this.closed) this.fail(Error(`RUNTIME_SUPERVISOR_EXITED:${code ?? signal ?? "unknown"}`));
+      if (!this.closed) this.fail(Object.assign(
+        Error(`RUNTIME_SUPERVISOR_EXITED:${code ?? signal ?? "unknown"}`),
+        { code: "RUNTIME_SUPERVISOR_EXITED" },
+      ));
       this.closed = true;
       this.emit("close", code, signal);
     });
@@ -75,6 +84,10 @@ class SupervisorTransport extends EventEmitter {
     const channel = this.channels.get(frame.channel);
     if (!channel) return;
     if (frame.closed) {
+      // EOF is a terminal ownership signal from Rust. Remove the lane before
+      // notifying the client so synchronous stats and a concurrent shutdown
+      // cannot retain a dead channel until the caller happens to flush stdin.
+      this.channels.delete(frame.channel);
       channel.exitCode = 0;
       channel.signalCode = null;
       channel.stdout.end();
@@ -95,6 +108,10 @@ class SupervisorTransport extends EventEmitter {
       channel.emit("close", 1, null);
     }
     this.channels.clear();
+    // The Host owns every registered Worker. Once its transport is gone none
+    // of those profile entries can be reused safely.
+    this.workers.clear();
+    this.workerRegistrations.clear();
     // EventEmitter treats an unhandled `error` event as a process crash. A
     // failed supervisor already rejects every pending request, so only emit
     // the diagnostic when a consumer explicitly subscribed to it.
@@ -184,21 +201,32 @@ class SupervisorTransport extends EventEmitter {
     const owner = request.runtimeOwnerId ?? request.runtimeSpec?.ownerId ?? "default";
     const actor = request.runtimeActorId ?? request.runtimeSpec?.actorId ?? "default";
     const session = request.runtimeSpec?.sessionId ?? request.runtimeSessionId ?? "default";
-    const scope = createHash("sha256")
-      .update(JSON.stringify([owner, session, request.runtimeReplacement ? randomUUID() : "stable"]))
-      .digest("hex");
+    const generation = request.runtimeReplacement ? randomUUID() : "stable";
     const profile = await this.ensureWorker(request);
     if (request.runtimeSignal?.aborted)
       throw Object.assign(Error("RUNTIME_CANCELLED"), { code: "RUNTIME_CANCELLED" });
-    const opened = await this.request("open", { scope, actor, profile });
+    // Rust owns the stable partition digest. Node only supplies opaque
+    // identity facts and forwards the returned scope/actor to admission.
+    const partition = await this.request("partition", {
+      owner, actor, session, generation, profile,
+    });
+    const opened = await this.request("open", {
+      scope: partition.scope, actor: partition.actor, profile,
+    });
     try {
       await this.request("ready", { handleId: opened.handleId });
       const channel = await this.request("channelOpen", { handleId: opened.handleId });
       return this.attach(channel.channelId, opened.handleId, request.executionMs);
     } catch (error) {
+      if (error?.code === "RUNTIME_WORKER_UNAVAILABLE") this.forgetWorker(profile);
       await this.request("release", { handleId: opened.handleId }).catch(() => {});
       throw error;
     }
+  }
+
+  forgetWorker(profile) {
+    for (const [routeKey, value] of this.workers)
+      if (value === profile) this.workers.delete(routeKey);
   }
 
   async ensureWorker(request) {
@@ -207,19 +235,37 @@ class SupervisorTransport extends EventEmitter {
     const env = request.env ?? {};
     const binary = resolve(request.binary);
     const config = resolve(request.config);
+    // Rust remains the sole owner of the Worker profile algorithm. This
+    // content digest only invalidates Node's registration cache when a
+    // trusted config path is replaced in place.
     let configDigest;
     try { configDigest = createHash("sha256").update(readFileSync(config)).digest("hex"); }
     catch { throw Object.assign(Error("RUNTIME_CONFIG_UNAVAILABLE"), { code: "RUNTIME_CONFIG_UNAVAILABLE" }); }
-    const profile = createHash("sha256")
-      .update(JSON.stringify([binary, config, configDigest, Object.entries(env).sort()]))
-      .digest("hex");
-    if (!this.workers.has(profile)) {
-      await this.request("registerWorker", {
-        profile, binary, config, env,
+    const routeKey = JSON.stringify([binary, config, configDigest, Object.entries(env).sort()]);
+    const known = this.workers.get(routeKey);
+    if (known) return known;
+    let registration = this.workerRegistrations.get(routeKey);
+    if (!registration) {
+      registration = this.request("registerWorker", {
+        binary, config, env,
+      }).then(result => {
+        const profile = result?.profile;
+        if (!validId(profile))
+          throw Object.assign(Error("RUNTIME_SUPERVISOR_INVALID_PROFILE"), {
+            code: "RUNTIME_SUPERVISOR_INVALID_PROFILE",
+          });
+        this.workers.set(routeKey, profile);
+        return profile;
+      }).finally(() => {
+        this.workerRegistrations.delete(routeKey);
       });
-      this.workers.set(profile, true);
+      this.workerRegistrations.set(routeKey, registration);
     }
-    return profile;
+    // Do not retire a previous profile while a RuntimeManager replacement is
+    // still in its admission phase. Rust's idle reaper will drain the old
+    // process after its active channels release, preserving the two-phase
+    // switch guarantee for the current conversation.
+    return await registration;
   }
 
   async preview(request) {
@@ -230,6 +276,20 @@ class SupervisorTransport extends EventEmitter {
       if (this.closed || this.closing)
         throw Object.assign(Error("RUNTIME_CLOSED"), { code: "RUNTIME_CLOSED" });
     };
+  }
+
+  statsSnapshot() {
+    // `RuntimeManager.stats()` is intentionally synchronous for compatibility
+    // with the legacy pool. Keep a live local snapshot between asynchronous
+    // Rust `stats` RPC calls so callers do not see an all-zero supervisor
+    // while channels are already admitted. Rust remains authoritative for
+    // durable counters once a stats response has arrived.
+    const snapshot = this.lastStats ? { ...this.lastStats } : {};
+    snapshot.backend ??= "rust-supervisor";
+    snapshot.workers = this.workers.size;
+    snapshot.active = this.channels.size;
+    snapshot.pending = this.pending.size;
+    return snapshot;
   }
 
   async close() {
@@ -249,7 +309,18 @@ export function createRuntimeSupervisorPool(options = {}) {
     async [connect](request) { return get().open(request); },
     async [preflight](request) { return get().preview(request); },
     async open(request) { return get().open(request); },
-    async stats() { return get().request("stats"); },
-    async close() { if (!closing) closing = get().close(); return closing; },
+    async stats() {
+      const current = await get().request("stats");
+      get().lastStats = current;
+      return current;
+    },
+    statsSnapshot() { return transport?.statsSnapshot() ?? { backend: "rust-supervisor", workers: 0, active: 0, pending: 0 }; },
+    async close() {
+      // Closing an unused pool must not start a Host process just to shut it
+      // down again. This matters for manager rollback and failed admission.
+      if (!transport) return;
+      if (!closing) closing = transport.close();
+      return closing;
+    },
   });
 }

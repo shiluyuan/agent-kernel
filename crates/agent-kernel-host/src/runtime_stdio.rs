@@ -10,6 +10,7 @@ use crate::runtime_service::{RuntimeHandle, RuntimeService};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -42,8 +43,16 @@ enum Request {
         actor: String,
         profile: String,
     },
-    RegisterWorker {
+    Partition {
+        owner: String,
+        actor: String,
+        session: String,
+        generation: String,
         profile: String,
+    },
+    RegisterWorker {
+        #[serde(default)]
+        profile: Option<String>,
         binary: String,
         config: String,
         #[serde(default)]
@@ -108,9 +117,15 @@ async fn release_channel(
 
 /// Serve the local runtime-pool protocol on stdin/stdout.
 pub async fn serve(args: &[String]) -> Result<()> {
-    let (db, max_sessions, max_active) = parse_args(args)?;
+    let (db, max_sessions, max_active, idle_ms) = parse_args(args)?;
     let store = crate::store::SqliteStore::open(db).await?;
-    let service = RuntimeService::open(store, max_sessions, max_active).await?;
+    let service = RuntimeService::open_with_idle(
+        store,
+        max_sessions,
+        max_active,
+        Duration::from_millis(idle_ms),
+    )
+    .await?;
     let handles: Handles = Arc::new(Mutex::new(HashMap::new()));
     let channels: Channels = Arc::new(Mutex::new(HashMap::new()));
     let mut input = BufReader::new(tokio::io::stdin());
@@ -198,6 +213,38 @@ async fn dispatch(
     request: Request,
 ) -> Result<Value> {
     match request {
+        Request::Partition {
+            owner,
+            actor,
+            session,
+            generation,
+            profile,
+        } => {
+            ensure!(
+                !owner.is_empty()
+                    && owner.len() <= 512
+                    && !actor.is_empty()
+                    && actor.len() <= 512
+                    && !session.is_empty()
+                    && session.len() <= 512
+                    && !generation.is_empty()
+                    && generation.len() <= 128,
+                "invalid partition identity"
+            );
+            ensure!(
+                !profile.is_empty() && profile.len() <= 256,
+                "invalid worker profile"
+            );
+            service.touch_worker(&profile).await;
+            let scope = digest_json(&[
+                owner.as_str(),
+                session.as_str(),
+                generation.as_str(),
+                profile.as_str(),
+            ]);
+            let actor = digest_json(&[actor.as_str()]);
+            Ok(json!({"scope": scope, "actor": actor}))
+        }
         Request::Open {
             scope,
             actor,
@@ -214,15 +261,15 @@ async fn dispatch(
             config,
             env,
         } => {
-            ensure!(
-                !profile.is_empty() && profile.len() <= 256,
-                "invalid profile"
-            );
+            let computed = worker_profile(&binary, &config, &env)?;
+            if let Some(expected) = profile {
+                ensure!(expected == computed, "worker profile mismatch");
+            }
             let env = env.into_iter().collect::<Vec<_>>();
             service
-                .spawn_worker(&profile, Path::new(&binary), Path::new(&config), &env)
+                .spawn_worker(&computed, Path::new(&binary), Path::new(&config), &env)
                 .await?;
-            Ok(json!({"registered":true,"profile":profile}))
+            Ok(json!({"registered":true,"profile":computed}))
         }
         Request::RemoveWorker { profile, drain_ms } => {
             let limit = Duration::from_millis(drain_ms.unwrap_or(20_000).clamp(1, 120_000));
@@ -349,6 +396,31 @@ async fn dispatch(
     }
 }
 
+fn digest_json(parts: &[&str]) -> String {
+    let bytes = serde_json::to_vec(parts).expect("string arrays serialize");
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn worker_profile(binary: &str, config: &str, env: &HashMap<String, String>) -> Result<String> {
+    let config_digest =
+        Sha256::digest(std::fs::read(config).context("RUNTIME_CONFIG_UNAVAILABLE")?);
+    let mut environment = env.iter().collect::<Vec<_>>();
+    environment.sort_by_key(|(left, _)| *left);
+    let facts = json!([
+        binary,
+        config,
+        config_digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        environment,
+    ]);
+    let bytes = serde_json::to_vec(&facts).expect("worker facts serialize");
+    let digest = Sha256::digest(bytes);
+    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 fn error_code(error: &anyhow::Error) -> String {
     error
         .to_string()
@@ -360,10 +432,11 @@ fn error_code(error: &anyhow::Error) -> String {
         .collect()
 }
 
-fn parse_args(args: &[String]) -> Result<(PathBuf, usize, usize)> {
+fn parse_args(args: &[String]) -> Result<(PathBuf, usize, usize, u64)> {
     let mut db = PathBuf::from(":memory:");
     let mut max_sessions = 1024;
     let mut max_active = 32;
+    let mut idle_ms = 300_000;
     let mut seen = std::collections::HashSet::new();
     let mut values = args.iter();
     while let Some(flag) = values.next() {
@@ -373,17 +446,20 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, usize, usize)> {
             "--db" => db = value.into(),
             "--max-sessions" => max_sessions = value.parse()?,
             "--max-active" => max_active = value.parse()?,
+            "--idle-ms" => idle_ms = value.parse()?,
             _ => anyhow::bail!("unknown option"),
         }
     }
     ensure!((1..=65_536).contains(&max_sessions), "invalid max sessions");
     ensure!((1..=65_536).contains(&max_active), "invalid max active");
-    Ok((db, max_sessions, max_active))
+    ensure!(idle_ms <= 86_400_000, "invalid idle timeout");
+    Ok((db, max_sessions, max_active, idle_ms))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn parses_worker_registration_and_channel_requests() -> Result<()> {
@@ -413,5 +489,89 @@ mod tests {
         }))
         .expect_err("strict supervisor protocol");
         assert!(error.to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn partition_digest_is_stable_and_separates_generation() {
+        // The digest format is intentionally a hash of a JSON string array.
+        // Keep one fixed vector here so a Node/Rust partition change cannot
+        // silently strand existing sessions behind a different route key.
+        assert_eq!(
+            digest_json(&["owner", "session", "stable", "profile"]),
+            "b7dcb4cee25a375ca7dbbde0f7f0b8f6e0dd9d85d74c3a3c13473ae8e1df747c"
+        );
+        assert_eq!(
+            digest_json(&["actor"]),
+            "06065e1c766a0faa2d4fdeea549c32489ac388ddbe89e5ed82393854349dd22f"
+        );
+        assert_ne!(
+            digest_json(&["owner", "session", "stable", "profile"]),
+            digest_json(&["owner", "session", "replacement", "profile"])
+        );
+        assert_ne!(digest_json(&["actor"]), digest_json(&["other-actor"]));
+    }
+
+    #[test]
+    fn parses_partition_request_with_strict_fields() -> Result<()> {
+        let request: Request = serde_json::from_value(json!({
+            "method": "partition",
+            "params": {
+                "owner": "ark",
+                "actor": "user-1",
+                "session": "session-1",
+                "generation": "stable",
+                "profile": "profile"
+            }
+        }))?;
+        assert!(matches!(request, Request::Partition { .. }));
+        let error = serde_json::from_value::<Request>(json!({
+            "method": "partition",
+            "params": {
+                "owner": "ark",
+                "actor": "user-1",
+                "session": "session-1",
+                "generation": "stable",
+                "profile": "profile",
+                "extra": true
+            }
+        }))
+        .expect_err("partition request remains strict");
+        assert!(error.to_string().contains("unknown field"));
+        Ok(())
+    }
+
+    #[test]
+    fn worker_profile_is_order_independent_and_config_bound() -> Result<()> {
+        let mut config = tempfile::NamedTempFile::new()?;
+        config.write_all(b"worker-config-v1")?;
+        let mut first = HashMap::new();
+        first.insert("Z_KEY".to_owned(), "z".to_owned());
+        first.insert("A_KEY".to_owned(), "a".to_owned());
+        let mut second = HashMap::new();
+        second.insert("A_KEY".to_owned(), "a".to_owned());
+        second.insert("Z_KEY".to_owned(), "z".to_owned());
+        let one = worker_profile("/worker", config.path().to_str().unwrap(), &first)?;
+        let two = worker_profile("/worker", config.path().to_str().unwrap(), &second)?;
+        assert_eq!(one, two);
+        config.write_all(b"-changed")?;
+        let changed = worker_profile("/worker", config.path().to_str().unwrap(), &first)?;
+        assert_ne!(one, changed);
+        Ok(())
+    }
+
+    #[test]
+    fn parses_and_bounds_idle_worker_timeout() -> Result<()> {
+        let args = vec![
+            "--max-sessions".to_owned(),
+            "4".to_owned(),
+            "--max-active".to_owned(),
+            "2".to_owned(),
+            "--idle-ms".to_owned(),
+            "1234".to_owned(),
+        ];
+        assert_eq!(parse_args(&args)?.3, 1234);
+        let invalid = vec!["--idle-ms".to_owned(), "86400001".to_owned()];
+        assert!(parse_args(&invalid).is_err());
+        Ok(())
     }
 }

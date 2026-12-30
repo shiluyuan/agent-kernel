@@ -273,10 +273,14 @@ export interface RuntimeSupervisorOptions {
   env?: Record<string, string | undefined>;
   maxSessions?: number;
   maxActive?: number;
+  /** Lazily retire Rust workers after this many idle milliseconds. */
+  idleMs?: number;
 }
 export interface RuntimeSupervisorPool {
   open(request: Record<string, unknown>): Promise<unknown>;
   stats(): Promise<Record<string, unknown>>;
+  /** Last Rust snapshot available without an asynchronous RPC. */
+  statsSnapshot?(): Record<string, unknown>;
   close(): Promise<void>;
 }
 export function createRuntimeSupervisorPool(
@@ -368,6 +372,12 @@ export interface ManagedRuntime {
 export interface RuntimeManagerOptions {
   runtimePool?: RuntimePool;
   poolOptions?: RuntimePoolOptions;
+  /** Explicit Rust Supervisor pool. When omitted, eligible routes prefer Rust automatically. */
+  runtimeSupervisorPool?: RuntimeSupervisorPool;
+  /** Options for the automatically-created Rust Supervisor. */
+  runtimeSupervisorOptions?: Partial<RuntimeSupervisorOptions>;
+  /** Set false only for a controlled compatibility rollout. */
+  preferRustSupervisor?: boolean;
   /** Defaults used when routeForProfile and open.route omit a field. */
   binary?: string;
   config?: string;

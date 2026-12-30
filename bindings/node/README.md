@@ -111,12 +111,12 @@ Return from `commitEvent` after the database commits. Preserve executionId, epoc
 
 ## Module map
 
-Import public functions from `@shiluyuan/agent-kernel-client`. Internal filenames are for contributors.
+Import public functions from `@shiluyuan/agent-kernel-client/core` for the minimal Kernel boundary. The package root remains a compatibility entry and continues to export product helpers for existing Ark, Loom and MRI integrations. Internal filenames are for contributors.
 
 | Need | Public entry | Source |
 | --- | --- | --- |
 | Run, cancel or resume | `createKernelClient` | `index.mjs` owns the process, `worker-frames.mjs` parses stdio, `event-scope.mjs` validates ownership and `host-tool.mjs` bounds callbacks |
-| Manage product runtime leases | `createRuntimeManager`, `createRouteMultiplexer` | `runtime-manager.mjs` owns profile admission and lease lifecycle, `runtime-route.mjs` isolates model and tool route lanes, `runtime-pool.mjs` owns physical worker reuse |
+| Manage product runtime leases | `createRuntimeManager`, `createRouteMultiplexer` | `runtime-manager.mjs` owns profile admission and lease lifecycle, `runtime-route.mjs` isolates model and tool route lanes, Rust Host Supervisor owns physical worker reuse; `runtime-pool.mjs` is a compatibility fallback |
 | Schedule dependent tasks | `createWorkflow`, `runWorkflowWorker` | `workflow.mjs`, `workflow-plan.mjs` |
 | Save and fork conversation state | `createSessionContext`, `createContextStore` | `context.mjs` |
 | Select task sources and summarize updates | `buildTaskContext`, `summarizeUserContext` | `task-context/` |

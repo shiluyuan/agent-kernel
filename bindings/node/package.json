@@ -18,6 +18,10 @@
       "types": "./client.d.ts",
       "import": "./client.mjs"
     },
+    "./core": {
+      "types": "./core.d.ts",
+      "import": "./core.mjs"
+    },
     "./server": {
       "types": "./server.d.ts",
       "import": "./server.mjs"
@@ -72,6 +76,8 @@
   },
   "files": [
     "index.mjs",
+    "core.mjs",
+    "core.d.ts",
     "client.mjs",
     "client.d.ts",
     "server.mjs",

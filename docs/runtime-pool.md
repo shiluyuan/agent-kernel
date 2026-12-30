@@ -2,9 +2,9 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍现有的 Node 多配置进程池。
 
-稳定版使用 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 0.8.0。三个运行组件需配套使用。`createRuntimeSupervisorPool` 是 Rust Supervisor 的显式入口，旧的 `createRuntimePool` 仍保留兼容行为。
+稳定版使用 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 0.8.0。三个运行组件需配套使用。`RuntimeManager` 对 `shared` 和 `session` 路由默认优先使用同一归档中的 Rust Supervisor。`createRuntimeSupervisorPool` 仍可显式注入，旧的 `createRuntimePool` 只作为兼容回退路径保留。
 
-**进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。Supervisor 目前优先用于 `shared` 与 `session` 可复用路由。`ephemeral`、每执行凭据和产品级动态回调继续走兼容 Pool，避免把不支持的能力伪装成可复用会话。
+**进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。未显式传入 `runtimePool` 时，`RuntimeManager` 会在检测到 `AGENT_KERNEL_HOST` 或相邻的 `bin/agent-kernel-host` 后自动选择 Rust Supervisor。Host 不可用时才按受控错误码回退到旧 JS Pool。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。`ephemeral`、每执行凭据和产品级动态回调继续走兼容 Pool，避免把不支持的能力伪装成可复用会话。
 
 ## 三种引擎如何运行
 
@@ -33,15 +33,20 @@ node test/runtime-pool-native.mjs
 最后一行使用真实引擎和本地固定响应，无需模型密钥。需要把通用运行管理下沉到 Rust 时，使用同一发行包中的 Host binary：
 
 ```js
-import { createKernelClient, createRuntimeSupervisorPool } from "@shiluyuan/agent-kernel-client";
+import { createRuntimeManager } from "@shiluyuan/agent-kernel-client";
 
-const runtimePool = createRuntimeSupervisorPool({
-  distribution: process.env.KERNEL_DIR,
-  hostBinary: `${process.env.KERNEL_DIR}/bin/agent-kernel-host`,
-  maxSessions: 32,
-  maxActive: 8,
+const manager = createRuntimeManager({
+  binary: process.env.KERNEL_BIN,
+  config: process.env.KERNEL_CONFIG,
+  runtimeSupervisorOptions: {
+    hostBinary: `${process.env.KERNEL_DIR}/bin/agent-kernel-host`,
+    maxSessions: 32,
+    maxActive: 8,
+  },
 });
 ```
+
+需要固定一个已创建的 Supervisor 时，也可以显式传入 `runtimeSupervisorPool: createRuntimeSupervisorPool(...)`。`preferRustSupervisor: false` 仅用于受控兼容回退和故障对比，不应作为生产默认值。
 
 应用仍需把产品任务、Bot、审批、工具和产物保留在 Host 或 Ark。Supervisor 不读取产品登录态，也不替代业务数据库。下面给出兼容 Node Pool 的服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
 
@@ -94,7 +99,7 @@ export async function openService({ database, binary, authorizeRoute }) {
 }
 ```
 
-由应用认证用户并实现 `authorizeRoute`，只返回授权的配置路径、环境白名单、工作区、模型、策略与账号版本。引擎的历史目录应按账号隔离并持久化。部署时使用不可变的配置与二进制路径。切换权限、账号或外部配置时更新 `resumeRevision`。不要让浏览器提交环境变量、运行时归属、原生 ID 或重置标记。
+由应用认证用户并实现 `authorizeRoute`，只返回授权的配置路径、环境白名单、工作区、模型、策略与账号版本。引擎的历史目录应按账号隔离并持久化。部署时使用不可变的配置与二进制路径。切换权限、账号或外部配置时更新 `resumeRevision`。不要让浏览器提交环境变量、运行时归属、原生 ID 或重置标记。Rust Supervisor 现在计算 Worker profile 和 runtime partition，Node 只转发受信路由事实并适配事件，不再维护第二套摘要算法。
 
 模型网关、工具回调和权限上下文如果按每轮动态创建，不能仅把同一个 `runtimePool` 传入每次 `createKernelClient` 来实现复用。池会按配置、环境和策略摘要判断是否属于同一运行时，动态摘要会主动阻止复用。需要复用时，应由可信服务端为一个稳定运行时配置建立 Route Multiplexer，为每条池通道绑定独立的执行租约、模型请求和工具回调，再把不可变的配置路径和路由环境交给池。不能保证路由、工具和权限隔离时，继续使用每轮独立 client 更安全。
 
@@ -144,7 +149,7 @@ Rust 常驻服务和多账号进程池共用[调度状态机](../src/policy/pool
 
 常驻服务和多账号池均按空闲数上限和空闲时间回收进程，优先淘汰最久未使用的空闲进程。常驻服务还可在 Linux 上根据内存采样回收空闲引擎。多账号池执行每个所有者的独立配额。两者均保留正在退役的进程名额，直到收到退出通知。
 
-每个 Node 进程池单独实例化 [Rust 调度器](../src/policy/pool/host.rs) 编译出的 Wasm。跨边界传输账号、会话、路由的摘要和数字，进程句柄、配置内容、环境变量与凭据留在宿主。Rust 按可执行顺序分配名额，取消、超时、释放和物理退出会更新等待状态。Node 负责实际拉起进程、通道 I/O 与定时唤醒。关闭进程池时，等待中的请求立即拒绝，已有通道排空后关闭。
+Rust Supervisor 直接拥有 Worker 启动、池、partition、并发准入、等待队列、复用、惰性空闲回收、drain、崩溃隔离、统计和物理资源清理。空闲回收在下一次准入前执行，不会中断活动通道。跨边界传输账号、会话、路由事实和数字，凭据仍留在受信宿主。`runtime-pool.mjs` 只保留兼容 facade，在 Supervisor 不适用或启动失败时才按明确错误码接管。关闭 Supervisor 时，等待中的请求立即拒绝，已有通道排空后关闭。
 
 为每次部署使用独立、只读的配置文件。排队后如需新建进程，宿主会在启动前重新校验文件摘要，文件变化或不可读会返回 `RUNTIME_CONFIG_CHANGED`。Host 将这次未派发的请求标记为 failed。核对部署后以新配置和新 revision 重试。校验与子进程打开文件之间仍有时间差，不能用原地改写文件来切换租户或凭据。
 

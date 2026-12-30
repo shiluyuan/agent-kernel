@@ -19,7 +19,7 @@ use std::{
         Arc, OnceLock, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
 
@@ -107,6 +107,10 @@ pub struct RuntimeService {
     drained: Notify,
     guards: std::sync::Mutex<HashMap<String, tokio::sync::OwnedSemaphorePermit>>,
     workers: tokio::sync::Mutex<HashMap<String, Arc<RuntimeWorker>>>,
+    worker_last_used: tokio::sync::Mutex<HashMap<String, Instant>>,
+    profile_active: std::sync::Mutex<HashMap<String, usize>>,
+    idle_after: Duration,
+    idle_reaped: AtomicUsize,
     self_ref: OnceLock<Weak<RuntimeService>>,
 }
 
@@ -117,13 +121,32 @@ impl RuntimeService {
         max_sessions: usize,
         max_active: usize,
     ) -> Result<Arc<Self>> {
+        Self::open_with_idle(store, max_sessions, max_active, Duration::from_secs(300)).await
+    }
+
+    /// Create a service with a lazy idle-worker reaper. Reaping runs before
+    /// the next admission, so it never interrupts an active channel.
+    pub async fn open_with_idle(
+        store: crate::store::SqliteStore,
+        max_sessions: usize,
+        max_active: usize,
+        idle_after: Duration,
+    ) -> Result<Arc<Self>> {
         let kernel = NativeKernel::open(store, max_sessions).await?;
-        Self::from_kernel(kernel, max_active)
+        Self::from_kernel_with_idle(kernel, max_active, idle_after)
     }
 
     /// Wrap an existing native kernel.  This is used by products that already
     /// own the durable store and definition lifecycle.
     pub fn from_kernel(kernel: Arc<NativeKernel>, max_active: usize) -> Result<Arc<Self>> {
+        Self::from_kernel_with_idle(kernel, max_active, Duration::from_secs(300))
+    }
+
+    pub fn from_kernel_with_idle(
+        kernel: Arc<NativeKernel>,
+        max_active: usize,
+        idle_after: Duration,
+    ) -> Result<Arc<Self>> {
         ensure!(
             (1..=65_536).contains(&max_active),
             "invalid active runtime limit"
@@ -138,6 +161,10 @@ impl RuntimeService {
             drained: Notify::new(),
             guards: std::sync::Mutex::new(HashMap::new()),
             workers: tokio::sync::Mutex::new(HashMap::new()),
+            worker_last_used: tokio::sync::Mutex::new(HashMap::new()),
+            profile_active: std::sync::Mutex::new(HashMap::new()),
+            idle_after,
+            idle_reaped: AtomicUsize::new(0),
             self_ref: OnceLock::new(),
         });
         // Keep the public API usable through either `Arc<RuntimeService>` or
@@ -158,7 +185,13 @@ impl RuntimeService {
         profile: impl Into<String>,
         worker: Arc<RuntimeWorker>,
     ) -> Option<Arc<RuntimeWorker>> {
-        self.workers.lock().await.insert(profile.into(), worker)
+        let profile = profile.into();
+        let previous = self.workers.lock().await.insert(profile.clone(), worker);
+        self.worker_last_used
+            .lock()
+            .await
+            .insert(profile.clone(), Instant::now());
+        previous
     }
 
     /// Spawn and register a Worker without exposing the process handle to the
@@ -170,13 +203,16 @@ impl RuntimeService {
         config: &Path,
         env: &[(String, String)],
     ) -> Result<Arc<RuntimeWorker>> {
-        let worker = RuntimeWorker::spawn(binary, config, env)?;
-        if let Some(previous) = self.register_worker(profile, worker.clone()).await {
-            // Profile replacement is transactional from the caller's point of
-            // view. The new Worker is registered first, then the old process
-            // drains its existing lanes before it is dropped.
-            previous.drain(Duration::from_secs(20)).await?;
+        let profile = profile.into();
+        if let Some(existing) = self.workers.lock().await.get(&profile).cloned() {
+            self.worker_last_used
+                .lock()
+                .await
+                .insert(profile, Instant::now());
+            return Ok(existing);
         }
+        let worker = RuntimeWorker::spawn(binary, config, env)?;
+        self.register_worker(profile, worker.clone()).await;
         Ok(worker)
     }
 
@@ -196,17 +232,51 @@ impl RuntimeService {
             .get(handle.profile())
             .cloned()
             .context("RUNTIME_WORKER_UNAVAILABLE")?;
-        worker.open().await
+        match worker.open().await {
+            Ok(lane) => {
+                self.worker_last_used
+                    .lock()
+                    .await
+                    .insert(handle.profile().to_owned(), Instant::now());
+                Ok(lane)
+            }
+            Err(error) => {
+                // A Worker can exit after admission but before a channel is
+                // opened. Retire only the exact process we attempted to use
+                // so a concurrent profile replacement is left untouched.
+                let mut workers = self.workers.lock().await;
+                if workers
+                    .get(handle.profile())
+                    .is_some_and(|current| Arc::ptr_eq(current, &worker))
+                {
+                    workers.remove(handle.profile());
+                }
+                Err(error.context("RUNTIME_WORKER_UNAVAILABLE"))
+            }
+        }
     }
 
     /// Remove a profile and drain its process after the caller has retired
     /// active channels.  The returned worker can be retained for diagnostics.
     pub async fn remove_worker(&self, profile: &str, limit: Duration) -> Result<()> {
         let worker = self.workers.lock().await.remove(profile);
+        self.worker_last_used.lock().await.remove(profile);
         if let Some(worker) = worker {
             worker.drain(limit).await?;
         }
         Ok(())
+    }
+
+    /// Refresh a registered worker while a caller is between partition and
+    /// admission. This prevents a very short idle timeout from retiring a
+    /// freshly registered worker before `open` reaches the service.
+    pub async fn touch_worker(&self, profile: &str) {
+        if self.workers.lock().await.contains_key(profile) {
+            self.worker_last_used
+                .lock()
+                .await
+                .insert(profile.to_owned(), Instant::now());
+        }
     }
 
     /// Reserve a generation before constructing a provider process or SDK.
@@ -216,6 +286,7 @@ impl RuntimeService {
         actor: &str,
         profile: &str,
     ) -> Result<RuntimeHandle> {
+        self.reap_idle_workers().await?;
         let service = self
             .self_ref
             .get()
@@ -242,6 +313,13 @@ impl RuntimeService {
         // Keep the capacity permit in the service until release.  The permit
         // is represented by the active count and a private guard entry below.
         let key = lease_key(&lease);
+        // Do not hold the synchronous guard mutex over an async lock.  The
+        // Host dispatches admissions on Send futures, so every std::sync
+        // MutexGuard must be dropped before the next await.
+        self.worker_last_used
+            .lock()
+            .await
+            .insert(profile.to_owned(), Instant::now());
         let mut guards = match self.guards.lock() {
             Ok(guards) => guards,
             Err(_) => {
@@ -251,6 +329,9 @@ impl RuntimeService {
             }
         };
         self.active.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut active) = self.profile_active.lock() {
+            *active.entry(profile.to_owned()).or_default() += 1;
+        }
         guards.insert(key, permit);
         Ok(RuntimeHandle {
             service,
@@ -294,6 +375,17 @@ impl RuntimeService {
             Err(_) => Some(anyhow::anyhow!("RUNTIME_GUARDS_POISONED")),
         };
         self.active.fetch_sub(1, Ordering::AcqRel);
+        if let Ok(mut active) = self.profile_active.lock()
+            && let Some(count) = active.get_mut(handle.profile())
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                active.remove(handle.profile());
+                if let Ok(mut last_used) = self.worker_last_used.try_lock() {
+                    last_used.insert(handle.profile().to_owned(), Instant::now());
+                }
+            }
+        }
         if self.active.load(Ordering::Acquire) == 0 {
             self.drained.notify_waiters();
         }
@@ -302,6 +394,41 @@ impl RuntimeService {
         } else {
             Ok(())
         }
+    }
+
+    async fn reap_idle_workers(&self) -> Result<()> {
+        let now = Instant::now();
+        let active = self
+            .profile_active
+            .lock()
+            .map_err(|_| anyhow::anyhow!("RUNTIME_PROFILE_COUNTS_POISONED"))?
+            .clone();
+        let mut workers = self.workers.lock().await;
+        let mut last_used = self.worker_last_used.lock().await;
+        let profiles = workers
+            .keys()
+            .filter(|profile| {
+                active.get(*profile).copied().unwrap_or(0) == 0
+                    && now
+                        .saturating_duration_since(last_used.get(*profile).copied().unwrap_or(now))
+                        >= self.idle_after
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let retired = profiles
+            .into_iter()
+            .filter_map(|profile| {
+                last_used.remove(&profile);
+                workers.remove(&profile).map(|worker| (profile, worker))
+            })
+            .collect::<Vec<_>>();
+        drop(workers);
+        drop(last_used);
+        for (_, worker) in retired {
+            worker.drain(Duration::from_secs(20)).await?;
+            self.idle_reaped.fetch_add(1, Ordering::AcqRel);
+        }
+        Ok(())
     }
 
     /// Close admission and wait for all holders to release their slots.
@@ -343,6 +470,14 @@ impl RuntimeService {
                 json!(self.pending.load(Ordering::Acquire)),
             );
             object.insert("closed".into(), json!(self.closing.load(Ordering::Acquire)));
+            object.insert(
+                "workers".into(),
+                json!(self.workers.try_lock().map(|w| w.len()).unwrap_or(0)),
+            );
+            object.insert(
+                "idleReaped".into(),
+                json!(self.idle_reaped.load(Ordering::Acquire)),
+            );
         }
         value
     }

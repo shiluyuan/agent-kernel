@@ -14,7 +14,7 @@
 
 | 需求 | 目录或文件 | 入口 |
 | --- | --- | --- |
-| 多会话进程调度、原生会话绑定 | `bindings/node/runtime-pool.mjs`、`bindings/host/native-resume.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md) |
+| 多会话进程调度、原生会话绑定 | `crates/agent-kernel-host/src/runtime_service.rs`、`crates/agent-kernel-host/src/runtime_stdio.rs`、`bindings/node/runtime-supervisor.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md)；`runtime-pool.mjs` 仅为兼容 facade |
 | 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
 | 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
 | 动态追加任务 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
