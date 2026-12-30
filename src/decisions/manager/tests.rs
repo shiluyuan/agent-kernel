@@ -91,3 +91,26 @@ fn close_revokes_both_pending_previews_and_pending_openings() {
     assert_eq!(manager.stats()["sessions"], 0);
     assert_eq!(manager.open(route("C", "v1"), false), Err(CLOSED));
 }
+
+#[test]
+fn dispatch_lifecycle_is_standalone_from_the_node_adapter() -> anyhow::Result<()> {
+    // The manager is a portable Rust decision module. This exercises the same
+    // JSON entry point used by the Wasm host profile, without importing Node,
+    // process handles, callbacks or a JavaScript policy instance.
+    let mut manager = Manager::default();
+    assert_eq!(manager.call("init", json!(2))?, Value::Null);
+    let lease = manager.call(
+        "open",
+        json!([{"scope":"owner/session","actor":"actor","profile":"profile"}, false]),
+    )?;
+    assert_eq!(lease["scope"], "owner/session");
+    assert_eq!(
+        manager.call("ready", json!([lease.clone(), false]))?,
+        Value::Null
+    );
+    assert_eq!(manager.call("stats", Value::Null)?["active"], 1);
+    manager.call("retire", lease.clone())?;
+    manager.call("release", lease)?;
+    assert_eq!(manager.call("stats", Value::Null)?["sessions"], 0);
+    Ok(())
+}

@@ -60,6 +60,21 @@ test("the publisher and the runtime agree on every required Wasm export", async 
   }
 });
 
+test("the Host policy owns runtime admission without a Node adapter", async () => {
+  const { createDecider } = await import("../bindings/host/rust-policy.mjs");
+  const manager = createDecider("manager");
+  assert.equal(manager("init", 1), null);
+  const lease = manager("open", [
+    { scope: "owner/session", actor: "actor", profile: "profile" }, false,
+  ]);
+  assert.equal(manager("ready", [lease, false]), null);
+  assert.deepEqual(manager("stats", null), {
+    sessions: 1, opening: 0, active: 1, closed: false,
+  });
+  manager("release", lease);
+  assert.equal(manager("stats", null).sessions, 0);
+});
+
 test("paired Wasm profiles reject mismatches, duplicated roles and stale bodies", async () => {
   const { checkPolicy, pairedPolicies } = await import("../scripts/policy-layout.mjs");
   const load = role => readFileSync(new URL("../bindings/" + role + "/kernel-policy.wasm", import.meta.url));

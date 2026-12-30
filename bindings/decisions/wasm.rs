@@ -38,7 +38,8 @@ use std::cell::RefCell;
 #[derive(Default)]
 struct Instance {
     buffer: Vec<u8>,
-    #[cfg(feature = "node")]
+    // Runtime admission and lease state is portable. Keep it in both policy
+    // profiles so a native/host build can manage runtimes without Node.js.
     manager: Option<decisions::manager::Manager>,
     ledger: Option<decisions::ledger::Ledger>,
     #[cfg(feature = "node")]
@@ -66,7 +67,6 @@ impl Instance {
                 &arg["body"],
             )
             .into()),
-            #[cfg(feature = "node")]
             "manager" => self
                 .manager
                 .get_or_insert_with(Default::default)

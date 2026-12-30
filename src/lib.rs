@@ -30,6 +30,7 @@ pub mod server;
 mod session;
 mod steering;
 mod wire;
+pub mod workflow;
 mod workspace;
 
 pub mod driver;

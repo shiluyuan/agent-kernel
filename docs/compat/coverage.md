@@ -2,7 +2,11 @@
 
 本轮在上次提交基础上继续把通用准入、运行失败分类、租约心跳、工作区插入权限、托管 Host 回放、MCP 只读校验以及 Claude/DSH 投影下沉到 Rust。宿主 JS 保留数据库连接、授权回调、进程、网络、密钥、私有内容和真实 SDK 调用。
 
-运行时手写 JS 当前为 101 个文件、11,574 行、462,751 字节。固定基线 24af9f4 为 16,325 行、590,852 字节，累计减少 4,751 行、128,101 字节，约 29.1% / 21.7%。相对上一轮 11,764 行、466,167 字节，本轮再减少 190 行、3,416 字节。新增 Rust 源码与测试后，全仓 Rust 为 48,419 行。
+运行时手写 JS 当前为 101 个文件、11,580 行、463,137 字节。固定基线 24af9f4 为 16,325 行、590,852 字节，累计减少 4,745 行、127,715 字节，约 29.1% / 21.6%。本轮重点新增 Rust 原生 Host contract，没有把执行状态机留在 JS。当前 `src/` 和 `crates/` Rust 源码、测试与示例共 49,161 行。
+
+本轮四块收敛到 Rust。Runtime Manager 在 Host Wasm profile 中不再受 Node feature 限制，准入、租约、替换、退役和资源池状态由 `decisions::manager` 统一处理。Queue 适配器只保留 SQL 行读取、锁和提交，reserve、settle、cancel、snapshot 计划由 `decisions::inbox::queue` 生成。Workflow 新增无 Node 的 `WorkflowEngine` facade，支持 CAS checkpoint、取消、截止时间和恢复时只读 reconcile。Native Host 新增 `NativeKernel`，把这四块与 `SqliteStore` 组合为同一 Rust contract。
+
+本轮新增 Rust-only 回归覆盖 Runtime Manager、Queue、Workflow、Storage 的联通路径。`native_store_contract` 验证入队幂等、工具认领幂等、持久回执、撤销和过期租约恢复，`NativeKernel` 单测在不启动 Node 的进程内推进 DAG、保存 checkpoint 并完成 SQLite 结算。Host policy 的 manager Wasm entrypoint、queue operations 和 Rust workflow 测试均已运行通过。
 
 本轮验证结果如下。
 
@@ -76,7 +80,7 @@
 | Agent 和工具 | [回合](../../src/decisions/turns.rs)、[工作区](../../src/decisions/workspace.rs)和[恢复](../../src/decisions/recovery.rs)复用提交、审批、回执和工具结果的判定。版本、请求摘要、预留令牌和执行代次须匹配 | 密钥、个人偏好、内容加解密、真实工具执行和业务对账 |
 | Node 与 SDK | [客户端决策](../../src/decisions/node.rs)处理上下文、证据、进程池限制、MCP、工作流与离线清单。[SDK 路由](../../src/decisions/routing/sdk.rs)集中处理 DSH 配置与 Claude 事件字段。任务上下文归入通用 Wasm | 子进程、网络、凭据、厂商 SDK、宿主回调及公开类型入口 |
 
-**K16 和 M2 尚未整体验收。** 原生 Rust 可以独立运行上述通用决策和原生工作流。现有兼容 Host 仍需数据库驱动和产品授权，DSH 与 Claude 的 SDK 桥仍使用 Node。迁移到原生 Host 之前还需验证完整工作区接口、持久队列和多配置切换。任何同一会话都只能由一个写者接管。
+**K16 和 M2 尚未整体验收。** 本轮已提供并测试 Runtime Manager、Queue、Workflow、Storage 的 Rust native contract。现有兼容 Host 仍需数据库连接、产品授权、流和厂商 SDK 桥，DSH 与 Claude 的 SDK 桥仍使用 Node。迁移到完整产品 Host 之前还需接通全部工作区接口、多配置切换和外部回执对账。任何同一会话都只能由一个写者接管。
 
 ### 回归、安装与回退
 

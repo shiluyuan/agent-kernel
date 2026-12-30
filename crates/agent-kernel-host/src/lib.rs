@@ -10,6 +10,7 @@ pub mod definition;
 pub mod delegation;
 pub mod hooks;
 pub mod http;
+pub mod kernel;
 pub mod portable;
 pub mod profile;
 pub mod receipts;

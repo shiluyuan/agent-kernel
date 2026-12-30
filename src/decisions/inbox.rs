@@ -4,7 +4,7 @@ use crate::policy::{
     queue::{Action, Injection, queue_move},
     session::{Receipt, session_receipt},
 };
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -183,6 +183,32 @@ pub fn reorder(current: bool, len: i32, from: i32, anchor: i32, after: bool) -> 
     }
 }
 
+/// Queue transitions are deliberately expressed as compact facts.  The
+/// adapter owns the database lock and rows, while Rust owns the transition
+/// contract shared by native and compatibility Hosts.  No request text,
+/// identity or SQL value crosses this boundary.
+pub fn queue(op: &str, arg: &Value) -> Result<Value> {
+    Ok(match op {
+        "reserve" => {
+            if arg["existing"] == true {
+                json!({"existing":true})
+            } else {
+                json!({"advance":true,"first":arg["next"] == true})
+            }
+        }
+        "settle" => json!({"advance":arg["updated"] == true}),
+        "cancel" => {
+            let allowed = arg["queued"] == true && arg["expired"] != true;
+            json!({"allowed":allowed,"advance":allowed})
+        }
+        "snapshot" => json!({
+            "refresh":arg["expired"] == true ||
+                (arg["stamp"].is_null() && arg["rows"] != 0)
+        }),
+        _ => bail!("unknown inbox queue operation"),
+    })
+}
+
 /// Local prompts use the adapter inbox when native injection wasn't
 /// negotiated. Older clients without negotiation retain their old fallback.
 pub fn can_inject(negotiated: Option<bool>, claude: bool, supported: bool, callable: bool) -> bool {
@@ -240,6 +266,10 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
             .observed()
             .into(),
         "dispatch" => serde_json::from_value::<Dispatch>(arg)?.outcome(),
+        "queue" => queue(
+            arg["op"].as_str().context("queue operation")?,
+            &arg["facts"],
+        )?,
         "reorder" => {
             let (current, len, from, anchor, after): (_, _, _, Option<i32>, _) =
                 serde_json::from_value(arg)?;
@@ -252,6 +282,35 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queue_transitions_are_shared_by_native_and_compatibility_hosts() -> Result<()> {
+        assert_eq!(
+            queue("reserve", &json!({"existing":true}))?,
+            json!({"existing":true})
+        );
+        assert_eq!(
+            queue("reserve", &json!({"existing":false,"next":true}))?,
+            json!({"advance":true,"first":true})
+        );
+        assert_eq!(
+            queue("settle", &json!({"updated":false}))?,
+            json!({"advance":false})
+        );
+        assert_eq!(
+            queue("cancel", &json!({"queued":true,"expired":false}))?,
+            json!({"allowed":true,"advance":true})
+        );
+        assert_eq!(
+            queue("cancel", &json!({"queued":true,"expired":true}))?,
+            json!({"allowed":false,"advance":false})
+        );
+        assert_eq!(
+            queue("snapshot", &json!({"stamp":null,"rows":1,"expired":false}))?,
+            json!({"refresh":true})
+        );
+        Ok(())
+    }
     use Injection::*;
 
     #[test]

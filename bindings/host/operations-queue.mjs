@@ -1,10 +1,10 @@
 // Lock order: session (when admitting), queue clock, operation. A worker
 // may spend arbitrary time preparing an item before entering this transaction.
 import { fail, id, json, scope } from "./store-values.mjs";
-import { decide, policy } from "./rust-policy.mjs";
+import { decide } from "./rust-policy.mjs";
 import { args, find, read, inboxItem } from "./operations-record.mjs";
 
-const cancel = 3;
+const queuePlan = (op, facts) => decide("inbox", "queue", { op, facts });
 
 async function lockQueue(q, s) {
   const keys = scope(s);
@@ -25,9 +25,10 @@ async function lockQueue(q, s) {
 export async function reservePosition(q, s, op) {
   const token = await lockQueue(q, s);
   const old = read(await find(q, s, op.receipt), op.signature);
-  if (old) return { old };
+  const plan = queuePlan("reserve", { existing: !!old, next: op.position === "next" });
+  if (plan.existing) return { old };
   const stamp = await token.advance();
-  const position = op.position === "next" ? await q.one("queue.first", stamp, ...scope(s)) : token;
+  const position = plan.first ? await q.one("queue.first", stamp, ...scope(s)) : token;
   return { now: token.now, created: Number(position.stamp) };
 }
 
@@ -37,7 +38,8 @@ export async function settleQueued(q, s, op, receipt) {
   const token = await lockQueue(q, s);
   const row = await q.one("queue.settle", receipt.state, receipt.runId ?? null, json(receipt),
     ...args(s, receipt), op.signature, ...scope(s));
-  if (!row) return false;
+  const plan = queuePlan("settle", { updated: !!row });
+  if (!plan.advance) return false;
   await token.advance();
   return true;
 }
@@ -54,9 +56,10 @@ export function createQueue(tx) {
   async function queueSnapshot(s) {
     const value = await tx(async (q) => {
       const { stamp, expired } = await q.one("queue.snapshot", ...scope(s), ...scope(s));
-      if (expired) return null;
+      if (queuePlan("snapshot", { expired: !!expired, stamp, rows: 0 }).refresh) return null;
       const rows = await rowsFor(q, s);
-      return stamp == null && rows.length ? null : snapshot(stamp, rows);
+      if (queuePlan("snapshot", { expired: false, stamp, rows: rows.length }).refresh) return null;
+      return snapshot(stamp, rows);
     }, true);
     // Only stale or pre-clock snapshots need a writer.
     return value ?? tx(async q => snapshot((await lockQueue(q, s)).stamp, await rowsFor(q, s)));
@@ -95,7 +98,10 @@ export function createQueue(tx) {
         const token = await lockQueue(q, s);
         const row = await find(q, s, { clientRequestId: request.queueRequestId });
         if (!row || row.kind !== "turn") fail("NOT_FOUND");
-        if (policy().queue_cancel(row.state === "queued", Number(row.expires) <= token.now) !== cancel)
+        const plan = queuePlan("cancel", {
+          queued: row.state === "queued", expired: Number(row.expires) <= token.now,
+        });
+        if (!plan.allowed)
           return read(row);
         const receipt = {
           ...read(row), state: "cancelled", reason: "user_cancelled", queueRevision: await token.advance(),
