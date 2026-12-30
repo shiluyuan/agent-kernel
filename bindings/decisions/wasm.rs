@@ -4,6 +4,18 @@
 pub mod wire;
 pub(crate) use wire::opaque_id;
 pub use wire::{gateway, provider};
+
+// The embedded decision crate does not include the full Worker protocol
+// module. Runtime-pool policy only needs the static driver lookup used for
+// mode validation, so keep that boundary local and side-effect free.
+pub mod protocol {
+    pub use crate::decisions::assembly::{DRIVERS, DriverDescriptor};
+
+    pub fn driver(backend: &str) -> Option<&'static DriverDescriptor> {
+        DRIVERS.iter().find(|entry| entry.backend == backend)
+    }
+}
+
 #[path = "../../src/policy/context.rs"]
 pub mod context;
 #[path = "../../src/policy/contracts.rs"]
