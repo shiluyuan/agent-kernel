@@ -39,6 +39,7 @@ struct Bus {
     permits: Arc<Semaphore>,
     ingress: Arc<Semaphore>,
     routes: Routes,
+    stats: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     stopped: CancellationToken,
     retiring: CancellationToken,
 }
@@ -67,6 +68,7 @@ impl Bus {
 pub struct WorkerConnection {
     bus: Arc<Bus>,
     worker: Mutex<Option<JoinHandle<Result<()>>>>,
+    stats_supported: bool,
 }
 impl Drop for WorkerConnection {
     fn drop(&mut self) {
@@ -82,6 +84,7 @@ impl WorkerConnection {
         let (input, output) = tokio::io::split(worker);
         let (read, write) = tokio::io::split(client);
         let mut conn = Self::connect(read, write);
+        conn.stats_supported = true;
         *conn.worker.get_mut().unwrap() = Some(tokio::spawn(server::serve_until(
             config,
             BufReader::new(input),
@@ -92,33 +95,87 @@ impl WorkerConnection {
         conn
     }
 
-    /// No shell or unfiltered Host environment. Explicitly pass the Worker
-    /// environment needed by this trust domain, including PATH if necessary.
+    /// Spawn the default shared Worker pool used by RuntimeManager.
     pub fn spawn(binary: &Path, config: &Path, env: &[(String, String)]) -> Result<Self> {
+        Self::spawn_with_args(
+            binary,
+            config,
+            env,
+            ["serve", "--stdio", "--pool", "shared", "--capacity", "32"],
+            false,
+        )
+    }
+
+    /// Spawn the complete Rust server scheduler for a fixed trusted route.
+    /// The outer multiplex protocol is identical to `serve --pool`, while the
+    /// server command additionally owns engine groups, queueing and admission
+    /// limits.  Keeping this launch in Rust lets the Node facade drop its
+    /// duplicate legacy Node multiplex process path.
+    pub fn spawn_server(
+        binary: &Path,
+        config: &Path,
+        env: &[(String, String)],
+        limits: Limits,
+    ) -> Result<Self> {
+        limits.validate()?;
+        let idle_workers = limits.max_idle_workers;
+        let mut owned = vec![
+            "server".to_owned(),
+            "--stdio".to_owned(),
+            "--max-workers".to_owned(),
+            limits.max_workers.to_string(),
+            "--max-active".to_owned(),
+            limits.max_active.to_string(),
+            "--max-pending".to_owned(),
+            limits.max_pending.to_string(),
+            "--capacity".to_owned(),
+            limits.max_per_runtime.to_string(),
+            "--max-uses".to_owned(),
+            limits.max_uses.to_string(),
+            "--idle-ms".to_owned(),
+            limits.idle_ms.to_string(),
+            "--wait-ms".to_owned(),
+            limits.wait_ms.to_string(),
+            "--idle-rss-mib".to_owned(),
+            limits.idle_rss_mib.to_string(),
+        ];
+        if let Some(value) = idle_workers {
+            owned.extend(["--max-idle-workers".to_owned(), value.to_string()]);
+        }
+        if limits.session_only {
+            owned.push("--session-only".to_owned());
+        }
+        Self::spawn_with_args(binary, config, env, owned.iter().map(String::as_str), true)
+    }
+
+    fn spawn_with_args<'a, I>(
+        binary: &Path,
+        config: &Path,
+        env: &[(String, String)],
+        args: I,
+        stats_supported: bool,
+    ) -> Result<Self>
+    where
+        I: IntoIterator<Item = &'a str>,
+    {
         ensure!(
             binary.is_absolute() && config.is_absolute(),
             "absolute Worker and config paths required"
         );
-        // The supervisor speaks the multiplexed channel envelope used by the
-        // `serve --pool` host. `server --stdio` is the single-lane protocol
-        // and would leave the shared WorkerConnection waiting for a channel
-        // response forever.
-        let mut child = tokio::process::Command::new(binary)
-            .args(["serve", "--stdio", "--config"])
+        let mut command = tokio::process::Command::new(binary);
+        command
+            .args(args)
+            .args(["--config"])
             .arg(config)
-            // The Kernel pool contract caps shared runtime concurrency at 32.
-            // Host admission remains independently configurable above that
-            // limit, while this process advertises the maximum valid Worker
-            // capacity and multiplexes additional profiles across processes.
-            .args(["--pool", "shared", "--capacity", "32"])
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        let mut child = command.spawn()?;
         let mut conn = Self::connect(child.stdout.take().unwrap(), child.stdin.take().unwrap());
+        conn.stats_supported = stats_supported;
         *conn.worker.get_mut().unwrap() = Some(tokio::spawn(async move {
             ensure!(child.wait().await?.success(), "Worker exited abnormally");
             Ok(())
@@ -130,12 +187,17 @@ impl WorkerConnection {
         read: impl AsyncRead + Unpin + Send + 'static,
         mut write: impl AsyncWrite + Unpin + Send + 'static,
     ) -> Self {
-        let (sink, mut rx) = mpsc::channel::<Envelope>(128);
+        // Keep a bounded burst buffer for concurrent server channels. The
+        // caller still applies byte permits below, so this does not make
+        // output unbounded while avoiding a false Worker failure when many
+        // clients initialize or close at once.
+        let (sink, mut rx) = mpsc::channel::<Envelope>(2048);
         let bus = Arc::new(Bus {
             sink,
             permits: Arc::new(Semaphore::new(16 << 20)),
             ingress: Arc::new(Semaphore::new(32 << 20)),
             routes: Default::default(),
+            stats: Default::default(),
             stopped: CancellationToken::new(),
             retiring: CancellationToken::new(),
         });
@@ -184,6 +246,13 @@ impl WorkerConnection {
                     }
                     return;
                 };
+                if let Some(stats) = packet.get("stats")
+                    && !stats.is_boolean()
+                    && let Some(tx) = reader.stats.lock().unwrap().remove(id)
+                {
+                    let _ = tx.send(stats.clone());
+                    continue;
+                }
                 let route = reader
                     .routes
                     .lock()
@@ -200,6 +269,7 @@ impl WorkerConnection {
         Self {
             bus,
             worker: Mutex::new(None),
+            stats_supported: false,
         }
     }
 
@@ -244,6 +314,31 @@ impl WorkerConnection {
             Ordering::Release,
         );
         Ok(lane)
+    }
+
+    pub async fn stats(&self) -> Result<Option<Value>> {
+        if !self.stats_supported {
+            return Ok(None);
+        }
+        let channel = Uuid::new_v4().to_string();
+        let (tx, rx) = oneshot::channel();
+        self.bus.stats.lock().unwrap().insert(channel.clone(), tx);
+        if let Err(error) = self.bus.send(json!({"channel":channel,"stats":true})) {
+            self.bus.stats.lock().unwrap().remove(&channel);
+            return Err(error);
+        }
+        let result = timeout(RPC_TIMEOUT, rx).await;
+        if result.is_err() {
+            self.bus.stats.lock().unwrap().remove(&channel);
+        }
+        Ok(Some(result.context("Worker stats timed out")??))
+    }
+
+    /// Stop the inner Rust scheduler from accepting new channels while live
+    /// lanes continue until their owning clients close.
+    pub fn request_drain(&self) -> Result<()> {
+        self.bus
+            .send(json!({"channel": Uuid::new_v4().to_string(), "drain": true}))
     }
 
     /// Stop admitting work. A live lane must finish or be cancelled by the caller.
@@ -436,7 +531,12 @@ impl Rpc {
     }
     pub fn send(&self, frame: Value) -> Result<()> {
         ensure!(!self.failed.is_cancelled(), "channel closed");
-        self.bus.send(json!({"channel":self.channel,"frame":frame}))
+        let report_admission = frame["method"] == "kernel.initialize";
+        self.bus.send(json!({
+            "channel":self.channel,
+            "frame":frame,
+            "reportAdmission":report_admission,
+        }))
     }
     pub async fn request(&self, method: &str, params: Value) -> Result<Value> {
         ensure!(

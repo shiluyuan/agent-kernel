@@ -18,8 +18,6 @@ import {
   serverLimits,
 } from "../bindings/node/protocol.generated.mjs";
 
-import { createMultiplexWorker } from "../bindings/node/runtime-pool.mjs";
-import { connect } from "../bindings/node/runtime-connection.mjs";
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
 const peer = resolve(import.meta.dirname, "fixtures/pool-peer.mjs");
@@ -457,41 +455,6 @@ test(
     );
   },
 );
-
-test("legacy unmarked server channels keep the original closed event shape", async (t) => {
-  const { config } = await setup(t);
-  const exited = Promise.withResolvers();
-  const worker = createMultiplexWorker(
-    { bin: binary, path: config, env: {}, executionMs: 15000 },
-    () => {}, exited.resolve,
-    ["server", "--stdio", "--config", config, "--max-active", "1", "--max-pending", "0"],
-  );
-  const clients = [];
-  const runtimePool = { [connect]: () => worker.open({}) };
-  const events = [];
-  async function start(sessionId) {
-    const client = await createKernelClient({
-      config, binary, runtimePool, commitEvent: e => events.push(e),
-    });
-    clients.push(client);
-    await client.start({ executionId: randomUUID(), epoch: "1", runId: randomUUID(),
-      sessionId, input: "hold", policyRef: "main", workspaceRef: "w", backend: "dsh",
-      requiredCapabilities: ["stream"] });
-    return client;
-  }
-  try {
-    await start("held");
-    await until(() => events.some(e => e.type === "run.input_accepted"));
-    const denied = await start("denied");
-    assert.deepEqual((await denied.completion).data, {
-      outcome: "failed", reason: "backpressure", cleanup: "confirmed",
-    });
-  } finally {
-    worker.retire();
-    await Promise.allSettled(clients.map(c => c.close()));
-    assert.equal(await exited.promise, 0);
-  }
-});
 
 test("zero-backlog native route switch leaves the resident shared engine intact", async (t) => {
   const { service, start } = await setup(t, {

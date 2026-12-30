@@ -24,6 +24,7 @@ export async function createKernelClient({
   config,
   runtimePool, runtimeProfile, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
   runtimeReplacement = false,
+  executionMs,
   commitEvent,
   invokeTool,
   env = process.env,
@@ -48,7 +49,7 @@ export async function createKernelClient({
   const callbacks = new Map();
   const child = runtimePool ? await openRuntime(runtimePool, {
     binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
-    runtimeReplacement,
+    runtimeReplacement, executionMs,
   }) : spawnWorker(binary, config, env);
   const pending = new Map();
   const receipts = new Map(), waiting = new Map();
@@ -281,7 +282,7 @@ export async function createKernelClient({
         } finally {
           frames.end();
           await exited;
-          if (!failure && child.abandon && child.exitCode !== 0)
+          if (!failure && child.abandon && !child.hostClosed && child.exitCode !== 0)
             throw Error("Kernel channel closed without acknowledgement");
         }
       };

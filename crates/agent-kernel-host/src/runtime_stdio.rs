@@ -30,6 +30,42 @@ use uuid::Uuid;
 // the legacy direct Worker path.
 const FRAME_LIMIT: usize = agent_kernel::protocol::FRAME_LIMIT;
 
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ServerWorkerLimits {
+    max_workers: Option<usize>,
+    max_idle_workers: Option<usize>,
+    max_active: Option<usize>,
+    max_pending: Option<usize>,
+    max_per_runtime: Option<usize>,
+    max_uses: Option<usize>,
+    idle_ms: Option<u64>,
+    wait_ms: Option<u64>,
+    #[serde(rename = "idleRssMiB", alias = "idleRssMib")]
+    idle_rss_mib: Option<u64>,
+    session_only: Option<bool>,
+}
+
+impl ServerWorkerLimits {
+    fn resolve(self) -> Result<agent_kernel::server::Limits> {
+        let defaults = agent_kernel::server::Limits::default();
+        let limits = agent_kernel::server::Limits {
+            max_workers: self.max_workers.unwrap_or(defaults.max_workers),
+            max_idle_workers: self.max_idle_workers.or(defaults.max_idle_workers),
+            max_active: self.max_active.unwrap_or(defaults.max_active),
+            max_pending: self.max_pending.unwrap_or(defaults.max_pending),
+            max_per_runtime: self.max_per_runtime.unwrap_or(defaults.max_per_runtime),
+            max_uses: self.max_uses.unwrap_or(defaults.max_uses),
+            idle_ms: self.idle_ms.unwrap_or(defaults.idle_ms),
+            wait_ms: self.wait_ms.unwrap_or(defaults.wait_ms),
+            idle_rss_mib: self.idle_rss_mib.unwrap_or(defaults.idle_rss_mib),
+            session_only: self.session_only.unwrap_or(defaults.session_only),
+        };
+        limits.validate()?;
+        Ok(limits)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",
@@ -57,6 +93,10 @@ enum Request {
         config: String,
         #[serde(default)]
         env: HashMap<String, String>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        limits: Option<ServerWorkerLimits>,
     },
     RemoveWorker {
         profile: String,
@@ -85,6 +125,7 @@ enum Request {
         handle_id: String,
     },
     Stats,
+    Drain,
     Close,
 }
 
@@ -260,15 +301,55 @@ async fn dispatch(
             binary,
             config,
             env,
+            mode,
+            limits,
         } => {
-            let computed = worker_profile(&binary, &config, &env)?;
+            let mode = mode.unwrap_or_else(|| "pool".to_owned());
+            ensure!(
+                matches!(mode.as_str(), "pool" | "server"),
+                "invalid worker mode"
+            );
+            let limits = if mode == "server" {
+                Some(limits.unwrap_or_default().resolve()?)
+            } else {
+                ensure!(limits.is_none(), "server limits require server worker mode");
+                None
+            };
+            let launch = limits.as_ref().map(|value| {
+                json!({
+                    "maxWorkers": value.max_workers,
+                    "maxIdleWorkers": value.max_idle_workers,
+                    "maxActive": value.max_active,
+                    "maxPending": value.max_pending,
+                    "maxPerRuntime": value.max_per_runtime,
+                    "maxUses": value.max_uses,
+                    "idleMs": value.idle_ms,
+                    "waitMs": value.wait_ms,
+                    "idleRssMiB": value.idle_rss_mib,
+                    "sessionOnly": value.session_only,
+                })
+            });
+            let launch = json!({"mode":mode,"limits":launch});
+            let computed = worker_profile_with_launch(&binary, &config, &env, &launch)?;
             if let Some(expected) = profile {
                 ensure!(expected == computed, "worker profile mismatch");
             }
             let env = env.into_iter().collect::<Vec<_>>();
-            service
-                .spawn_worker(&computed, Path::new(&binary), Path::new(&config), &env)
-                .await?;
+            if let Some(limits) = limits {
+                service
+                    .spawn_server_worker(
+                        &computed,
+                        Path::new(&binary),
+                        Path::new(&config),
+                        &env,
+                        limits,
+                    )
+                    .await?;
+            } else {
+                service
+                    .spawn_worker(&computed, Path::new(&binary), Path::new(&config), &env)
+                    .await?;
+            }
             Ok(json!({"registered":true,"profile":computed}))
         }
         Request::RemoveWorker { profile, drain_ms } => {
@@ -369,7 +450,14 @@ async fn dispatch(
             service.release_runtime(&handle).await?;
             Ok(json!({"released":true}))
         }
-        Request::Stats => Ok(service.stats()),
+        Request::Stats => Ok(service
+            .worker_stats()
+            .await?
+            .unwrap_or_else(|| service.stats())),
+        Request::Drain => {
+            service.drain_workers().await?;
+            Ok(json!({"draining":true}))
+        }
         Request::Close => {
             let handles = handles
                 .lock()
@@ -402,7 +490,17 @@ fn digest_json(parts: &[&str]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[cfg(test)]
 fn worker_profile(binary: &str, config: &str, env: &HashMap<String, String>) -> Result<String> {
+    worker_profile_with_launch(binary, config, env, &json!({"mode":"pool","limits":null}))
+}
+
+fn worker_profile_with_launch(
+    binary: &str,
+    config: &str,
+    env: &HashMap<String, String>,
+    launch: &Value,
+) -> Result<String> {
     let config_digest =
         Sha256::digest(std::fs::read(config).context("RUNTIME_CONFIG_UNAVAILABLE")?);
     let mut environment = env.iter().collect::<Vec<_>>();
@@ -415,6 +513,7 @@ fn worker_profile(binary: &str, config: &str, env: &HashMap<String, String>) -> 
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>(),
         environment,
+        launch,
     ]);
     let bytes = serde_json::to_vec(&facts).expect("worker facts serialize");
     let digest = Sha256::digest(bytes);
@@ -473,6 +572,25 @@ mod tests {
             }
         }))?;
         assert!(matches!(register, Request::RegisterWorker { .. }));
+        let server: Request = serde_json::from_value(json!({
+            "method":"registerWorker",
+            "params": {
+                "binary":"/opt/kernel/bin/agent-kernel",
+                "config":"/opt/kernel/server.json",
+                "mode":"server",
+                "limits":{"maxWorkers":2,"maxPending":3,"sessionOnly":true}
+            }
+        }))?;
+        match server {
+            Request::RegisterWorker { mode, limits, .. } => {
+                assert_eq!(mode.as_deref(), Some("server"));
+                let limits = limits.expect("server limits").resolve()?;
+                assert_eq!(limits.max_workers, 2);
+                assert_eq!(limits.max_pending, 3);
+                assert!(limits.session_only);
+            }
+            _ => unreachable!(),
+        }
         let frame: Request = serde_json::from_value(json!({
             "method":"channelFrame",
             "params":{"channelId":"channel-1","frame":{"jsonrpc":"2.0"}}
@@ -556,6 +674,19 @@ mod tests {
         config.write_all(b"-changed")?;
         let changed = worker_profile("/worker", config.path().to_str().unwrap(), &first)?;
         assert_ne!(one, changed);
+        let pool = worker_profile_with_launch(
+            "/worker",
+            config.path().to_str().unwrap(),
+            &first,
+            &json!({"mode":"pool","limits":null}),
+        )?;
+        let server = worker_profile_with_launch(
+            "/worker",
+            config.path().to_str().unwrap(),
+            &first,
+            &json!({"mode":"server","limits":{"maxWorkers":2}}),
+        )?;
+        assert_ne!(pool, server);
         Ok(())
     }
 

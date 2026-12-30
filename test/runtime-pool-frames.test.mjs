@@ -29,6 +29,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ jsonrpc: "bad", id });
     continue;
   }
+  if (method === "kernel.initialize") {
+    reply({ id, result: { features: ["durable-ack"] } });
+    continue;
+  }
   if (id === "tool") {
     reply({ method: "runtime.event", params: {
       ...turns.get(channel), eventVersion: 1, type: "run.closed",

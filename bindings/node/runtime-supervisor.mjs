@@ -27,10 +27,20 @@ class SupervisorTransport extends EventEmitter {
     // cannot spawn and replace the same Rust Worker twice.
     this.workerRegistrations = new Map();
     this.lastStats = null;
+    this.admitted = new Set();
+    this.workerPids = new Set();
+    this.queueStats = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
     this.sequence = 0;
     this.closed = false;
     this.closing = false;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 20_000;
+    // `pool` is the historical per-profile Worker transport.  A fixed
+    // kernel-server route can request the full Rust scheduler instead.  The
+    // launch mode is part of the Worker profile so a process can never be
+    // reused with different scheduling semantics.
+    this.workerMode = options.workerMode ?? "pool";
+    this.workerLimits = options.workerLimits;
+    this.fixedConfigDigest = undefined;
     const env = options.env ?? process.env;
     const args = [
       "runtime", "--stdio",
@@ -41,7 +51,7 @@ class SupervisorTransport extends EventEmitter {
     if (options.db && options.db !== ":memory:") args.push("--db", resolve(options.db));
     const hostBinary = options.hostBinary ?? join(resolve(distribution), "bin", "agent-kernel-host");
     const child = spawn(hostBinary, args, {
-      env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+      env, stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
     });
     this.child = child;
     let buffer = "";
@@ -83,6 +93,30 @@ class SupervisorTransport extends EventEmitter {
     if (!validId(frame?.channel)) return;
     const channel = this.channels.get(frame.channel);
     if (!channel) return;
+    const event = frame.frame?.method === "runtime.event" ? frame.frame.params : null;
+    if (event?.type === "run.input_accepted") this.admitted.add(frame.channel);
+    if (event?.type === "runtime.process_bound" && event.data?.pid != null)
+      this.workerPids.add(String(event.data.pid));
+    if (event?.type === "run.closed") {
+      const admission = event.data?.admission;
+      const wasActive = this.admitted.has(frame.channel);
+      if (admission && typeof admission === "object") {
+        const waitMs = Number(admission.waitMs ?? 0);
+        if (waitMs > 0) {
+          this.queueStats.waited++;
+          this.queueStats.totalWaitMs += waitMs;
+          this.queueStats.maxWaitMs = Math.max(this.queueStats.maxWaitMs, waitMs);
+        }
+        if (admission.reason === "timeout") this.queueStats.timeouts++;
+        if (admission.reason === "overflow") this.queueStats.overflows++;
+      } else if (!wasActive && event.data?.reason !== "backpressure") {
+        const waitMs = Math.max(0, Math.round(performance.now() - (channel.openedAt ?? performance.now())));
+        this.queueStats.waited++;
+        this.queueStats.totalWaitMs += waitMs;
+        this.queueStats.maxWaitMs = Math.max(this.queueStats.maxWaitMs, waitMs);
+      }
+      this.admitted.delete(frame.channel);
+    }
     if (frame.closed) {
       // EOF is a terminal ownership signal from Rust. Remove the lane before
       // notifying the client so synchronous stats and a concurrent shutdown
@@ -90,11 +124,25 @@ class SupervisorTransport extends EventEmitter {
       this.channels.delete(frame.channel);
       channel.exitCode = 0;
       channel.signalCode = null;
-      channel.stdout.end();
-      channel.emit("close", 0, null);
+      // Rust has already confirmed this logical lane. The compatibility
+      // client must not try to signal a channel whose Host entry is gone
+      // while it performs its final shutdown bookkeeping.
+      channel.abandon = undefined;
+      channel.hostClosed = true;
+      channel.acknowledgeShutdown?.();
+      if (channel.shutdownId)
+        channel.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: channel.shutdownId, result: {} }) + "\n");
+      if (!channel.closeNotified) {
+        channel.closeNotified = true;
+        channel.stdout.end();
+        channel.emit("close", 0, null);
+      }
       return;
     }
-    if (frame.frame) channel.stdout.write(JSON.stringify(frame.frame) + "\n");
+    if (frame.frame) {
+      channel.acknowledgeShutdown?.(frame.frame);
+      channel.stdout.write(JSON.stringify(frame.frame) + "\n");
+    }
   }
 
   fail(error) {
@@ -108,6 +156,8 @@ class SupervisorTransport extends EventEmitter {
       channel.emit("close", 1, null);
     }
     this.channels.clear();
+    this.admitted.clear();
+    this.workerPids.clear();
     // The Host owns every registered Worker. Once its transport is gone none
     // of those profile entries can be reused safely.
     this.workers.clear();
@@ -150,6 +200,9 @@ class SupervisorTransport extends EventEmitter {
     const events = new EventEmitter();
     let buffer = "";
     let queue = Promise.resolve();
+    let shutdownId;
+    let resolveShutdown;
+    const shutdownAck = new Promise(resolve => { resolveShutdown = resolve; });
     const stdin = new Writable({
       decodeStrings: false,
       write: (chunk, _encoding, done) => {
@@ -165,20 +218,49 @@ class SupervisorTransport extends EventEmitter {
         queue = queue.then(async () => {
           for (const line of lines) {
             const frame = JSON.parse(line);
-            await this.request("channelFrame", { channelId, frame });
+            if (frame.method === "kernel.shutdown") {
+              shutdownId = frame.id;
+              channel.shutdownId = frame.id;
+            }
+            if (channel.hostClosed) {
+              if (frame.method === "kernel.shutdown")
+                stdout.write(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result: {} }) + "\n");
+              continue;
+            }
+            await this.request("channelFrame", { channelId, frame }).catch(error => {
+              if (channel.hostClosed && frame.method === "kernel.shutdown") return;
+              throw error;
+            });
           }
         }).then(() => done(), done);
       },
       final: done => queue.then(async () => {
-        await this.request("channelClose", { channelId }).catch(() => {});
+        channel.closeRequested = true;
+        if (shutdownId) {
+          await Promise.race([
+            shutdownAck,
+            new Promise(resolve => setTimeout(resolve, this.requestTimeoutMs)),
+          ]);
+        }
+        if (!channel.hostClosed)
+          await this.request("channelClose", { channelId }).catch(() => {});
         this.channels.delete(channelId);
-        stdout.end();
-        events.emit("close", 0, null);
+        // The explicit close RPC is the supervisor's acknowledgement. Mark
+        // the compatibility child clean before ending the stream so callers
+        // do not mistake the normal channel teardown for a crashed Worker.
+        channel.exitCode = 0;
+        channel.signalCode = null;
+        if (!channel.closeNotified) {
+          channel.closeNotified = true;
+          stdout.end();
+          events.emit("close", 0, null);
+        }
         done();
       }, done),
     });
     const channel = {
-      stdin, stdout, events, handleId, executionMs,
+      stdin, stdout, events, handleId, executionMs, pid: this.child.pid,
+      openedAt: performance.now(),
       once: (...args) => events.once(...args),
       on: (...args) => events.on(...args),
       emit: (...args) => events.emit(...args),
@@ -189,9 +271,14 @@ class SupervisorTransport extends EventEmitter {
         events.emit("close", 1, "SIGTERM");
       },
       kill: () => channel.abandon(),
+      // The Host owns the physical process. A logical lane starts with a
+      // clean status and is marked failed only when abandon() is explicit.
       exitCode: null,
       signalCode: null,
       hostInitialized: true,
+    };
+    channel.acknowledgeShutdown = frame => {
+      if (!frame || (shutdownId && frame?.id === shutdownId && !frame.method)) resolveShutdown();
     };
     this.channels.set(channelId, channel);
     return channel;
@@ -241,13 +328,26 @@ class SupervisorTransport extends EventEmitter {
     let configDigest;
     try { configDigest = createHash("sha256").update(readFileSync(config)).digest("hex"); }
     catch { throw Object.assign(Error("RUNTIME_CONFIG_UNAVAILABLE"), { code: "RUNTIME_CONFIG_UNAVAILABLE" }); }
-    const routeKey = JSON.stringify([binary, config, configDigest, Object.entries(env).sort()]);
+    // A fixed-route server snapshots its trusted configuration at first
+    // registration. Later turns must keep using that Worker even if the file
+    // is replaced, otherwise a half-written config could start a second
+    // process with different permissions.
+    if (this.workerMode === "server") {
+      this.fixedConfigDigest ??= configDigest;
+      configDigest = this.fixedConfigDigest;
+    }
+    const routeKey = JSON.stringify([
+      binary, config, configDigest, Object.entries(env).sort(),
+      this.workerMode, this.workerLimits ?? null,
+    ]);
     const known = this.workers.get(routeKey);
     if (known) return known;
     let registration = this.workerRegistrations.get(routeKey);
     if (!registration) {
       registration = this.request("registerWorker", {
         binary, config, env,
+        mode: this.workerMode,
+        ...(this.workerMode === "server" && { limits: this.workerLimits ?? {} }),
       }).then(result => {
         const profile = result?.profile;
         if (!validId(profile))
@@ -286,18 +386,62 @@ class SupervisorTransport extends EventEmitter {
     // durable counters once a stats response has arrived.
     const snapshot = this.lastStats ? { ...this.lastStats } : {};
     snapshot.backend ??= "rust-supervisor";
-    snapshot.workers = this.workers.size;
-    snapshot.active = this.channels.size;
-    snapshot.pending = this.pending.size;
+    const server = this.workerMode === "server";
+    const inner = server && snapshot.queue && typeof snapshot.queue === "object"
+      && snapshot.workers !== undefined;
+    if (inner) {
+      snapshot.active = Number(snapshot.active ?? 0);
+      snapshot.pending = Number(snapshot.pending ?? 0);
+      snapshot.workers = Number(snapshot.workers ?? 0);
+      snapshot.idle = Number(snapshot.idle ?? Math.max(0, snapshot.workers - snapshot.active));
+      snapshot.retiring = Number(snapshot.retiring ?? 0);
+      snapshot.draining = Boolean(snapshot.draining ?? false);
+      snapshot.queue = {
+        ...snapshot.queue,
+        waited: Math.max(Number(snapshot.queue.waited ?? 0), this.queueStats.waited),
+        totalWaitMs: Math.max(Number(snapshot.queue.totalWaitMs ?? 0), this.queueStats.totalWaitMs),
+        maxWaitMs: Math.max(Number(snapshot.queue.maxWaitMs ?? 0), this.queueStats.maxWaitMs),
+        timeouts: Math.max(Number(snapshot.queue.timeouts ?? 0), this.queueStats.timeouts),
+        overflows: Math.max(Number(snapshot.queue.overflows ?? 0), this.queueStats.overflows),
+      };
+      return snapshot;
+    }
+    snapshot.workers = server ? this.workerPids.size : this.workers.size;
+    snapshot.active = server ? this.admitted.size : this.channels.size;
+    snapshot.pending = server ? Math.max(0, this.channels.size - this.admitted.size) : this.pending.size;
+    if (server) {
+      snapshot.activeSlots = snapshot.active;
+      snapshot.pendingSlots = snapshot.pending;
+      snapshot.queue = { ...this.queueStats };
+    }
     return snapshot;
+  }
+
+  async stats() {
+    this.lastStats = await this.request("stats");
+    return this.statsSnapshot();
+  }
+
+  async drain() {
+    return this.request("drain");
   }
 
   async close() {
     if (this.closed || this.closing) return;
     this.closing = true;
+    // Attach the exit fence before asking Rust to close. The Host can exit
+    // while the close RPC is in flight, and a listener installed afterwards
+    // would leave this promise unresolved forever.
+    const exited = new Promise(resolveResult => {
+      if (this.child.exitCode !== null || this.child.signalCode !== null)
+        resolveResult();
+      else this.child.once("close", resolveResult);
+    });
     await this.request("close").catch(() => {});
     this.closed = true;
-    this.child.kill();
+    if (this.child.exitCode === null && this.child.signalCode === null)
+      this.child.kill();
+    await exited;
   }
 }
 
@@ -310,9 +454,11 @@ export function createRuntimeSupervisorPool(options = {}) {
     async [preflight](request) { return get().preview(request); },
     async open(request) { return get().open(request); },
     async stats() {
-      const current = await get().request("stats");
-      get().lastStats = current;
-      return current;
+      return get().stats();
+    },
+    async drain() {
+      if (!transport) return;
+      return get().drain();
     },
     statsSnapshot() { return transport?.statsSnapshot() ?? { backend: "rust-supervisor", workers: 0, active: 0, pending: 0 }; },
     async close() {

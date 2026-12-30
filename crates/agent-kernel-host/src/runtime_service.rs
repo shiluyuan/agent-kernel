@@ -72,8 +72,21 @@ pub struct RuntimeWorker {
 
 impl RuntimeWorker {
     pub fn spawn(binary: &Path, config: &Path, env: &[(String, String)]) -> Result<Arc<Self>> {
+        Self::from_connection(WorkerConnection::spawn(binary, config, env))
+    }
+
+    pub fn spawn_server(
+        binary: &Path,
+        config: &Path,
+        env: &[(String, String)],
+        limits: Limits,
+    ) -> Result<Arc<Self>> {
+        Self::from_connection(WorkerConnection::spawn_server(binary, config, env, limits))
+    }
+
+    fn from_connection(connection: Result<WorkerConnection>) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
-            connection: WorkerConnection::spawn(binary, config, env)?,
+            connection: connection?,
         }))
     }
 
@@ -85,6 +98,10 @@ impl RuntimeWorker {
 
     pub async fn open(&self) -> Result<Lane> {
         self.connection.open().await
+    }
+
+    pub async fn stats(&self) -> Result<Option<Value>> {
+        self.connection.stats().await
     }
 
     pub(crate) async fn drain(&self, limit: Duration) -> Result<()> {
@@ -203,6 +220,32 @@ impl RuntimeService {
         config: &Path,
         env: &[(String, String)],
     ) -> Result<Arc<RuntimeWorker>> {
+        self.spawn_worker_with(profile, || RuntimeWorker::spawn(binary, config, env))
+            .await
+    }
+
+    pub async fn spawn_server_worker(
+        &self,
+        profile: impl Into<String>,
+        binary: &Path,
+        config: &Path,
+        env: &[(String, String)],
+        limits: Limits,
+    ) -> Result<Arc<RuntimeWorker>> {
+        self.spawn_worker_with(profile, || {
+            RuntimeWorker::spawn_server(binary, config, env, limits)
+        })
+        .await
+    }
+
+    async fn spawn_worker_with<F>(
+        &self,
+        profile: impl Into<String>,
+        spawn: F,
+    ) -> Result<Arc<RuntimeWorker>>
+    where
+        F: FnOnce() -> Result<Arc<RuntimeWorker>>,
+    {
         let profile = profile.into();
         if let Some(existing) = self.workers.lock().await.get(&profile).cloned() {
             self.worker_last_used
@@ -211,7 +254,7 @@ impl RuntimeService {
                 .insert(profile, Instant::now());
             return Ok(existing);
         }
-        let worker = RuntimeWorker::spawn(binary, config, env)?;
+        let worker = spawn()?;
         self.register_worker(profile, worker.clone()).await;
         Ok(worker)
     }
@@ -480,6 +523,28 @@ impl RuntimeService {
             );
         }
         value
+    }
+
+    pub async fn worker_stats(&self) -> Result<Option<Value>> {
+        let worker = self.workers.lock().await.values().next().cloned();
+        let Some(worker) = worker else {
+            return Ok(None);
+        };
+        worker.stats().await
+    }
+
+    pub async fn drain_workers(&self) -> Result<()> {
+        let workers = self
+            .workers
+            .lock()
+            .await
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        for worker in workers {
+            worker.connection.request_drain()?;
+        }
+        Ok(())
     }
 
     /// Return the number of admission slots that can be acquired immediately.

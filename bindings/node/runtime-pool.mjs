@@ -114,7 +114,7 @@ async function describe(request, step) {
 
 // One virtual child per v1 client. No session ever owns the physical worker's
 // kill switch. Only the pool can stop it, after all leases have drained.
-export function createMultiplexWorker(
+function createLegacyMultiplexWorker(
   route,
   onChange,
   onExit,
@@ -126,25 +126,6 @@ export function createMultiplexWorker(
     child.stdin.write(JSON.stringify({ channel, ...command }) + "\n", e => {
       if (e) transportLost();
     });
-  }
-  // Management reads are coalesced, time bounded and never consume a lane.
-  let reading;
-  function finishRead(failure, stats) {
-    if (!reading) return;
-    clearTimeout(reading.timer);
-    if (failure) reading.reject(failure);
-    else reading.resolve(stats);
-    reading = undefined;
-  }
-  function stats() {
-    if (lifecycle?.stopping) return Promise.reject(error("RUNTIME_CLOSED"));
-    if (!reading) {
-      const channel = randomUUID();
-      const timer = setTimeout(() => finishRead(error("RUNTIME_STATS_TIMEOUT")), 5000);
-      reading = { ...Promise.withResolvers(), timer, channel };
-      control(channel, { stats: true });
-    }
-    return reading.promise;
   }
   // Rust plans the complete drain and escalation sequence. The adapter owns
   // one timer and the process handles. No process frame crosses into policy.
@@ -159,7 +140,6 @@ export function createMultiplexWorker(
       timer = setTimeout(() => transition("timeout"), delay).unref();
     if (drain) control(randomUUID(), { drain });
     if (eof) {
-      finishRead(error("RUNTIME_CLOSED"));
       child.stdin.end();
     }
     if (signal && child.exitCode === null && child.signalCode === null) child.kill(signal);
@@ -181,14 +161,11 @@ export function createMultiplexWorker(
   child.stdin.on("error", transportLost);
   child.once("close", (code) => {
     transition("exit");
-    finishRead(error("RUNTIME_CLOSED"));
     for (const channel of channels.keys()) disconnect(channel, false);
     onExit(code);
   });
   readWorkerFrames(child.stdout, (packet) => {
     if (packet.retire === true) retire();
-    if (reading && packet.channel === reading.channel && packet.stats)
-      return finishRead(null, packet.stats);
     if (typeof packet.channel !== "string" && packet.retire !== true)
       throw Error("A pooled worker with the matching protocol is required");
     const lane = channels.get(packet.channel);
@@ -199,13 +176,8 @@ export function createMultiplexWorker(
   }).then(transportLost, transportLost);
   return {
     retire,
-    stats,
-    drain: () => transition("drain"),
     get retired() {
       return !!lifecycle?.retired;
-    },
-    get size() {
-      return channels.size;
     },
     open(request) {
       const channel = randomUUID();
@@ -319,11 +291,11 @@ export function createRuntimePool(options = {}) {
       const child = spawnWorker(route.bin, route.path, route.env);
       child.once("close", exit);
       worker = {
-        retired: true, size: 1, retire() {},
+        retired: true, retire() {},
         open: () => Object.assign(child, { check: route.check }),
       };
     } else {
-      worker = createMultiplexWorker(route, () => {
+      worker = createLegacyMultiplexWorker(route, () => {
         if (worker.retired) step("retire", id);
         changed();
       }, exit);

@@ -275,6 +275,10 @@ export interface RuntimeSupervisorOptions {
   maxActive?: number;
   /** Lazily retire Rust workers after this many idle milliseconds. */
   idleMs?: number;
+  /** Internal launch mode used by the fixed-route Rust server facade. */
+  workerMode?: "pool" | "server";
+  /** Rust server limits forwarded when workerMode is `server`. */
+  workerLimits?: Record<string, number | boolean | null>;
 }
 export interface RuntimeSupervisorPool {
   open(request: Record<string, unknown>): Promise<unknown>;
@@ -295,6 +299,8 @@ export interface KernelServerOptions extends Omit<RuntimePoolOptions, "modes" | 
   sessionOnly?: boolean;
   /** Aggregate soft limit for idle engine groups on Linux. Zero disables sampling. */
   idleRssMiB?: number;
+  /** Explicit path to the matching Rust Host Supervisor binary. */
+  hostBinary?: string;
 }
 export interface KernelServer {
   /** Latest Rust scheduler snapshot. Reading an unused server never starts a process. */
