@@ -394,8 +394,6 @@ export interface RuntimeManagerOptions {
   runtimeSupervisorPool?: RuntimeSupervisorPool;
   /** Options forwarded to the automatically-created Rust Host Supervisor. */
   runtimeSupervisorOptions?: Partial<RuntimeSupervisorOptions>;
-  /** Deprecated. The manager no longer has a JavaScript scheduler fallback. */
-  preferRustSupervisor?: boolean;
   /** Defaults used when routeForProfile and open.route omit a field. */
   binary?: string;
   config?: string;

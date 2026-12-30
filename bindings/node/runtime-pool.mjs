@@ -2,7 +2,7 @@
 //
 // Runtime admission, worker processes, multiplexed channels, queueing,
 // cancellation and drain live in the Host Supervisor. This module keeps only
-// validation and the historical symbols required by Node callers.
+// validation and the public symbols required by Node callers.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { checked, connect, preflight } from "./runtime-connection.mjs";

@@ -68,7 +68,7 @@ function physicalRouteKey(route, fields) {
 // and actor IDs are represented by per-instance equality keys inside Rust.
 export function createRuntimeManager({
   createClient, previewContinuation, runtimePool, poolOptions, runtimeSupervisorPool,
-  runtimeSupervisorOptions, preferRustSupervisor = true, ownsPool,
+  runtimeSupervisorOptions, ownsPool,
   binary, config, env = process.env, routeForProfile, maxSessions = 1024,
 } = {}) {
   if (typeof createClient !== "function") throw TypeError("createClient must be a function");
@@ -83,8 +83,7 @@ export function createRuntimeManager({
   const defaults = routeSnapshot({ binary, config, env });
   // The default manager path is a single Rust-owned pool. A supervisor can
   // still be injected explicitly for products that share one across managers.
-  // Keep the old options as input aliases while keeping scheduling in Rust.
-  void preferRustSupervisor;
+  // Merge the pool and supervisor options before constructing the Rust pool.
   const rustPoolOptions = {
     ...(poolOptions ?? {}),
     ...(runtimeSupervisorOptions?.hostBinary && { hostBinary: runtimeSupervisorOptions.hostBinary }),

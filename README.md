@@ -10,7 +10,7 @@
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
-**[稳定版 v0.8.0](docs/releases/v0.8.0.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一稳定版本。可选用[Rust Runtime Supervisor](docs/runtime-pool.md)管理通道和租约，旧的 Node Pool 继续兼容。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
+**[稳定版 v0.8.0](docs/releases/v0.8.0.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一稳定版本。Runtime Supervisor 统一管理通道和租约，Node 入口只保留参数校验与协议适配。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
 
 例如，在文档侧栏里，用户可以选中一段文字请助手改写。后端核对文档权限后只发送选区，收到结果后把预览交给用户。要让工程师和评审助手同时分析这段文字，可以给两位助手各开一个会话，单独订阅或取消其中一位。
 

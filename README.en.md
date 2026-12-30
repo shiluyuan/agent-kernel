@@ -8,7 +8,7 @@
 
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
-**[Stable v0.8.0](docs/releases/v0.8.0.md)** · The Rust Worker, Host Supervisor, Node Client, Host SDK and SDK Bridge use one version. The release adds [opt-in Rust runtime supervision](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset.
+**[Stable v0.8.0](docs/releases/v0.8.0.md)** · The Rust Worker, Host Supervisor, Node Client, Host SDK and SDK Bridge use one version. Runtime supervision now owns channel admission, leases, queueing and worker reuse, with the Node entry retaining validation and protocol adaptation. Read [verified native resume](docs/host-native-resume.md) before upgrading.
 
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By default, Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 

@@ -14,7 +14,7 @@
 
 | 需求 | 目录或文件 | 入口 |
 | --- | --- | --- |
-| 多会话进程调度、原生会话绑定 | `crates/agent-kernel-host/src/runtime_service.rs`、`crates/agent-kernel-host/src/runtime_stdio.rs`、`bindings/node/runtime-supervisor.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md)；`runtime-pool.mjs` 仅为兼容 facade |
+| 多会话进程调度、原生会话绑定 | `crates/agent-kernel-host/src/runtime_service.rs`、`crates/agent-kernel-host/src/runtime_stdio.rs`、`bindings/node/runtime-supervisor.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md)；`runtime-pool.mjs` 只做参数校验和 Rust Host facade |
 | 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
 | 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
 | 动态追加任务 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
@@ -31,7 +31,7 @@
 
 | 决策 | Rust 入口 | 宿主职责与回归 |
 | --- | --- | --- |
-| 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs` | 原生服务与 Node 适配器各自负责进程生命周期。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
+| 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs`、`crates/agent-kernel-host/src/runtime_service.rs` | Rust Host 统一负责进程生命周期，Node 只做协议和回调适配。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
 | 队列顺序、取消、插入回执 | `src/policy/queue.rs` | `bindings/host/operations-queue.mjs` 与 `operations-injections.mjs` 在持久化事务中应用决策。见 `test/queue-operations.test.mjs` |
 | 工具去重、结算与只读重试 | `src/policy/tool.rs` | DSH 保存进程内回执，Host 绑定租约、请求摘要和下游凭证。见 `test/contract-parity.test.mjs` 与 `test/receipt-recovery.test.mjs` |
 | 工作区、会话与队列 | `src/decisions/storage.rs`、`src/decisions/storage/`、`src/decisions/workspace/` | Rust 根据数据库类型和已核准的查询形状生成参数化语句。宿主负责业务身份和事务。见 [Host 存储](host-store.md)及 `test/workspace-store.test.mjs` |

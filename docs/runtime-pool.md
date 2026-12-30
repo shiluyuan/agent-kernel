@@ -48,7 +48,7 @@ const manager = createRuntimeManager({
 
 需要固定一个已创建的 Supervisor 时，也可以显式传入 `runtimeSupervisorPool: createRuntimeSupervisorPool(...)`。RuntimeManager 不再提供 JavaScript 调度器回退开关。
 
-应用仍需把产品任务、Bot、审批、工具和产物保留在 Host 或 Ark。Supervisor 不读取产品登录态，也不替代业务数据库。下面给出兼容 Node Pool 的服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
+应用仍需把产品任务、Bot、审批、工具和产物保留在 Host 或 Ark。Supervisor 不读取产品登录态，也不替代业务数据库。下面给出由 Rust Host 提供能力的 Node facade 服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
 
 ```js
 import { createRuntimePool, createKernelClient } from "./bindings/node/index.mjs"
@@ -149,7 +149,7 @@ Rust 常驻服务和多账号进程池共用[调度状态机](../src/policy/pool
 
 常驻服务和多账号池均按空闲数上限和空闲时间回收进程，优先淘汰最久未使用的空闲进程。常驻服务还可在 Linux 上根据内存采样回收空闲引擎。多账号池执行每个所有者的独立配额。两者均保留正在退役的进程名额，直到收到退出通知。
 
-Rust Supervisor 直接拥有 Worker 启动、池、partition、并发准入、等待队列、复用、惰性空闲回收、drain、崩溃隔离、统计和物理资源清理。空闲回收在下一次准入前执行，不会中断活动通道。跨边界传输账号、会话、路由事实和数字，凭据仍留在受信宿主。`runtime-pool.mjs` 只保留兼容 facade，在 Supervisor 不适用或启动失败时才按明确错误码接管。关闭 Supervisor 时，等待中的请求立即拒绝，已有通道排空后关闭。
+Rust Supervisor 直接拥有 Worker 启动、池、partition、并发准入、等待队列、复用、惰性空闲回收、drain、崩溃隔离、统计和物理资源清理。空闲回收在下一次准入前执行，不会中断活动通道。跨边界传输账号、会话、路由事实和数字，凭据仍留在受信宿主。`runtime-pool.mjs` 只保留参数校验和 Rust Host 协议 facade，Host 不可用时返回明确错误，不会接管到 JavaScript 调度路径。关闭 Supervisor 时，等待中的请求立即拒绝，已有通道排空后关闭。
 
 为每次部署使用独立、只读的配置文件。排队后如需新建进程，宿主会在启动前重新校验文件摘要，文件变化或不可读会返回 `RUNTIME_CONFIG_CHANGED`。Host 将这次未派发的请求标记为 failed。核对部署后以新配置和新 revision 重试。校验与子进程打开文件之间仍有时间差，不能用原地改写文件来切换租户或凭据。
 
