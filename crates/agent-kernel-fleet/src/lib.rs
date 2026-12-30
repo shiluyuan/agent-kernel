@@ -1314,4 +1314,43 @@ mod tests {
         s.register_node(node()).unwrap();
         assert_eq!(s.register_node(node()), Err(FleetError::DuplicateNode));
     }
+
+    #[test]
+    fn one_hundred_scheduler_runs_cancel_without_capacity_leaks() {
+        let mut s = FleetScheduler::new(FleetQuotas {
+            tenant_max_active: 200,
+            user_max_active: 200,
+            bot_max_active: 200,
+            session_max_active: 200,
+            harness_max_active: 200,
+            workspace_max_writers: 1,
+            parent_max_children: 8,
+            node_max_active: 100,
+        });
+        s.register_node(NodeRegistration {
+            node_id: "stress-node".into(),
+            kernel_version: "0.9".into(),
+            host_version: "0.9".into(),
+            harnesses: vec!["codex".into()],
+            capacity: NodeCapacity {
+                max_active_runs: 100,
+                memory_mib: 200 * 1024,
+            },
+            now_ms: 1,
+        })
+        .unwrap();
+
+        for i in 0..100 {
+            let mut run = spec(&format!("stress-{i}"), "tenant-stress");
+            run.session_id = format!("session-stress-{i}");
+            s.create_run(run).unwrap();
+        }
+        assert_eq!(s.node("stress-node").unwrap().active_runs, 100);
+        for i in 0..100 {
+            s.cancel(&format!("stress-{i}"), 1).unwrap();
+        }
+        assert_eq!(s.node("stress-node").unwrap().active_runs, 0);
+        assert_eq!(s.queued_runs().count(), 0);
+        assert!(s.list_runs().all(|run| run.status == RunStatus::Cancelled));
+    }
 }
