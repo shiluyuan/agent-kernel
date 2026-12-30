@@ -1,8 +1,9 @@
-# Agent Kernel P0 and P1 acceptance
+# Agent Kernel P0, P1 and P2 acceptance
 
 This report applies the checks in `Agent-Kernel-P0-P2-Test-Plan.md` to the
-current working tree. Deterministic evidence and real-process evidence are
-reported separately from real-model evidence.
+current working tree at `38b8815f6aef11090bcefc1a69147deb161f083b`.
+Deterministic evidence, real-process evidence and real-model evidence are
+reported separately.
 
 ## Evidence collected
 
@@ -10,18 +11,38 @@ reported separately from real-model evidence.
 | --- | --- | --- |
 | Kernel Rust | `cargo fmt --check` | Passed |
 | Kernel Rust | `cargo clippy --locked --all-targets --all-features -- -D warnings` | Passed |
-| Kernel Rust | `cargo test --workspace --locked` | 326 library tests, 4 binary tests and 1 doctest passed |
+| Kernel Rust | `cargo test --workspace --locked --all-targets` | 326 library tests, 4 binary tests and 1 doctest passed |
 | Fleet | Fleet format, Clippy and tests | 11 unit, 2 P0 resource, 11 P1 integration and 4 extended P1 tests passed |
-| Managed Host | Host tests and managed Host Node tests | 85 Host tests passed with 5 expected ignored probes. 34 Node integration tests passed with a compiled release Host |
-| TypeScript and Python SDK | Node protocol suite and Python unittest suite | 639 Node tests with 637 passed, 2 platform-bound skips and 0 failures. Python 6 passed |
+| Managed Host | Host tests and managed Host Node tests | 85 Host tests passed with 5 expected ignored probes. 30 managed Node integration tests passed with a compiled release Host |
+| TypeScript and Python SDK | `AGENT_KERNEL_HOST=<release host> KERNEL_BIN=<release worker> node --test test/*.test.mjs` plus Python unittest suite | 639 Node tests, 637 passed, 2 platform-bound skips and 0 failures. Python 6 passed |
 | Load | Runtime pool and Codex pool load scripts | 120 sessions, 345 runs, 100 active streams and process cleanup passed |
-| Current real mode | Rust Kernel → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | `examples/probe-codex.mjs` passed chat, callback tool and workspace-write/file-diffs checks with exit 0 |
+| Current real mode | Rust Kernel 0.8.0 → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | Read-only probe passed chat and callback tool. Workspace-write probe passed chat, callback tool and native file-diffs. Live scenarios passed real tool, public stream, steer and input checks. Live resume passed same-session marker recall and cleanup |
 | Ark | `npm test` | 235 files passed, 6 skipped. 1162 tests passed, 24 skipped |
 | Ark build | Typecheck, format check and production build | Passed |
 
-The managed Host used for real-process checks was
-`crates/agent-kernel-host/target/release/agent-kernel-host` with SHA-256
-`b4f1a24efcf3736fb304e7ed3493424efd74e7432b1536b2a7abb8562dd3f51c`.
+## Reproducibility and current real evidence
+
+The deterministic Node suite was run with Node `v24.24.0`, the release worker
+`target/release/agent-kernel`, and the release managed Host
+`crates/agent-kernel-host/target/release/agent-kernel-host`. The Host SHA-256 is
+`b4f1a24efcf3736fb304e7ed3493424efd74e7432b1536b2a7abb8562dd3f51c` and the
+worker SHA-256 is `28fcfdf9fb796ef829c3ec3ef3818a95080d98aa6674bdf63b0d0ded4f3ad63e`.
+
+The current real-mode checks were run from temporary isolated workspaces and a
+sanitized temporary `CODEX_HOME`.
+
+```text
+examples/probe-codex.mjs                         chat + callback tool          passed
+examples/probe-codex.mjs                         workspace-write + file-diffs  passed
+test/live-scenarios.mjs codex                    stream + tool + steer         passed
+test/live-codex.mjs                              native resume + recall        passed
+```
+
+The model route was the locally configured Codex provider and the observed
+model was `gpt-6.2-sol`. No credential value was printed or written to the
+repository. The temporary Codex configuration removed an obsolete Pencil MCP
+entry that strict Codex config rejects. The host configuration and repository
+were not modified.
 
 ## P0 decision matrix
 
@@ -47,6 +68,17 @@ The managed Host used for real-process checks was
 | P1-D Security | Partial | Rust policy and receipt isolation tests pass. A complete authenticated HTTP and multi-tenant Fleet matrix has not been executed |
 | P1-E Canonical events and AG-UI | Partial | Canonical event ordering, replay and multi-Run association pass. A complete Ark and Agent UI Kit AG-UI product projection acceptance is still missing |
 | P1-F Load | Partial | Runtime and Codex pool load passes at the current local scale. The 100 to 500 multi-node profile and long soak are not complete |
+
+## P2 status
+
+| Group | Decision | Boundary |
+| --- | --- | --- |
+| P2-A SDK and release artifacts | Partial | Rust, TypeScript, Python, HTTP/NDJSON and schema contract checks pass. Full clean-environment package publication and previous-version compatibility evidence are not complete |
+| P2-B production stability | Partial | Local pool and process-reclamation loads pass. The required 24-hour and 72-hour soak, connection-flood and larger multi-node profiles are not complete |
+| P2-C fault injection and disaster recovery | Partial | Worker, Host, SQLite and receipt-recovery tests pass deterministically. Persistent Fleet restart takeover, store failover, disk-full and disaster-restore evidence are not complete |
+| P2-D harness and ecosystem | Partial | Codex has current limited L3 evidence. DSH and Claude have protocol and real-process coverage only. No current real-model L3 evidence exists for them |
+| P2-E product E2E | Partial | Ark regression, typecheck, format and production build pass. Complete Ark and Agent UI Kit AG-UI projection acceptance is still missing |
+| P2-F security and compliance | Partial | Rust policy, receipt and isolation checks pass. A complete authenticated multi-tenant Fleet matrix and production audit evidence are not complete |
 
 ## Acceptance conclusion
 

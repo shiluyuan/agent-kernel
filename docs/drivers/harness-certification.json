@@ -1,6 +1,6 @@
 {
   "version": "1.4",
-  "kernel": "528f6bd81e38403d5ff695ab8077d58796c1b921",
+  "kernel": "38b8815f6aef11090bcefc1a69147deb161f083b",
   "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域与模型路由独立落账。Codex 当前记录为有限真实模型证据，其余目标仍需独立实机认证。",
   "requiredEvidence": [
     "kernelCommit",
@@ -128,16 +128,23 @@
       "certification": "limited",
       "evidence": [
         {
-          "kernelCommit": "528f6bd81e38403d5ff695ab8077d58796c1b921",
+          "kernelCommit": "38b8815f6aef11090bcefc1a69147deb161f083b",
           "driverVersion": "agent-kernel codex app-server adapter",
           "engineVersion": "codex-cli 0.178.0",
           "platform": "darwin-arm64",
           "routeId": "operator-configured-codex-provider",
-          "profileRevision": "probe-codex-v1",
+          "profileRevision": "probe-codex-v2",
           "scopeClass": "temporary-isolated-workspace",
-          "checkId": ["HT02", "HT03", "HT04", "HT06", "HT07"],
+          "checkId": [
+            "HT02",
+            "HT03",
+            "HT04",
+            "HT06",
+            "HT07"
+          ],
           "capability": [
             "stream",
+            "system-prompt",
             "callback-tools",
             "steer",
             "native-resume",
@@ -147,7 +154,7 @@
           "evidenceLevel": "real-model",
           "result": "passed",
           "artifactRef": "docs/acceptance/p0-p1-acceptance-2026-12-31.md",
-          "observedAt": "2026-12-30T20:25:50Z",
+          "observedAt": "2026-12-30T20:55:51Z",
           "limitations": "Short synthetic chat, callback, stream, steer, native resume and workspace edit only. Approval, crash recovery, large-output, concurrency and long-soak checks remain unassessed."
         }
       ]
