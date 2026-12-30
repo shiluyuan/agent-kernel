@@ -489,7 +489,11 @@ class SupervisorTransport extends EventEmitter {
       // authority once an async stats response has arrived. Falling back to
       // channel counts here made a queued run look active merely because its
       // logical client had already been opened.
-      snapshot.active = Number(snapshot.active ?? 0);
+      // `run.input_accepted` and `run.closed` are delivered on the same
+      // transport as the stats facade. Use that local ownership set for the
+      // synchronous view so a new burst is visible before the next Rust stats
+      // reply, and a completed burst is cleared immediately.
+      snapshot.active = server ? this.admitted.size : Number(snapshot.active ?? 0);
       // A server channel is the local admission record. Rust's async stats
       // reply can be one poll behind a cancellation, so derive pending from
       // opens and channels that have started but are still waiting for the
@@ -498,6 +502,9 @@ class SupervisorTransport extends EventEmitter {
         const waiting = [...this.channels.entries()]
           .filter(([id, channel]) => channel.started && !this.admitted.has(id))
           .length;
+        // Local admission state is the synchronous lifecycle boundary. Rust
+        // may answer `stats` one poll behind a cancellation, so a stale
+        // pending counter must not keep a released lane visible.
         snapshot.pending = this.admissionPending + waiting;
       } else {
         snapshot.pending = Number(snapshot.pending ?? 0);
