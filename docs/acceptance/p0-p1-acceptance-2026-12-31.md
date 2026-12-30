@@ -53,8 +53,9 @@ written to a runtime configuration, or included in the report.
 Ark product real-model checks were run separately. The SmartPaiPai Luna suite
 passed 12 requests with 69 live frames, two concurrent background tasks,
 natural-language cancellation and revision, artifact versions, group memory
-isolation and metered usage. The OpenCode Go suite passed `continuity`, `mcp`,
-`workflow` and `triggers`. Its `questions` case failed twice because the model
+isolation and metered usage. The OpenCode Go suite passed `decisions`,
+`continuity`, `mcp`, `workflow` and `triggers`. Its `questions` case failed
+twice because the model
 did not issue the requested `request_user_input` call, so the subsequent answer
 endpoint correctly returned HTTP 422. This is recorded as a model-behavior
 failure and is not counted as a passing product case.
