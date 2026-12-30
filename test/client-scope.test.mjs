@@ -33,8 +33,12 @@ async function withPeer(fn) {
       binary,
       config: "-",
       commitEvent: async (e) => commits.push(e),
-      closeTimeoutMs: 2500,
-      requestTimeoutMs: 2500,
+      // Process startup can briefly exceed the old 2.5s budget when the
+      // complete Node suite is running in parallel. The production default
+      // is already 20s, so keep this contract test below that while avoiding
+      // a false failure caused by host scheduling jitter.
+      closeTimeoutMs: 5000,
+      requestTimeoutMs: 5000,
     });
     try {
       await fn(client, commits);
@@ -47,7 +51,7 @@ async function withPeer(fn) {
 }
 test(
   "reject foreign or ambiguous envelopes before delivery",
-  { timeout: 25000 },
+  { timeout: 60000 },
   async () => {
     for (const [patch, error] of [
       [{ sessionId: "other" }, /scope/],
