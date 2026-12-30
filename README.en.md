@@ -1,6 +1,6 @@
 # Agent Kernel
 
-[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![Release](https://img.shields.io/badge/release-v0.7.0-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
+[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![Release](https://img.shields.io/badge/release-v0.8.0-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
 
 [中文](README.md) · [Node Client](bindings/node/README.md) · [Host SDK](bindings/host/README.md) · [React and Vue templates](docs/product-quickstart.md) · [MIT](LICENSE)
 
@@ -8,17 +8,17 @@
 
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
-**[Source candidate v0.8.0-rc.5](docs/releases/v0.8.0-rc.5.md)** · Worker and Client 0.8.0-rc.5 with Host 0.6.0-rc.5 add [opt-in process reuse](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset. The installation examples below use stable v0.7.0.
+**[Stable v0.8.0](docs/releases/v0.8.0.md)** · The Rust Worker, Host Supervisor, Node Client, Host SDK and SDK Bridge use one version. The release adds [opt-in Rust runtime supervision](docs/runtime-pool.md) and [verified native resume](docs/host-native-resume.md). Existing native IDs without a verified scope require a new session or an explicit server-side reset.
 
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By default, Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.
 
-**Changes in rc.5** · [Queue admission](docs/workspace-service.md) rechecks order at commit. [Context storage](docs/context.md) supports paged reads, single-turn appends and incremental summaries. Back up the SQLite database and stop older writers before the first v2 write. A fresh checkout can install and verify one engine with `node scripts/install-engines.mjs --engine dsh` and `node scripts/verify-engines.mjs --engine dsh` after building the policy modules. Choose `codex`, `claude` or `all` for other deployments.
+**Changes in v0.8.0** · [Queue admission](docs/workspace-service.md) rechecks order at commit. [Context storage](docs/context.md) supports paged reads, single-turn appends and incremental summaries. Back up the SQLite database and stop older writers before the first v2 write. A fresh checkout can install and verify one engine with `node scripts/install-engines.mjs --engine dsh` and `node scripts/verify-engines.mjs --engine dsh` after building the policy modules. Choose `codex`, `claude` or `all` for other deployments.
 
 **On main** · The [Rust runtime server](docs/kernel-server.md) manages multiple engines, bounded admission, session affinity and idle eviction under one trusted configuration. Build the worker and client from the same checkout. Existing per-turn clients keep their default behavior.
 
-**Modular SDK imports** · [Subpaths and measurements](docs/sdk-entrypoints.md) · [rc.5 upgrade notes](docs/releases/v0.8.0-rc.5.md)
+**Modular SDK imports** · [Subpaths and measurements](docs/sdk-entrypoints.md) · [v0.8.0 upgrade and rollback](docs/releases/v0.8.0.md)
 
 **[Rust model gateway](bindings/gateway/README.md)** · Use Responses, Chat Completions and Messages with one protocol engine for reasoning, streaming, tools and usage. Embed it in Rust, use the in-process Node.js WebAssembly package or connect over [standard I/O](docs/gateway-stdio.md).
 
@@ -46,23 +46,23 @@ These checks use local fixtures. For application development see [Agent Bundle](
 
 ## Run a local echo
 
-Start in an empty directory on a compatible Linux x86_64 machine with Node.js 24.9+, Bash, GitHub CLI, tar and sha256sum. The [stable distribution](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) includes the worker, a Node client and a local echo process. No Rust toolchain or model credentials are required.
+Start in an empty directory on a compatible Linux x86_64 machine with Node.js 24.9+, Bash, GitHub CLI, tar and sha256sum. The [stable distribution](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0) includes the worker, Rust Host Supervisor, Node client and a local echo process. No Rust toolchain or model credentials are required.
 
 ```bash
 set -e
-WORKER=agent-kernel-0.7.0-linux-x86_64.tar.gz
-gh release download v0.7.0 --repo shiluyuan/agent-kernel \
+WORKER=agent-kernel-0.8.0-linux-x86_64.tar.gz
+gh release download v0.8.0 --repo shiluyuan/agent-kernel \
   --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
 (cd worker && sha256sum -c "$WORKER.sha256")
 tar -xzf "worker/$WORKER" -C worker
-export KERNEL_DIR="$PWD/worker/agent-kernel-0.7.0-linux-x86_64"
+export KERNEL_DIR="$PWD/worker/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
 node "$KERNEL_DIR/examples/quickstart.mjs"
 ```
 
 ```text
-agent-kernel 0.7.0
+agent-kernel 0.8.0
 Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
@@ -75,20 +75,20 @@ Keep the same shell and working directory. This release updates the Rust worker 
 
 | Component | Version | Purpose |
 | --- | --- | --- |
-| Linux worker | 0.7.0 | One process per execution |
-| Node Client | 0.7.0 | Process control, event handling, workflows and timing |
-| Host SDK | 0.5.0 | Optional session storage, request deduplication, approvals and SSE replay |
+| Linux worker | 0.8.0 | Rust worker and optional Host Supervisor |
+| Node Client | 0.8.0 | Process control, event handling, workflows and timing |
+| Host SDK | 0.8.0 | Optional session storage, request deduplication, approvals and SSE replay |
 | [UI Kit](https://github.com/shiluyuan/agent-ui-kit) | 0.24.0 | Optional React and Vue 3 templates |
 
-Download all [release assets](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.7.0) into one folder to verify the complete checksum list. The Host SDK requires the exact client version above. See the [client guide](bindings/node/README.md) for a source build.
+Download all [release assets](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0) into one folder to verify the complete checksum list. The Host SDK requires the exact client version above. See the [client guide](bindings/node/README.md) for a source build.
 
 ```bash
-gh release download v0.7.0 --repo shiluyuan/agent-kernel \
+gh release download v0.8.0 --repo shiluyuan/agent-kernel \
   --dir packages
 (cd packages && sha256sum -c SHA256SUMS)
 npm init -y >/dev/null
-npm install ./packages/shiluyuan-agent-kernel-client-0.7.0.tgz \
-  ./packages/shiluyuan-agent-host-0.5.0.tgz
+npm install ./packages/shiluyuan-agent-kernel-client-0.8.0.tgz \
+  ./packages/shiluyuan-agent-host-0.8.0.tgz
 npm ls @shiluyuan/agent-kernel-client @shiluyuan/agent-host --depth=0
 ```
 
@@ -160,4 +160,4 @@ Expect `created: true`, the echoed paragraph and `succeeded`. The second invocat
 - **Connect an engine.** Follow the [configuration guide](docs/first-run.md#配置真实引擎). Keep secrets on the server. Use an approved test account to verify replies, session continuity, cancellation and tool permissions. Live calls may incur charges.
 - **Handle uncertain writes.** Confirm the downstream [operation receipt](docs/tool-receipts.md) before repeating a write. Cancelling a run cannot undo an external transaction. For upgrades, retain the previous packages, lockfile, configuration and a consistent backup. Drain active runs and reconcile outstanding operations before switching back.
 
-[Release notes](docs/releases/v0.7.0.md) · [Source map](docs/modules.md) · [Contributing](docs/contributing.md) · [Documentation index in Chinese](docs/README.md)
+[Release notes](docs/releases/v0.8.0.md) · [Source map](docs/modules.md) · [Contributing](docs/contributing.md) · [Documentation index in Chinese](docs/README.md)

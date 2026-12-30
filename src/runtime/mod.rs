@@ -233,6 +233,13 @@ impl Pool {
         Some((pid, start))
     }
 
+    /// Stop admitting new lanes while allowing existing channels to drain.
+    /// The physical engine is shut down by `shutdown` after the multiplex host
+    /// has joined all channel tasks.
+    pub(crate) fn request_drain(&self) {
+        self.retired.send_replace(true);
+    }
+
     pub async fn shutdown(&self) -> bool {
         self.retired.send_replace(true);
         // The last lease, scheduler and host can all request shutdown. Retain

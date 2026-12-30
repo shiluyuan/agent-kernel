@@ -11,7 +11,9 @@ mod drivers;
 mod fields;
 mod mcp;
 pub use bundle::{export_bundle, normalize_bundle, normalize_grants};
-pub use drivers::{DRIVERS, DriverDescriptor, normalize_driver, normalize_registry};
+pub use drivers::{
+    DRIVERS, DriverDescriptor, harness_descriptors, normalize_driver, normalize_registry,
+};
 pub use mcp::normalize_mcp_inventory;
 
 #[derive(Clone, Copy)]
@@ -206,6 +208,22 @@ fn normalize(name: &str, input: &Value, source: Source<'_>) -> Result<Value> {
                 }
             }
         };
+    }
+    if matches!(name, "runtime" | "profile") {
+        if input.contains_key("capabilities") {
+            let alias = output["capabilities"].clone();
+            let required = output["requiredCapabilities"].clone();
+            ensure!(
+                required == json!(["stream"]) || required == alias,
+                "capabilities and requiredCapabilities conflict"
+            );
+            output["requiredCapabilities"] = alias;
+        }
+        // `capabilities` is a product-facing input alias. It must never be
+        // materialized in the canonical legacy profile when the alias was
+        // omitted, otherwise existing bundle hashes would change merely from
+        // adding the compatibility field to the schema.
+        output.as_object_mut().unwrap().remove("capabilities");
     }
     if name == "runtime" && !output["reasoningEffort"].is_null() {
         ensure!(

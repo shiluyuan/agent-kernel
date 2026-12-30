@@ -5,6 +5,7 @@ import { kernelServer } from "./kernel-server.mjs";
 import { createRuntimeManager as createRuntimeManagerImpl } from "./runtime-manager.mjs";
 export { createRuntimeProfile, runtimeProfileOptions } from "./runtime-profile.mjs";
 export { createRuntimePool } from "./runtime-pool.mjs";
+export { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
 
 /** One Rust scheduler per immutable owner, route and credential revision. */
 export function createKernelServer(options) {

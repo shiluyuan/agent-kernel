@@ -103,6 +103,16 @@ if (joint) {
   const read = (file) => JSON.parse(
     execFileSync("tar", ["-xOzf", path, prefix + "/" + file], { encoding: "utf8" }),
   );
+  // The Node runtime-supervisor facade starts this Rust Host from the release
+  // archive. Keep the binary in the archive contract so a source-tree-only
+  // supervisor cannot accidentally ship as a broken release.
+  const archiveEntries = new Set(
+    execFileSync("tar", ["-tzf", path], { encoding: "utf8" }).trim().split("\n"),
+  );
+  assert(
+    archiveEntries.has(prefix + "/bin/agent-kernel-host"),
+    "Missing Rust runtime supervisor host",
+  );
   assert.equal(read("scripts/components.json").worker, version);
   assert.deepEqual(read("bindings/node/package.json"), packages[0]);
   assert.deepEqual(read("bindings/host/package.json"), packages[1]);

@@ -5,6 +5,7 @@ import {
   createRuntimeProfile,
   runtimeProfileOptions,
 } from "../bindings/node/index.mjs";
+import { continuationSpec } from "../bindings/node/runtime-profile.mjs";
 
 test("runtime profiles freeze stable route identity and fork sessions safely", () => {
   const profile = createRuntimeProfile({
@@ -79,6 +80,29 @@ test("runtime profiles reject unstable or ambiguous identities", () => {
       }),
     TypeError,
   );
+});
+
+test("harness metadata is accepted in profiles and stays out of the Worker envelope", () => {
+  const profile = createRuntimeProfile({
+    ownerId: "team-a",
+    backend: "bridge-v1",
+    harnessRef: "opencode",
+    transport: "bridge-v1",
+    sessionStrategy: "ephemeral",
+    resumeMode: "replay",
+    capabilities: ["stream", "mcp"],
+    sessionId: "session-1",
+    workspaceRef: "project",
+    policyRef: "policy",
+  });
+  assert.equal(profile.runtimeSpec.harnessRef, "opencode");
+  assert.equal(profile.runtimeSpec.transport, "bridge-v1");
+  assert.deepEqual(profile.runtimeSpec.requiredCapabilities, ["stream", "mcp"]);
+  assert.equal(Object.hasOwn(profile.runtimeSpec, "capabilities"), false);
+  const execution = continuationSpec({ input: "continue" }, profile.runtimeSpec, []);
+  assert.equal(execution.backend, "bridge-v1");
+  for (const field of ["harnessRef", "transport", "sessionStrategy", "resumeMode"])
+    assert.equal(Object.hasOwn(execution, field), false);
 });
 
 test("client does not allow profile identity to be silently overridden", async () => {

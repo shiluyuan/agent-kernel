@@ -53,6 +53,17 @@ function routeSnapshot(route) {
   return Object.freeze(copy);
 }
 
+function physicalRouteKey(route, fields) {
+  if (!route) return null;
+  return hashCanonical([
+    route.binary,
+    route.config,
+    Object.entries(route.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    fields?.revision,
+    fields?.profile?.runtimeSpec?.backend,
+  ]);
+}
+
 // The manager keeps only callbacks and process handles. Private route values
 // and actor IDs are represented by per-instance equality keys inside Rust.
 export function createRuntimeManager({
@@ -118,17 +129,28 @@ export function createRuntimeManager({
   // Rust reserves the replacement before the first await. Release is keyed by
   // generation, so late callbacks can never free another client's reservation.
   function install(lease, fields, request, runtimeSignal, previous, resolved) {
-    const entry = { lease, request };
+    const entry = { lease, request, fields };
     handles.add(entry);
     entry.ready = (async () => {
       try {
-        if (previous) await retire(previous);
         const route = resolved ?? await resolveRoute(request, runtimeSignal);
+        entry.route = route;
+        const isolatedReplacement = !!previous &&
+          physicalRouteKey(previous.route, previous.fields) !== physicalRouteKey(route, fields);
+        // A same-generation continuation can reuse the resident physical
+        // lane. Retire that idle client before opening its next turn. Route
+        // changes use the isolated two-phase path below and keep the old
+        // generation alive until the replacement is accepted.
+        if (previous && !isolatedReplacement) await retire(previous);
         step("check", [lease, runtimeSignal.aborted]);
         const options = { ...request };
         for (const key of wire().reserved) delete options[key];
         const client = await createClient({
           ...options, ...route, runtimePool: pool, runtimeProfile: fields.profile, runtimeSignal,
+          // Same physical Worker routes can reuse the existing pool lane.
+          // A changed binary/config/environment gets an isolated temporary
+          // child so the previous generation remains usable until acceptance.
+          runtimeReplacement: isolatedReplacement,
         });
         if (typeof client?.close !== "function") throw TypeError("createClient must return a KernelClient");
         entry.client = client;
@@ -203,6 +225,11 @@ export function createRuntimeManager({
     const replacement = await install(lease, next.fields, request, signal, previous, resolved);
     try {
       await interruptible(signal, () => replacement.client.start(spec), cancelled);
+      // Keep the old generation alive until the replacement has completed
+      // admission, process/session binding and input acceptance. A failed
+      // switch therefore leaves the current runtime usable. Once accepted,
+      // retire the previous generation and release its Rust lease.
+      await retire(previous);
       return replacement;
     } catch (error) {
       await replacement.close().catch(() => {});

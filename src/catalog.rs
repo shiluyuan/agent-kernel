@@ -75,6 +75,10 @@ impl Config {
                     features.retain(|f| declared.contains(f));
                 }
                 let mut e = serde_json::json!({"backend":backend,"available":executable(&program.command),"capabilities":features,"negotiatedAtStart":backend.starts_with("acp-")});
+                let harness_id = alias.unwrap_or(backend);
+                if let Some(driver) = crate::protocol::driver(backend) {
+                    e["harness"] = driver.harness_descriptor(harness_id);
+                }
                 if let Some(name) = alias {
                     e["agentRef"] = serde_json::json!(name);
                 }
@@ -132,9 +136,23 @@ impl Config {
             .keys()
             .map(|name| json!({"name": name, "requiredCapability": "skills"}))
             .collect::<Vec<_>>();
+        let harnesses = entries
+            .iter()
+            .filter_map(|entry| entry.get("harness").cloned())
+            .fold(Vec::new(), |mut all, descriptor| {
+                let id = descriptor["harnessId"].as_str();
+                if id.is_some_and(|id| {
+                    all.iter()
+                        .all(|existing: &Value| existing["harnessId"].as_str() != Some(id))
+                }) {
+                    all.push(descriptor);
+                }
+                all
+            });
         Ok(json!({
             "catalogVersion": 1,
             "backends": entries,
+            "harnesses": harnesses,
             "tools": tools,
             "mcpServers": mcp_servers,
             "skills": skills,

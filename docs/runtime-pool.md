@@ -2,9 +2,9 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍现有的 Node 多配置进程池。
 
-候选版使用 Rust Worker 和 Node Client 0.8.0-rc.5、Host 0.6.0-rc.5。三个组件需配套使用。稳定版 v0.7.0 没有这套池协议。
+稳定版使用 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 0.8.0。三个运行组件需配套使用。`createRuntimeSupervisorPool` 是 Rust Supervisor 的显式入口，旧的 `createRuntimePool` 仍保留兼容行为。
 
-**进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。
+**进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。默认不传 `runtimePool`，每轮仍启动独立 worker。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。Supervisor 目前优先用于 `shared` 与 `session` 可复用路由。`ephemeral`、每执行凭据和产品级动态回调继续走兼容 Pool，避免把不支持的能力伪装成可复用会话。
 
 ## 三种引擎如何运行
 
@@ -30,7 +30,20 @@ export KERNEL_BIN="$PWD/target/release/agent-kernel"
 node test/runtime-pool-native.mjs
 ```
 
-最后一行使用真实引擎和本地固定响应，无需模型密钥。下面给出服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
+最后一行使用真实引擎和本地固定响应，无需模型密钥。需要把通用运行管理下沉到 Rust 时，使用同一发行包中的 Host binary：
+
+```js
+import { createKernelClient, createRuntimeSupervisorPool } from "@shiluyuan/agent-kernel-client";
+
+const runtimePool = createRuntimeSupervisorPool({
+  distribution: process.env.KERNEL_DIR,
+  hostBinary: `${process.env.KERNEL_DIR}/bin/agent-kernel-host`,
+  maxSessions: 32,
+  maxActive: 8,
+});
+```
+
+应用仍需把产品任务、Bot、审批、工具和产物保留在 Host 或 Ark。Supervisor 不读取产品登录态，也不替代业务数据库。下面给出兼容 Node Pool 的服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
 
 ```js
 import { createRuntimePool, createKernelClient } from "./bindings/node/index.mjs"

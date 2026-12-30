@@ -99,9 +99,18 @@ impl WorkerConnection {
             binary.is_absolute() && config.is_absolute(),
             "absolute Worker and config paths required"
         );
+        // The supervisor speaks the multiplexed channel envelope used by the
+        // `serve --pool` host. `server --stdio` is the single-lane protocol
+        // and would leave the shared WorkerConnection waiting for a channel
+        // response forever.
         let mut child = tokio::process::Command::new(binary)
-            .args(["server", "--stdio", "--config"])
+            .args(["serve", "--stdio", "--config"])
             .arg(config)
+            // The Kernel pool contract caps shared runtime concurrency at 32.
+            // Host admission remains independently configurable above that
+            // limit, while this process advertises the maximum valid Worker
+            // capacity and multiplexes additional profiles across processes.
+            .args(["--pool", "shared", "--capacity", "32"])
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .kill_on_drop(true)
@@ -340,6 +349,14 @@ impl Rpc {
             let id = frame["id"].as_str().context("missing id")?;
             if let Some(tx) = self.wait.lock().unwrap().remove(id) {
                 let _ = tx.send(self.packet(frame)?);
+            } else {
+                // A supervisor proxy uses `LaneSender::send` for requests and
+                // receives their replies through the lane stream. Preserve
+                // unmatched response frames instead of dropping them. Normal
+                // typed requests still take the `wait` branch above.
+                self.tx
+                    .try_send(self.packet(frame)?)
+                    .map_err(|_| anyhow!("lane stalled"))?;
             }
             return Ok(());
         }

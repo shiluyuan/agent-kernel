@@ -140,6 +140,96 @@ impl DriverDescriptor {
         }
         result
     }
+
+    /// Stable transport metadata for products that need to distinguish a
+    /// Harness from the legacy backend field. The backend remains in the
+    /// descriptor as a compatibility alias and is still the worker's
+    /// authorization key.
+    pub fn transport(&self) -> &'static str {
+        match self.backend {
+            "codex" => "codex-native",
+            "claude" | "dsh" => "sdk-node",
+            "acp-v1" | "acp-v2" => "acp",
+            "bridge-v1" => "bridge-v1",
+            _ => "remote-http",
+        }
+    }
+
+    pub fn model_protocols(&self) -> &'static [&'static str] {
+        match self.backend {
+            "codex" | "dsh" => &["responses"],
+            "claude" => &["messages"],
+            "acp-v1" | "acp-v2" => &["acp"],
+            "bridge-v1" => &["bridge-v1"],
+            _ => &[],
+        }
+    }
+
+    pub fn health_probe(&self) -> &'static str {
+        match self.backend {
+            "codex" | "claude" | "dsh" => "executable",
+            "acp-v1" | "acp-v2" => "acp",
+            "bridge-v1" => "bridge",
+            _ => "transport",
+        }
+    }
+
+    pub fn sandbox_requirements(&self) -> &'static [&'static str] {
+        match self.backend {
+            "codex" | "claude" | "dsh" => &["process-group"],
+            _ => &[],
+        }
+    }
+
+    /// Full descriptor capabilities. This is deliberately broader than the
+    /// host registry projection used by v1 policy checks.
+    pub fn descriptor_capabilities(&self) -> Vec<&'static str> {
+        let mut result = self.native.to_vec();
+        let add = |items: &mut Vec<&'static str>, value| {
+            if !items.contains(&value) {
+                items.push(value);
+            }
+        };
+        if self.adapters.contains(&"host-mcp") {
+            add(&mut result, "callback-tools");
+        }
+        if self.adapters.contains(&"instructions") {
+            add(&mut result, "skills");
+        }
+        if self.resume == "replay" {
+            add(&mut result, "replay-resume");
+        }
+        add(&mut result, "cancel");
+        result
+    }
+
+    /// Return the product-facing descriptor while retaining legacy backend
+    /// fields. `harness_id` is an agentRef for ACP/bridge entries and the
+    /// backend name for built-in entries.
+    pub fn harness_descriptor(&self, harness_id: &str) -> Value {
+        json!({
+            "harnessId": harness_id,
+            "transport": self.transport(),
+            "version": 1,
+            "sessionStrategy": self.session_strategy,
+            "resumeMode": self.resume,
+            "capabilities": self.descriptor_capabilities(),
+            "modelProtocols": self.model_protocols(),
+            "healthProbe": self.health_probe(),
+            "testedVersions": Vec::<String>::new(),
+            "sandboxRequirements": self.sandbox_requirements(),
+            // Compatibility aliases for v1 callers.
+            "backend": self.backend,
+            "resume": self.resume,
+        })
+    }
+}
+
+pub fn harness_descriptors() -> Vec<Value> {
+    DRIVERS
+        .iter()
+        .map(|driver| driver.harness_descriptor(driver.backend))
+        .collect()
 }
 
 pub(super) static BACKENDS: LazyLock<Vec<String>> =

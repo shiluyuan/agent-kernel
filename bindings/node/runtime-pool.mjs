@@ -64,6 +64,7 @@ async function describe(request, step) {
     runtimeRevision: revision,
     runtimeSpec,
     runtimeSignal: signal,
+    runtimeReplacement: replacement = false,
   } = request;
   identity(owner);
   if (actor != null) identity(actor);
@@ -103,6 +104,7 @@ async function describe(request, step) {
     keys: [mode, digest(owner), digest([owner, session]), key],
     configHash, mode, signal, engine, env, path, bin, capacity,
     executionMs: workerExecutionMs(cfg.timeoutSeconds),
+    replacement: replacement === true,
     check(spec) {
       if (projection(stableSpec(spec), false) !== full)
         throw error("RUNTIME_SCOPE_MISMATCH");
@@ -393,6 +395,20 @@ export function createRuntimePool(options = {}) {
     async [connect](request) {
       const route = await prepare(request);
       if (route.signal?.aborted) throw error("RUNTIME_CANCELLED");
+      // A Harness switch is admitted in two phases. Keep the old channel
+      // alive while a fresh, isolated Worker proves process binding and input
+      // acceptance. The temporary child is deliberately outside the shared
+      // scheduler so maxWorkers=1 cannot deadlock a replacement behind the
+      // generation it is replacing. KernelClient.close() still owns its
+      // complete lifecycle and closes the child on success or rollback.
+      if (route.replacement) {
+        if (config.init?.[3] === 0)
+          throw Object.assign(error("RUNTIME_BUSY"), { reason: "overflow", waitMs: 0 });
+        verifyRevision(route);
+        const child = spawnWorker(route.bin, route.path, route.env);
+        child.once("error", () => {});
+        return Object.assign(child, { check: route.check, executionMs: route.executionMs });
+      }
       const { promise, resolve, reject } = Promise.withResolvers();
       const ticket = step("submit", [now(), ...route.keys]);
       function settle(e, lane) {

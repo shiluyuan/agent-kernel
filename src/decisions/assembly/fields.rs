@@ -46,6 +46,13 @@ pub(super) fn fields(name: &str) -> &'static [(&'static str, Rule)] {
         ],
         "profile" => &[
             ("backend", Backend),
+            ("transport", Optional(64)),
+            ("harnessRef", Optional(512)),
+            (
+                "sessionStrategy",
+                Choice(&["shared", "session", "ephemeral"]),
+            ),
+            ("resumeMode", Choice(&["native", "none", "replay"])),
             ("agentRef", Optional(256)),
             ("workspaceRef", Text(256)),
             ("policyRef", Text(256)),
@@ -56,9 +63,20 @@ pub(super) fn fields(name: &str) -> &'static [(&'static str, Rule)] {
             ("reasoningEffort", Optional(256)),
             ("modeId", Optional(256)),
             ("requiredCapabilities", List(&["stream"])),
+            ("capabilities", List(&[])),
         ],
         "runtime" => &[
             ("backend", Backend),
+            // Harness metadata is descriptive and transport-neutral. Rust
+            // validates the values here while the Worker receives only the
+            // legacy execution fields after continuation projection.
+            ("transport", Optional(64)),
+            ("harnessRef", Optional(512)),
+            (
+                "sessionStrategy",
+                Choice(&["shared", "session", "ephemeral"]),
+            ),
+            ("resumeMode", Choice(&["native", "none", "replay"])),
             ("sessionId", Text(512)),
             ("agentRef", Optional(512)),
             ("workspaceRef", Text(512)),
@@ -74,6 +92,9 @@ pub(super) fn fields(name: &str) -> &'static [(&'static str, Rule)] {
             ("extensions", List(&[])),
             ("extensionRevision", Revision),
             ("requiredCapabilities", List(&["stream"])),
+            // Product-facing alias. Normalization folds this into
+            // requiredCapabilities so the Worker keeps one canonical field.
+            ("capabilities", List(&[])),
             ("tools", Rows("tool", 256)),
         ],
         "resource" => &[

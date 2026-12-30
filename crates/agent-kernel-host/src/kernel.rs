@@ -194,6 +194,7 @@ impl NativeKernel {
     /// shorter [`workflow`](Self::workflow) helper covers the common fixed DAG
     /// path while this method keeps the full Rust scheduler surface available
     /// to native Hosts.
+    #[allow(clippy::too_many_arguments)]
     pub fn workflow_with_options(
         &self,
         steps: Vec<Step>,

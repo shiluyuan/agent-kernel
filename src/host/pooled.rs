@@ -142,14 +142,17 @@ where
             ensure!(uuid::Uuid::try_parse(id).is_ok(), "invalid channel");
             // Management requests never consume execution lanes. Older servers
             // ignore unknown non-initialize envelopes on a fresh channel.
-            if frame.is_null()
-                && !channels.contains_key(id)
-                && let Target::Server(manager) = &pool
-            {
+            if frame.is_null() && !channels.contains_key(id) {
                 if packet["drain"] == true {
-                    manager.request_drain();
+                    match &pool {
+                        Target::Server(manager) => manager.request_drain(),
+                        Target::Fixed(pool) => pool.request_drain(),
+                    }
                     continue;
                 }
+                let Target::Server(manager) = &pool else {
+                    continue;
+                };
                 if packet["stats"] != true {
                     continue;
                 }

@@ -1,5 +1,6 @@
 export * from "./client.mjs";
 export * from "./server.mjs";
+export { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
 export {
   exportAgentBundle,
   hashAgentBundle,
@@ -23,8 +24,10 @@ export {
 } from "./mcp-snapshot.mjs";
 export {
   builtinDrivers,
+  builtinHarnesses,
   createCanonicalEventLog,
   createDriverRegistry,
+  createHarnessRegistry,
 } from "./driver-spi.mjs";
 export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
 export * from "./workflow.mjs";

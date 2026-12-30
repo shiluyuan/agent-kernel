@@ -1,5 +1,5 @@
 export {
-  createKernelServer, createRuntimeManager, createRuntimePool,
+  createKernelServer, createRuntimeManager, createRuntimePool, createRuntimeSupervisorPool,
   createRuntimeProfile, runtimeProfileOptions,
 } from "./index.js";
 export type {

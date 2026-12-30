@@ -503,20 +503,22 @@ test("cancellation and close detach a stalled route resolver without leaking res
     assert.equal(closes, 1);
   });
 
-test("switch reserves exactly one slot until the previous generation has closed", async () => {
+test("switch keeps the previous generation until replacement input is accepted", async () => {
   const entered = Promise.withResolvers(), gate = Promise.withResolvers(), events = [];
   const manager = createRuntimeManager({
     runtimePool: fakePool(), binary: "/kernel", config: "/config", maxSessions: 1,
     createClient({ runtimeProfile: { revision } }) {
       events.push("open " + revision);
       return {
-        start() { events.push("start " + revision); },
+        start() {
+          events.push("start " + revision);
+          if (revision === "rev-2") {
+            entered.resolve();
+            return gate.promise;
+          }
+        },
         async close() {
           events.push("close " + revision);
-          if (revision === "rev-1") {
-            entered.resolve();
-            await gate.promise;
-          }
         },
       };
     },
@@ -525,18 +527,18 @@ test("switch reserves exactly one slot until the previous generation has closed"
   const options = { profile: profile("s", "rev-2"), history: [], start: { input: "go" } };
   const switching = manager.switch(first, options);
   await entered.promise;
-  assert.equal(manager.stats().opening, 1);
-  assert.deepEqual(events, ["open rev-1", "close rev-1"]);
+  assert.deepEqual(events, ["open rev-1", "open rev-2", "start rev-2"]);
   await assert.rejects(manager.open({ profile: options.profile }), { code: "RUNTIME_SESSION_BUSY" });
   await assert.rejects(manager.open({ profile: profile("other") }), { code: "RUNTIME_MANAGER_LIMIT" });
   gate.resolve();
   const next = await switching;
+  assert.deepEqual(events, ["open rev-1", "open rev-2", "start rev-2", "close rev-1"]);
   await Promise.all([manager.release(first), first.client.close(), first.close()]);
   await assert.rejects(manager.switch(first, options), { code: "RUNTIME_UNKNOWN_LEASE" });
   assert.equal(manager.stats().active, 1);
   await Promise.all([manager.release(next), next.close(), manager.close()]);
   assert.equal(manager.stats().sessions, 0);
-  assert.deepEqual(events, ["open rev-1", "close rev-1", "open rev-2", "start rev-2", "close rev-2"]);
+  assert.deepEqual(events, ["open rev-1", "open rev-2", "start rev-2", "close rev-1", "close rev-2"]);
 });
 
 test("releasing a previewing lease cancels the switch and ignores a late preflight", async () => {

@@ -70,7 +70,13 @@ const profiles = new WeakMap();
 export function continuationSpec(start, route, history) {
   const spec = { ...start, history };
   for (const key of runtimeFields()) delete spec[key];
-  return { ...spec, ...route };
+  // Harness metadata selects the adapter but is not part of the Worker v1
+  // execution envelope. Keep it in the immutable profile and route resolver,
+  // while forwarding only fields understood by `run.start`.
+  const execution = { ...route };
+  for (const key of ["transport", "harnessRef", "sessionStrategy", "resumeMode"])
+    delete execution[key];
+  return { ...spec, ...execution };
 }
 
 export function createRuntimeProfile(input = {}) {

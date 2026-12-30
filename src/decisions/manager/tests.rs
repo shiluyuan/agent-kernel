@@ -51,9 +51,10 @@ fn rollback_and_retirement_are_scoped_to_the_exact_generation() {
     manager.rollback(&stale);
     assert_eq!(manager.commit(&stale, false), Err(UNKNOWN));
     manager.commit(&next, false).unwrap();
-    manager.retire(&next);
-    manager.release(&next);
-    assert_eq!(manager.opening(&next, false, true), Err(UNKNOWN));
+    // A replacement may complete admission while the previous generation is
+    // still draining. The old release remains fenced to its own generation.
+    manager.opening(&next, false, false).unwrap();
+    manager.opening(&next, false, true).unwrap();
     assert_eq!(
         manager.open(target.clone(), false),
         Err("RUNTIME_SESSION_BUSY")
@@ -63,11 +64,11 @@ fn rollback_and_retirement_are_scoped_to_the_exact_generation() {
         Err("RUNTIME_MANAGER_LIMIT")
     );
     manager.release(&old);
-    manager.opening(&next, false, true).unwrap();
     manager.retire(&old);
     manager.release(&old);
     assert_eq!(manager.stats()["active"], 1);
     assert_eq!(manager.preview(&old, target, true, false), Err(UNKNOWN));
+    manager.retire(&next);
     manager.release(&next);
     assert_eq!(manager.stats()["sessions"], 0);
 }

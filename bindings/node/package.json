@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-kernel-client",
-  "version": "0.8.0-rc.5",
+  "version": "0.8.0",
   "description": "Node.js host client for the Agent Kernel stdio worker",
   "repository": {
     "type": "git",
@@ -21,6 +21,10 @@
     "./server": {
       "types": "./server.d.ts",
       "import": "./server.mjs"
+    },
+    "./runtime-supervisor": {
+      "types": "./server.d.ts",
+      "import": "./runtime-supervisor.mjs"
     },
     "./provider": {
       "types": "./provider.d.ts",
@@ -64,7 +68,7 @@
     }
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24.9.0"
   },
   "files": [
     "index.mjs",
@@ -84,6 +88,7 @@
     "worker-frames.mjs",
     "kernel-server.mjs",
     "runtime-pool.mjs",
+    "runtime-supervisor.mjs",
     "runtime-manager.mjs",
     "runtime-profile.mjs",
     "agent-bundle.mjs",

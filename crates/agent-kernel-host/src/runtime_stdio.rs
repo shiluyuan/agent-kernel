@@ -5,11 +5,17 @@
 //! A caller can therefore move its pool accounting to Rust without moving its
 //! product-specific HOME or event handlers into the Host protocol.
 
+use crate::client::LaneSender;
 use crate::runtime_service::{RuntimeHandle, RuntimeService};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     sync::{Mutex, mpsc},
@@ -17,9 +23,13 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const FRAME_LIMIT: usize = 64 * 1024;
+// Keep the supervisor envelope at the same limit as the Worker wire. A
+// `run.start` can legitimately carry a large context plan, and lowering the
+// limit at the Host boundary would make the Rust-owned path less capable than
+// the legacy direct Worker path.
+const FRAME_LIMIT: usize = agent_kernel::protocol::FRAME_LIMIT;
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",
     tag = "method",
@@ -31,6 +41,31 @@ enum Request {
         scope: String,
         actor: String,
         profile: String,
+    },
+    RegisterWorker {
+        profile: String,
+        binary: String,
+        config: String,
+        #[serde(default)]
+        env: HashMap<String, String>,
+    },
+    RemoveWorker {
+        profile: String,
+        #[serde(default)]
+        drain_ms: Option<u64>,
+    },
+    ChannelOpen {
+        #[serde(rename = "handleId")]
+        handle_id: String,
+    },
+    ChannelFrame {
+        #[serde(rename = "channelId")]
+        channel_id: String,
+        frame: Value,
+    },
+    ChannelClose {
+        #[serde(rename = "channelId")]
+        channel_id: String,
     },
     Ready {
         #[serde(rename = "handleId")]
@@ -46,12 +81,38 @@ enum Request {
 
 type Handles = Arc<Mutex<HashMap<String, RuntimeHandle>>>;
 
+struct Channel {
+    sender: LaneSender,
+    handle: RuntimeHandle,
+    bound: bool,
+}
+type Channels = Arc<Mutex<HashMap<String, Channel>>>;
+
+/// Remove a channel exactly once and release its Rust runtime lease.
+///
+/// Worker EOF, an explicit `channelClose`, and supervisor shutdown can all
+/// race.  Keeping the removal in one helper makes the lease release
+/// idempotent and prevents a dead channel from pinning an admission slot.
+async fn release_channel(
+    service: &Arc<RuntimeService>,
+    channels: &Channels,
+    channel_id: &str,
+) -> Result<bool> {
+    let Some(channel) = channels.lock().await.remove(channel_id) else {
+        return Ok(false);
+    };
+    channel.sender.close();
+    service.release_runtime(&channel.handle).await?;
+    Ok(true)
+}
+
 /// Serve the local runtime-pool protocol on stdin/stdout.
 pub async fn serve(args: &[String]) -> Result<()> {
     let (db, max_sessions, max_active) = parse_args(args)?;
     let store = crate::store::SqliteStore::open(db).await?;
     let service = RuntimeService::open(store, max_sessions, max_active).await?;
     let handles: Handles = Arc::new(Mutex::new(HashMap::new()));
+    let channels: Channels = Arc::new(Mutex::new(HashMap::new()));
     let mut input = BufReader::new(tokio::io::stdin());
     let (out, mut output) = mpsc::channel::<Vec<u8>>(64);
     let writer = tokio::spawn(async move {
@@ -87,9 +148,10 @@ pub async fn serve(args: &[String]) -> Result<()> {
         let request: Request = serde_json::from_value(payload).context("INVALID_REQUEST")?;
         let service = service.clone();
         let handles = handles.clone();
+        let channels = channels.clone();
         let out = out.clone();
         tasks.spawn(async move {
-            let response = match dispatch(&service, &handles, request).await {
+            let response = match dispatch(&service, &handles, &channels, &out, request).await {
                 Ok(result) => json!({"id":id,"result":result}),
                 Err(error) => json!({"id":id,"error":{"code":error_code(&error)}}),
             };
@@ -113,6 +175,16 @@ pub async fn serve(args: &[String]) -> Result<()> {
     for handle in leaked {
         service.release_runtime(&handle).await?;
     }
+    let leaked = channels
+        .lock()
+        .await
+        .drain()
+        .map(|(_, channel)| channel)
+        .collect::<Vec<_>>();
+    for channel in leaked {
+        channel.sender.close();
+        service.release_runtime(&channel.handle).await?;
+    }
     drop(out);
     writer.await??;
     service.close().await
@@ -121,6 +193,8 @@ pub async fn serve(args: &[String]) -> Result<()> {
 async fn dispatch(
     service: &Arc<RuntimeService>,
     handles: &Handles,
+    channels: &Channels,
+    out: &mpsc::Sender<Vec<u8>>,
     request: Request,
 ) -> Result<Value> {
     match request {
@@ -133,6 +207,105 @@ async fn dispatch(
             let handle_id = Uuid::new_v4().to_string();
             handles.lock().await.insert(handle_id.clone(), handle);
             Ok(json!({"handleId":handle_id,"ready":false,"profile":profile}))
+        }
+        Request::RegisterWorker {
+            profile,
+            binary,
+            config,
+            env,
+        } => {
+            ensure!(
+                !profile.is_empty() && profile.len() <= 256,
+                "invalid profile"
+            );
+            let env = env.into_iter().collect::<Vec<_>>();
+            service
+                .spawn_worker(&profile, Path::new(&binary), Path::new(&config), &env)
+                .await?;
+            Ok(json!({"registered":true,"profile":profile}))
+        }
+        Request::RemoveWorker { profile, drain_ms } => {
+            let limit = Duration::from_millis(drain_ms.unwrap_or(20_000).clamp(1, 120_000));
+            service.remove_worker(&profile, limit).await?;
+            Ok(json!({"removed":true,"profile":profile}))
+        }
+        Request::ChannelOpen { handle_id } => {
+            let handle = handles
+                .lock()
+                .await
+                .remove(&handle_id)
+                .context("RUNTIME_UNKNOWN_LEASE")?;
+            match service.open_channel(&handle).await {
+                Ok(mut lane) => {
+                    let sender = lane.sender();
+                    let channel_id = Uuid::new_v4().to_string();
+                    let output = out.clone();
+                    let channel = channel_id.clone();
+                    let service_for_close = service.clone();
+                    let channels_for_close = channels.clone();
+                    // Publish the channel before polling the Worker. A fast
+                    // Worker can close immediately after `open`, and the
+                    // output task must still find the entry to release its
+                    // lease exactly once.
+                    channels.lock().await.insert(
+                        channel_id.clone(),
+                        Channel {
+                            sender,
+                            handle,
+                            bound: false,
+                        },
+                    );
+                    tokio::spawn(async move {
+                        while let Some(frame) = lane.next_frame().await {
+                            let mut bytes =
+                                match serde_json::to_vec(&json!({"channel":channel,"frame":frame}))
+                                {
+                                    Ok(bytes) => bytes,
+                                    Err(_) => break,
+                                };
+                            bytes.push(b'\n');
+                            if output.send(bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                        // The Worker may close a lane without receiving the
+                        // caller's `channelClose` (crash, restart, or a
+                        // normal terminal close). Release the lease here so
+                        // pending admission cannot remain blocked forever.
+                        let _ = release_channel(&service_for_close, &channels_for_close, &channel)
+                            .await;
+                        if let Ok(mut bytes) =
+                            serde_json::to_vec(&json!({"channel":channel,"closed":true}))
+                        {
+                            bytes.push(b'\n');
+                            let _ = output.send(bytes).await;
+                        }
+                    });
+                    Ok(json!({"channelId":channel_id,"hostInitialized":true}))
+                }
+                Err(error) => {
+                    handles.lock().await.insert(handle_id, handle);
+                    Err(error)
+                }
+            }
+        }
+        Request::ChannelFrame { channel_id, frame } => {
+            let mut channels = channels.lock().await;
+            let channel = channels
+                .get_mut(&channel_id)
+                .context("RUNTIME_UNKNOWN_CHANNEL")?;
+            if frame["method"] == "run.start" && !channel.bound {
+                channel.sender.bind_spec(&frame["params"])?;
+                channel.bound = true;
+            }
+            channel.sender.send(frame)?;
+            Ok(json!({"sent":true}))
+        }
+        Request::ChannelClose { channel_id } => {
+            // Closing is deliberately idempotent.  A Worker EOF can release
+            // the channel just before the caller sends its final close.
+            release_channel(service, channels, &channel_id).await?;
+            Ok(json!({"closed":true}))
         }
         Request::Ready { handle_id } => {
             let handles = handles.lock().await;
@@ -151,6 +324,25 @@ async fn dispatch(
         }
         Request::Stats => Ok(service.stats()),
         Request::Close => {
+            let handles = handles
+                .lock()
+                .await
+                .drain()
+                .map(|(_, handle)| handle)
+                .collect::<Vec<_>>();
+            for handle in handles {
+                service.release_runtime(&handle).await?;
+            }
+            let channels = channels
+                .lock()
+                .await
+                .drain()
+                .map(|(_, channel)| channel)
+                .collect::<Vec<_>>();
+            for channel in channels {
+                channel.sender.close();
+                service.release_runtime(&channel.handle).await?;
+            }
             service.close().await?;
             Ok(json!({"closed":true}))
         }
@@ -187,4 +379,39 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, usize, usize)> {
     ensure!((1..=65_536).contains(&max_sessions), "invalid max sessions");
     ensure!((1..=65_536).contains(&max_active), "invalid max active");
     Ok((db, max_sessions, max_active))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_worker_registration_and_channel_requests() -> Result<()> {
+        let register: Request = serde_json::from_value(json!({
+            "method":"registerWorker",
+            "params": {
+                "profile":"dsh-default",
+                "binary":"/opt/kernel/bin/agent-kernel",
+                "config":"/opt/kernel/dsh.json",
+                "env":{"HOME":"/tmp/kernel"}
+            }
+        }))?;
+        assert!(matches!(register, Request::RegisterWorker { .. }));
+        let frame: Request = serde_json::from_value(json!({
+            "method":"channelFrame",
+            "params":{"channelId":"channel-1","frame":{"jsonrpc":"2.0"}}
+        }))?;
+        assert!(matches!(frame, Request::ChannelFrame { .. }));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_unknown_supervisor_fields() {
+        let error = serde_json::from_value::<Request>(json!({
+            "method":"channelOpen",
+            "params":{"handleId":"h","unexpected":true}
+        }))
+        .expect_err("strict supervisor protocol");
+        assert!(error.to_string().contains("unknown field"));
+    }
 }

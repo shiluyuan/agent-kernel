@@ -44,6 +44,21 @@ export type EvidenceKind = "test" | "lint" | "review" | "security" | "diff" | "m
 export type EvidenceStatus = "pending" | "passed" | "failed" | "unknown";
 export type DriverSessionStrategy = "shared" | "session" | "ephemeral";
 export type DriverResumeMode = "native" | "none" | "replay";
+export interface HarnessDescriptor {
+  harnessId: string;
+  transport: string;
+  version: number;
+  sessionStrategy: string;
+  resumeMode: string;
+  capabilities: readonly string[];
+  modelProtocols: readonly string[];
+  healthProbe: string;
+  testedVersions: readonly string[];
+  sandboxRequirements: readonly string[];
+  backend?: Backend;
+  resume?: DriverResumeMode;
+}
+export const harnesses: readonly HarnessDescriptor[];
 export type ContextPlan = {
   actorId: string;
   bindingRevision: string;

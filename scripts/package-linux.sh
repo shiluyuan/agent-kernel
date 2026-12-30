@@ -7,8 +7,14 @@ out=${1:-"$root/target/packages"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cargo build --locked --release
+# The Rust Host owns the runtime supervisor used by the Node facade. It is a
+# separate Cargo package, so build it explicitly and ship it beside the Worker.
+# Keep the target-dir calculation compatible with both the default per-package
+# target directory and callers that set CARGO_TARGET_DIR for reproducible CI.
+cargo build --manifest-path crates/agent-kernel-host/Cargo.toml --locked --release
 node scripts/build-policy.mjs
 binary=${CARGO_TARGET_DIR:-target}/release/agent-kernel
+host_binary=${CARGO_TARGET_DIR:-crates/agent-kernel-host/target}/release/agent-kernel-host
 version=$("$binary" --version | cut -d' ' -f2)
 name="agent-kernel-$version-linux-$(uname -m)"
 stage=$(mktemp -d)
@@ -16,6 +22,7 @@ trap 'rm -rf "$stage"' EXIT
 base="$stage/$name"
 mkdir -p "$base/bin" "$base/scripts" "$base/bridges/sdk-node" "$base/bridges/codex-cli" "$base/bindings/node" "$base/docs" "$base/examples"
 install -m 755 "$binary" "$base/bin/agent-kernel"
+install -m 755 "$host_binary" "$base/bin/agent-kernel-host"
 cp README.md LICENSE "$base/"
 cp scripts/verify-engines.mjs scripts/install-engines.mjs scripts/engine-selection.mjs scripts/component-versions.mjs "$base/scripts/"
 # Pin the built worker and client separately. The target needs neither Cargo nor source.

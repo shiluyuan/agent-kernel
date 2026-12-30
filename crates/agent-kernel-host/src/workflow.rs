@@ -100,6 +100,7 @@ impl WorkflowService {
         self.resume_with_options(id, steps, limits, 0, checkpoint, concurrency, true, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn resume_with_options(
         &self,
         id: impl Into<String>,
@@ -342,7 +343,7 @@ mod tests {
                 .is_err()
         );
         assert!(service.advance("missing", 0).is_err());
-        assert!(service.remove("missing")? == false);
+        assert!(!service.remove("missing")?);
         Ok(())
     }
 

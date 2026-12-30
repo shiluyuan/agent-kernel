@@ -1,12 +1,15 @@
 # 接入与发布验证
 
-[联合候选版 v0.8.0-rc.5](releases/v0.8.0-rc.5.md) · [按需接入](sdk-entrypoints.md)
+[稳定版 v0.8.0](releases/v0.8.0.md) · [按需接入](sdk-entrypoints.md)
+[历史候选版 v0.8.0-rc.5](releases/v0.8.0-rc.5.md)
 
 [稳定版 v0.7.0](releases/v0.7.0.md) · [首次运行](first-run.md) · [历史引擎基线](engines-0.6.4.md) · [源码模块](modules.md)
 
 ## 当前发布范围
 
-v0.7.0 提供 Linux x86_64 Rust worker 及 Node Client 0.7.0、Host SDK 0.5.0。三个安装归档共用一份 SHA256SUMS，Linux 归档另有单文件校验。按[下载与核验](releases/v0.7.0.md#下载与核验)使用同一版本的附件，按[部署版本核对](product-quickstart.md#核对部署版本)检查宿主实际加载的客户端。
+v0.8.0 提供 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 的配套稳定版本。Linux x86_64 归档包含 `bin/agent-kernel` 与 `bin/agent-kernel-host`，两个 Node tarball 与归档使用同一份 SHA256SUMS。Runtime Supervisor 通过 Node 的显式入口启用，旧的 Node Runtime Pool 仍作为兼容路径保留。
+
+v0.7.0 是上一代稳定版本。升级到 v0.8.0 前，按[升级与回退](releases/v0.8.0.md#升级与回滚)保留数据库、锁文件和旧归档。
 
 重点复验会话隔离、回执幂等、上下文授权、修订与分支、部分交付和工具对账。具体操作见[工作区服务](workspace-service.md)与[交付验证](workspace-supervisor.md)。本地模型和回显测试均无法替代目标账号的额度、权限及原生引擎部署检查。
 

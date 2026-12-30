@@ -266,6 +266,22 @@ export interface RuntimePool {
   close(): Promise<void>;
 }
 export function createRuntimePool(options?: RuntimePoolOptions): RuntimePool;
+export interface RuntimeSupervisorOptions {
+  distribution: string;
+  hostBinary?: string;
+  db?: string;
+  env?: Record<string, string | undefined>;
+  maxSessions?: number;
+  maxActive?: number;
+}
+export interface RuntimeSupervisorPool {
+  open(request: Record<string, unknown>): Promise<unknown>;
+  stats(): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
+}
+export function createRuntimeSupervisorPool(
+  options: RuntimeSupervisorOptions,
+): RuntimeSupervisorPool;
 export interface KernelServerOptions extends Omit<RuntimePoolOptions, "modes" | "maxPerOwner"> {
   binary: string;
   config: string;
@@ -396,12 +412,18 @@ type RouteFields = Pick<Execution,
 interface RuntimeProfileFields extends RouteFields {
   /** Provider-neutral thinking budget mapped by the selected model gateway. */
   reasoningEffort?: string;
+  /** Harness transport metadata validated by the Rust assembly policy. */
+  transport?: HarnessTransport;
+  harnessRef?: string;
+  sessionStrategy?: "shared" | "session" | "ephemeral";
+  resumeMode?: "native" | "none" | "replay";
   skills: string[];
   extensions: string[];
   requiredCapabilities: string[];
 }
 export interface RuntimeProfileInput extends RouteFields, Partial<Pick<RuntimeProfileFields,
-  "skills" | "extensions" | "requiredCapabilities" | "reasoningEffort"
+  "skills" | "extensions" | "requiredCapabilities" | "reasoningEffort" |
+  "transport" | "harnessRef" | "sessionStrategy" | "resumeMode"
 >> {
   ownerId: string;
   actorId?: string;
@@ -649,6 +671,32 @@ export interface DriverRegistry {
 }
 export const builtinDrivers: readonly DriverSpec[];
 export function createDriverRegistry(options?: { drivers?: readonly DriverSpec[] }): DriverRegistry;
+export type HarnessTransport = "codex-native" | "sdk-node" | "acp" | "bridge-v1" | "remote-http" | string;
+export interface HarnessDescriptor {
+  harnessId: string;
+  transport: HarnessTransport;
+  version: number;
+  sessionStrategy: string;
+  resumeMode: string;
+  capabilities: readonly string[];
+  modelProtocols: readonly string[];
+  healthProbe: string;
+  testedVersions: readonly string[];
+  sandboxRequirements: readonly string[];
+  backend?: DriverBackend;
+  resume?: DriverResumeMode;
+}
+export interface HarnessRegistry {
+  get(harnessId: string): HarnessDescriptor | null;
+  supports(harnessId: string, capability: string): boolean;
+  list(): readonly HarnessDescriptor[];
+  snapshot(): { kind: "agent-kernel.harness-registry"; version: 1; harnesses: readonly HarnessDescriptor[] };
+}
+export const builtinHarnesses: readonly HarnessDescriptor[];
+export function createHarnessRegistry(options?: {
+  harnesses?: readonly HarnessDescriptor[];
+  catalog?: { harnesses?: readonly HarnessDescriptor[]; backends?: readonly { harness?: HarnessDescriptor }[] };
+}): HarnessRegistry;
 export interface CanonicalEventLogSnapshot {
   kind: "agent-kernel.canonical-event-log";
   version: 1;
@@ -781,6 +829,8 @@ export interface KernelClientOptions {
   runtimeActorId?: string;
   runtimeRevision?: string;
   runtimeSignal?: AbortSignal;
+  /** Internal two-phase Harness switch admission. */
+  runtimeReplacement?: boolean;
   runtimeSpec?: Omit<
     Execution,
     "executionId" | "runId" | "epoch" | "input" | "nativeSessionId"

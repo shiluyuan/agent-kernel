@@ -94,6 +94,176 @@ export const drivers = freeze([
     ]
   }
 ]);
+export const harnesses = freeze([
+  {
+    "harnessId": "codex",
+    "transport": "codex-native",
+    "version": 1,
+    "sessionStrategy": "shared",
+    "resumeMode": "native",
+    "capabilities": [
+      "approval",
+      "interaction",
+      "native-resume",
+      "system-prompt",
+      "steer",
+      "prompt-injection",
+      "image-input",
+      "file-diffs",
+      "terminal-output",
+      "skills",
+      "callback-tools",
+      "mcp",
+      "stream",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "responses"
+    ],
+    "healthProbe": "executable",
+    "testedVersions": [],
+    "sandboxRequirements": [
+      "process-group"
+    ],
+    "backend": "codex",
+    "resume": "native"
+  },
+  {
+    "harnessId": "claude",
+    "transport": "sdk-node",
+    "version": 1,
+    "sessionStrategy": "session",
+    "resumeMode": "native",
+    "capabilities": [
+      "image-input",
+      "approval",
+      "native-resume",
+      "system-prompt",
+      "prompt-injection",
+      "mcp",
+      "stream",
+      "callback-tools",
+      "skills",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "messages"
+    ],
+    "healthProbe": "executable",
+    "testedVersions": [],
+    "sandboxRequirements": [
+      "process-group"
+    ],
+    "backend": "claude",
+    "resume": "native"
+  },
+  {
+    "harnessId": "dsh",
+    "transport": "sdk-node",
+    "version": 1,
+    "sessionStrategy": "shared",
+    "resumeMode": "native",
+    "capabilities": [
+      "mcp",
+      "image-input",
+      "native-resume",
+      "interaction",
+      "system-prompt",
+      "prompt-injection",
+      "callback-tools",
+      "stream",
+      "skills",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "responses"
+    ],
+    "healthProbe": "executable",
+    "testedVersions": [],
+    "sandboxRequirements": [
+      "process-group"
+    ],
+    "backend": "dsh",
+    "resume": "native"
+  },
+  {
+    "harnessId": "acp-v1",
+    "transport": "acp",
+    "version": 1,
+    "sessionStrategy": "ephemeral",
+    "resumeMode": "native",
+    "capabilities": [
+      "session-options",
+      "image-input",
+      "file-diffs",
+      "approval",
+      "native-resume",
+      "mcp",
+      "stream",
+      "callback-tools",
+      "skills",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "acp"
+    ],
+    "healthProbe": "acp",
+    "testedVersions": [],
+    "sandboxRequirements": [],
+    "backend": "acp-v1",
+    "resume": "native"
+  },
+  {
+    "harnessId": "acp-v2",
+    "transport": "acp",
+    "version": 1,
+    "sessionStrategy": "ephemeral",
+    "resumeMode": "none",
+    "capabilities": [
+      "stream",
+      "skills",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "acp"
+    ],
+    "healthProbe": "acp",
+    "testedVersions": [],
+    "sandboxRequirements": [],
+    "backend": "acp-v2",
+    "resume": "none"
+  },
+  {
+    "harnessId": "bridge-v1",
+    "transport": "bridge-v1",
+    "version": 1,
+    "sessionStrategy": "ephemeral",
+    "resumeMode": "replay",
+    "capabilities": [
+      "stream",
+      "native-resume",
+      "interaction",
+      "approval",
+      "callback-tools",
+      "system-prompt",
+      "mcp",
+      "image-input",
+      "file-diffs",
+      "terminal-output",
+      "skills",
+      "replay-resume",
+      "cancel"
+    ],
+    "modelProtocols": [
+      "bridge-v1"
+    ],
+    "healthProbe": "bridge",
+    "testedVersions": [],
+    "sandboxRequirements": [],
+    "backend": "bridge-v1",
+    "resume": "replay"
+  }
+]);
 export const events = freeze([
   "message.delta",
   "message.completed",

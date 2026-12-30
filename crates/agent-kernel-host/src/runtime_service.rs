@@ -171,7 +171,12 @@ impl RuntimeService {
         env: &[(String, String)],
     ) -> Result<Arc<RuntimeWorker>> {
         let worker = RuntimeWorker::spawn(binary, config, env)?;
-        self.register_worker(profile, worker.clone()).await;
+        if let Some(previous) = self.register_worker(profile, worker.clone()).await {
+            // Profile replacement is transactional from the caller's point of
+            // view. The new Worker is registered first, then the old process
+            // drains its existing lanes before it is dropped.
+            previous.drain(Duration::from_secs(20)).await?;
+        }
         Ok(worker)
     }
 
@@ -397,13 +402,13 @@ mod tests {
         let service = RuntimeService::open(SqliteStore::open(":memory:").await?, 4, 1).await?;
         let handle = service.open_runtime("scope", "actor", "profile").await?;
         assert_eq!(service.stats()["activeSlots"], 1);
-        assert_eq!(handle.is_ready(), false);
+        assert!(!handle.is_ready());
         service.ready_runtime(&handle).await?;
-        assert_eq!(handle.is_ready(), true);
+        assert!(handle.is_ready());
         assert_eq!(service.stats()["active"], 1);
         service.release_runtime(&handle).await?;
         service.release_runtime(&handle).await?;
-        assert_eq!(handle.is_ready(), false);
+        assert!(!handle.is_ready());
         assert_eq!(service.stats()["activeSlots"], 0);
         assert_eq!(service.stats()["sessions"], 0);
         Ok(())

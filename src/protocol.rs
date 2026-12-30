@@ -14,6 +14,13 @@ pub fn driver(backend: &str) -> Option<&'static DriverDescriptor> {
         .find(|d| d.backend == backend && (backend != "acp-v2" || cfg!(feature = "acp-v2")))
 }
 
+/// Product-facing Harness descriptors. Backend names remain accepted by the
+/// worker for compatibility, while new consumers can key on transport and
+/// harnessId without maintaining a second inventory.
+pub fn harnesses() -> Vec<Value> {
+    crate::decisions::assembly::harness_descriptors()
+}
+
 impl Phase {
     /// Replay and payload validation happen before advancing the phase.
     pub fn advance(self, kind: &str, data: &Value) -> Result<Self> {
@@ -50,6 +57,7 @@ pub fn manifest() -> Value {
     let bounds = crate::config::EXECUTION_SECONDS;
     json!({
         "version":schema["properties"]["eventVersion"]["const"], "drivers":drivers,
+        "harnesses":harnesses(),
         "events":schema["properties"]["type"]["enum"], "closeOutcomes":closure,
         "toolStatuses":schema["$defs"]["tool.completed"]["properties"]["status"]["enum"],
         "transitions":TRANSITIONS, "earlyOutcomes":EARLY, "phases":PHASES, "phaseErrors":PHASE_ERRORS,

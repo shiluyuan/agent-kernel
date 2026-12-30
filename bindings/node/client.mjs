@@ -23,6 +23,7 @@ export async function createKernelClient({
   binary,
   config,
   runtimePool, runtimeProfile, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+  runtimeReplacement = false,
   commitEvent,
   invokeTool,
   env = process.env,
@@ -47,6 +48,7 @@ export async function createKernelClient({
   const callbacks = new Map();
   const child = runtimePool ? await openRuntime(runtimePool, {
     binary, config, env, runtimeSpec, runtimeOwnerId, runtimeActorId, runtimeRevision, runtimeSignal,
+    runtimeReplacement,
   }) : spawnWorker(binary, config, env);
   const pending = new Map();
   const receipts = new Map(), waiting = new Map();
@@ -195,18 +197,20 @@ export async function createKernelClient({
     if (!closePromise || pending.size)
       throw Error("Kernel exited before shutdown completed");
   }).catch(fatal);
-  try {
-    const [hello, legacy] = contract.initialize;
-    await request("kernel.initialize", hello).catch(error => {
-      if (error.kind !== "invalid_params") throw error;
-      return request("kernel.initialize", legacy);
-    });
-  } catch (e) {
-    fatal(e);
-    // Preserve the request deadline even if a failed worker ignores EOF.
-    // The pool still owns the worker slot until the OS confirms exit.
-    interruptTransport();
-    throw e;
+  if (!child.hostInitialized) {
+    try {
+      const [hello, legacy] = contract.initialize;
+      await request("kernel.initialize", hello).catch(error => {
+        if (error.kind !== "invalid_params") throw error;
+        return request("kernel.initialize", legacy);
+      });
+    } catch (e) {
+      fatal(e);
+      // Preserve the request deadline even if a failed worker ignores EOF.
+      // The pool still owns the worker slot until the OS confirms exit.
+      interruptTransport();
+      throw e;
+    }
   }
   // The wire contract is public. Model inputs, credentials and identifiers
   // are bound locally only after the exact worker method has been selected.

@@ -25,6 +25,9 @@ export function createCapabilityRegistry(client) {
         catalogVersion: catalog.catalogVersion ?? 1,
         extensionRevision: extensions?.revision,
         runtimes: catalog.backends ?? [],
+        harnesses: catalog.harnesses ?? [...new Map((catalog.backends ?? [])
+          .filter(entry => entry.harness?.harnessId)
+          .map(entry => [entry.harness.harnessId, entry.harness])).values()],
         tools: catalog.tools ?? [],
         mcpServers: catalog.mcpServers ?? [],
         skills: catalog.skills ?? [],

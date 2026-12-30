@@ -185,7 +185,9 @@ impl Manager {
             return Err(CANCELLED);
         }
         let slot = self.slots.get_mut(&lease.scope).ok_or(UNKNOWN)?;
-        if slot.generation != lease.generation || !matches!(slot.phase, Phase::Opening) {
+        if slot.generation != lease.generation
+            || !matches!(slot.phase, Phase::Opening | Phase::Draining(_))
+        {
             return Err(UNKNOWN);
         }
         if ready {

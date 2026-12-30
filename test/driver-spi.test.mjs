@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   builtinDrivers,
+  builtinHarnesses,
   createCanonicalEventLog,
   createDriverRegistry,
+  createHarnessRegistry,
 } from "../bindings/node/index.mjs";
 
 const source = {
@@ -32,6 +34,34 @@ test("driver registry describes harness lifecycle without exposing launch detail
   assert.equal(registry.get("missing"), null);
   assert.equal(Object.keys(registry.snapshot().drivers[0]).includes("command"), false);
   assert.equal(builtinDrivers.length, 6);
+});
+
+test("harness registry consumes catalog descriptors and keeps legacy aliases", () => {
+  const descriptor = builtinHarnesses.find(entry => entry.harnessId === "bridge-v1");
+  const catalog = {
+    backends: [{ backend: "bridge-v1", agentRef: "opencode", harness: {
+      ...descriptor, harnessId: "opencode",
+    } }],
+  };
+  const registry = createHarnessRegistry({ catalog });
+  assert.equal(registry.get("opencode").transport, "bridge-v1");
+  assert.equal(registry.supports("opencode", "stream"), true);
+  assert.equal(registry.get("bridge-v1"), null);
+  assert.equal(registry.snapshot().harnesses.length, 1);
+  assert.equal(Object.isFrozen(registry.get("opencode")), true);
+});
+
+test("harness descriptors fail closed on missing metadata, duplicates and unknown fields", () => {
+  const valid = builtinHarnesses[0];
+  for (const descriptor of [
+    { ...valid, healthProbe: undefined },
+    { ...valid, capabilities: [...valid.capabilities, valid.capabilities[0]] },
+    { ...valid, unsafeCommand: "/bin/sh" },
+  ]) assert.throws(() => createHarnessRegistry({ harnesses: [descriptor] }), TypeError);
+  const accessor = { ...valid };
+  Object.defineProperty(accessor, "harnessId", { get: () => "unsafe" });
+  assert.throws(() => createHarnessRegistry({ harnesses: [accessor] }), TypeError);
+  assert.throws(() => createHarnessRegistry({ harnesses: [valid, valid] }), /Duplicate Harness harnessId/);
 });
 
 test("canonical event log enforces ordered replay and approval pairing", () => {

@@ -1,6 +1,6 @@
 use agent_kernel::protocol::read_frame;
 use agent_kernel_host::{client::WorkerConnection, turn::Lease};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{
@@ -56,6 +56,37 @@ fn lease() -> Lease {
         epoch: "e-1".into(),
     }
 }
+
+#[tokio::test]
+async fn raw_proxy_forwards_unmatched_response_frames() -> Result<()> {
+    let (conn, mut peer) = pair();
+    let (lane, channel) = tokio::join!(conn.open(), peer.init());
+    let mut lane = lane?;
+    lane.sender().send(json!({
+        "jsonrpc": "2.0",
+        "id": "h:proxy",
+        "method": "run.preview",
+        "params": trace()[2]["params"].clone(),
+    }))?;
+    let outbound = peer.read().await;
+    assert_eq!(outbound["frame"]["id"], "h:proxy");
+    peer.send(
+        &channel,
+        json!({
+            "jsonrpc": "2.0",
+            "id": "h:proxy",
+            "result": {"valid": true},
+        }),
+    )
+    .await;
+    let response = tokio::time::timeout(Duration::from_secs(1), lane.next_frame())
+        .await?
+        .context("missing proxied response")?;
+    assert_eq!(response["id"], "h:proxy");
+    assert_eq!(response["result"]["valid"], true);
+    Ok(())
+}
+
 #[tokio::test]
 async fn event_before_start_ack_and_out_of_order_callbacks() -> Result<()> {
     let (conn, mut peer) = pair();
