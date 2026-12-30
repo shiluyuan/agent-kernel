@@ -15,6 +15,20 @@ const modules = join(sdk, "node_modules");
 const pkg = async (dir) =>
   JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
 const home = await mkdtemp(join(tmpdir(), "kernel-engine-check-"));
+function claudeNativePackage() {
+  const arch = process.arch;
+  if (process.platform === "darwin")
+    return `@anthropic-ai/claude-agent-sdk-darwin-${arch}`;
+  if (process.platform === "win32")
+    return `@anthropic-ai/claude-agent-sdk-win32-${arch}`;
+  if (process.platform === "linux") {
+    const libc = process.report.getReport().header.glibcVersionRuntime
+      ? ""
+      : "-musl";
+    return `@anthropic-ai/claude-agent-sdk-linux-${arch}${libc}`;
+  }
+  throw Error(`Unsupported Claude platform: ${process.platform}-${arch}`);
+}
 function version(file) {
   return execFileSync(file, ["--version"], {
     cwd: home,
@@ -59,13 +73,7 @@ try {
   }
   if (engines.claude) {
     await import("../bridges/sdk-node/claude.mjs");
-    const libc = process.report.getReport().header.glibcVersionRuntime
-      ? ""
-      : "-musl";
-    const native = join(
-      modules,
-      "@anthropic-ai/claude-agent-sdk-linux-" + process.arch + libc,
-    );
+    const native = join(modules, claudeNativePackage());
     const claude = versions["@anthropic-ai/claude-agent-sdk"];
     assert.equal((await pkg(native)).version, claude);
     versions.claude = version(join(native, "claude"));
