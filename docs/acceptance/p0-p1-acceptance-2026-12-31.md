@@ -17,6 +17,8 @@ reported separately.
 | TypeScript and Python SDK | `AGENT_KERNEL_HOST=<release host> KERNEL_BIN=<release worker> node --test test/*.test.mjs` plus Python unittest suite | 639 Node tests, 637 passed, 2 platform-bound skips and 0 failures. Python 6 passed |
 | Load | Runtime pool and Codex pool load scripts | 120 sessions, 345 runs, 100 active streams and process cleanup passed |
 | Current real mode | Rust Kernel 0.8.0 → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | Read-only probe passed chat and callback tool. Workspace-write probe passed chat, callback tool and native file-diffs. Live scenarios passed real tool, public stream, steer and input checks. Live resume passed same-session marker recall and cleanup |
+| OpenCode Go real mode | Rust Kernel → temporary relay → OpenCode Go API → `deepseek-v4.1-flash` | `test/live-engines.mjs dsh` passed new session, native resume and MCP tool. Four upstream requests were HTTP 200, streamed and metered. The DSH bridge received only a temporary relay token and did not use DSH login |
+| SmartPaiPai real mode | Rust Kernel → temporary relay → `https://coding.smartpaipai.com/v1` → `gpt-5.6-luna` | Two-step workflow, approval resume and cleanup passed. Both upstream requests were HTTP 200, streamed and metered |
 | Ark | `npm test` | 235 files passed, 6 skipped. 1162 tests passed, 24 skipped |
 | Ark build | Typecheck, format check and production build | Passed |
 
@@ -43,6 +45,19 @@ model was `gpt-6.2-sol`. No credential value was printed or written to the
 repository. The temporary Codex configuration removed an obsolete Pencil MCP
 entry that strict Codex config rejects. The host configuration and repository
 were not modified.
+
+The OpenCode Go and SmartPaiPai runs also used temporary loopback relays. The
+upstream keys stayed in the launcher process and were never passed to a CLI,
+written to a runtime configuration, or included in the report.
+
+Ark product real-model checks were run separately. The SmartPaiPai Luna suite
+passed 12 requests with 69 live frames, two concurrent background tasks,
+natural-language cancellation and revision, artifact versions, group memory
+isolation and metered usage. The OpenCode Go suite passed `continuity`, `mcp`,
+`workflow` and `triggers`. Its `questions` case failed twice because the model
+did not issue the requested `request_user_input` call, so the subsequent answer
+endpoint correctly returned HTTP 422. This is recorded as a model-behavior
+failure and is not counted as a passing product case.
 
 ## P0 decision matrix
 
@@ -90,12 +105,13 @@ required Harness, persistent
 multi-node Fleet recovery, OS resource-limit enforcement and larger load and
 soak evidence.
 
-The current real-model run used the locally configured Codex route and
-`gpt-6.2-sol` through a temporary sanitized `CODEX_HOME`. It did not expose or
-commit credentials. No current DeepSeek or Luna route was run, Claude is not
-authenticated in this environment, and no DSH model credential is configured.
-The deterministic DSH and Claude tests must not be described as real-model
-certification.
+The current real-model runs used the locally configured Codex route,
+OpenCode Go and SmartPaiPai through temporary isolated relays. They did not
+expose or commit credentials. Claude has no authenticated real account in this
+environment. The OpenCode Go run is an API-provider test, and the temporary DSH
+bridge name in that command must not be interpreted as a DSH login or DSH
+account certification. The deterministic DSH and Claude tests must not be
+described as real-model certification for their own provider accounts.
 
 The host Codex CLI configuration contained an obsolete Pencil MCP `type` field
 that causes strict startup to exit. The real smoke used a temporary config with
