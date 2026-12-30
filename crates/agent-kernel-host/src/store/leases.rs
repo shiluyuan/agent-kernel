@@ -154,7 +154,7 @@ impl SqliteStore {
 
     async fn finish_host(&self, lease: &Lease, status: &str, unsent: bool) -> Result<bool> {
         ensure!(
-            matches!(status, "failed" | "cancelled" | "interrupted"),
+            matches!(status, "succeeded" | "failed" | "cancelled" | "interrupted"),
             "INVALID_INPUT"
         );
         let lease = lease.clone();

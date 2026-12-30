@@ -125,6 +125,40 @@ impl NativeKernel {
         self.store.begin(lease, request_id, input).await
     }
 
+    /// Durable lease admission with an explicit TTL and route binding.  This
+    /// is the generic Host boundary used by products that keep their business
+    /// job row in a separate database.
+    pub async fn begin_with(
+        &self,
+        lease: &Lease,
+        request_id: &str,
+        input: &Value,
+        lease_ms: u64,
+        route: Option<&str>,
+    ) -> Result<Claim> {
+        self.store
+            .begin_with(lease, request_id, input, lease_ms, route)
+            .await
+    }
+
+    pub async fn heartbeat(&self, lease: &Lease) -> Result<()> {
+        self.store.heartbeat(lease).await
+    }
+
+    /// Commit one validated runtime fact through the Rust reducer.  The
+    /// reducer checks sequence, identity, source digest and lease fencing
+    /// before advancing the durable ACK watermark.
+    pub async fn commit(&self, lease: &Lease, fact: &Value) -> Result<crate::turn::Commit> {
+        self.store.commit(lease, fact).await
+    }
+
+    /// Close a claim after an attempted dispatch.  This path keeps uncertain
+    /// delivery evidence instead of asserting that the Worker never received
+    /// the input.
+    pub async fn reject_before_dispatch(&self, lease: &Lease, status: &str) -> Result<bool> {
+        self.store.reject_before_dispatch(lease, status).await
+    }
+
     pub async fn finish(&self, lease: &Lease, status: &str) -> Result<bool> {
         self.store.finish(lease, status).await
     }
