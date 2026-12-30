@@ -283,6 +283,12 @@ class SupervisorTransport extends EventEmitter {
       emit: (...args) => events.emit(...args),
       abandon: () => {
         void this.request("channelClose", { channelId }).catch(() => {});
+        // The lane is terminal from the caller's perspective as soon as the
+        // transport is abandoned. Remove it from synchronous stats now. The
+        // Host close RPC still releases the Rust lease and is intentionally
+        // allowed to finish after this local bookkeeping step.
+        this.channels.delete(channelId);
+        this.admitted.delete(channelId);
         stdin.destroy();
         stdout.destroy();
         events.emit("close", 1, "SIGTERM");
