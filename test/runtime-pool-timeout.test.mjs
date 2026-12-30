@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -40,7 +40,7 @@ async function fixture(t, options = {}) {
     clients.push(client);
     return { client, events, spec };
   }
-  return { pool, open };
+  return { pool, open, config };
 }
 
 test("cancelled Rust admission releases its owner and global waiters", async t => {
@@ -76,4 +76,12 @@ test("missing Rust routes fail before a client can reserve a lane", async t => {
     runtimeOwnerId: "owner",
     commitEvent() {},
   }), { code: "RUNTIME_CONFIG_UNAVAILABLE" });
+});
+
+test("Rust supervisor fences a changed config before opening a new lane", async t => {
+  const { open, config } = await fixture(t);
+  const first = await open("first");
+  await appendFile(config, "\n");
+  await assert.rejects(open("second"), { code: "RUNTIME_CONFIG_CHANGED" });
+  await first.client.close();
 });
