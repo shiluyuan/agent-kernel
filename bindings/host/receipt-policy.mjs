@@ -28,7 +28,13 @@ export async function interruptible(signal, invoke) {
   });
   try {
     // A synchronous throw after abort must still enter the same race.
-    const value = await Promise.race([cancelled, Promise.try(invoke, signal)]);
+    // Promise.try is not available in the Node versions supported by the
+    // packaged host. Resolve the callback in a microtask so synchronous throws
+    // enter the same cancellation race as asynchronous failures.
+    const value = await Promise.race([
+      cancelled,
+      Promise.resolve().then(() => invoke(signal)),
+    ]);
     signal.throwIfAborted();
     return value;
   } finally {

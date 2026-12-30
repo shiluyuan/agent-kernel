@@ -176,7 +176,7 @@ export async function createAgentHost({
       if (failure.report) onError(err);
     } finally {
       try {
-        await t.client?.close();
+        if (typeof t.client?.close === "function") await t.client.close();
       } catch (err) {
         status = "interrupted";
         onError(err);
