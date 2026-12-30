@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 
+mod host;
 mod http;
 mod private;
 mod requests;
@@ -102,6 +103,10 @@ impl Response {
 
 pub fn call(op: &str, arg: Value) -> Result<Value> {
     Ok(match op {
+        "lease" => host::lease(&arg),
+        "admit" => host::admit(&arg).into(),
+        "failure" => host::failure(&arg),
+        "dispatch" => host::dispatch(&arg).into(),
         "single" => private::single(),
         "preferences" => private::preferences(),
         "preferenceHttp" => private::preference_http(),

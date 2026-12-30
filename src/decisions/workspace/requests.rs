@@ -110,7 +110,7 @@ fn turn(p: &Value) -> Check {
     Ok(())
 }
 
-fn valid_text(length: &Value) -> bool {
+pub(super) fn valid_text(length: &Value) -> bool {
     matches!(length.as_u64(), Some(1..=20_000))
 }
 

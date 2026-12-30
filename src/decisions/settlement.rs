@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 mod claude;
 mod dsh;
+pub(super) mod projection;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,29 @@ pub enum State {
 
 impl State {
     pub fn call(&mut self, op: &str, arg: Value) -> Result<Value> {
+        match op {
+            "claude.notice" | "dsh.notice" if matches!(self, Self::Closed) => {
+                return Ok(Value::Null);
+            }
+            "claude.notice" | "dsh.notice" => return projection::notice(op, &arg),
+            "claude.result" => {
+                let result = projection::claude_result(&arg);
+                return Ok(if self.call("claude.finish", arg)? == true {
+                    result
+                } else {
+                    Value::Null
+                });
+            }
+            "dsh.result" => {
+                let reason = projection::tag(&arg).unwrap_or("unknown");
+                if reason == "completed" && self.call("verify", Value::Null)? != true {
+                    return Ok(Value::Null);
+                }
+                *self = Self::Closed;
+                return Ok(json!({"dshFinishReason": reason}));
+            }
+            _ => {}
+        }
         if op == "cancel" {
             *self = Self::Closed;
             return Ok(Value::Null);

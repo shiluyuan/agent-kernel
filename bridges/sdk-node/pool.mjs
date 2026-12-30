@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { createChannel, HandoffInterrupted } from "./bridge-channel.mjs";
+import { adapter, createChannel, HandoffInterrupted } from "./bridge-channel.mjs";
 
 // Process configuration is immutable. Rust scopes the process to one trust
 // boundary. Refuse accidental changes even if a caller bypasses that check.
@@ -8,13 +8,6 @@ function profile({ nativeSessionId, capabilities, ...rest }) {
     ...rest,
     capabilities: capabilities.filter((v) => v !== "native-resume").sort(),
   };
-}
-async function start(p, retire) {
-  const { openRuntime } =
-    p.backend === "dsh"
-      ? await import("./dsh.mjs")
-      : await import("./claude.mjs");
-  return openRuntime(p, true, retire);
 }
 
 export function createPool(send) {
@@ -42,16 +35,15 @@ export function createPool(send) {
       return write({ op: "error", message: "Native SDK execution failed" });
     }
     lane.task = (async () => {
-      if (draining || p.version !== 1 || !["claude", "dsh"].includes(p.backend))
-        throw Error("Invalid SDK runtime");
+      if (draining) throw Error("Draining SDK runtime");
       const requested = profile(p);
       if (config && !isDeepStrictEqual(config, requested))
         throw Error("Runtime profile mismatch");
       config ??= requested;
-      runtime ??= start(p, () => {
+      runtime ??= adapter(p).then((sdk) => sdk.openRuntime(p, true, () => {
         draining = true;
         return send({ retire: true });
-      });
+      }));
       const sdk = await runtime;
       if (lane.releasing) return;
       lane.driver = await sdk.acquire(p, lane.port.out, lane.admission.signal);

@@ -16,8 +16,8 @@ function deadline(timeoutMs, caller) {
 // Only the operator's policy can select executable, arguments and export.
 async function connect(policy, options, managed) {
   const { sdkDirectory, timeoutMs = 10000, signal: caller } = options;
-  const initial = managed ? {} : { input: options.input, authorize: options.authorize };
-  const { command, argv, tool, approved, params } = prepareCall(policy, { sdkDirectory, timeoutMs, ...initial });
+  const { command, argv, tool, approved } = prepareCall(policy, sdkDirectory, timeoutMs);
+  const initial = parameters(approved, managed ? {} : options, true);
   const signal = deadline(timeoutMs, caller);
   signal.throwIfAborted();
   const require = createRequire(join(sdkDirectory, "package.json"));
@@ -52,7 +52,7 @@ async function connect(policy, options, managed) {
       ...settings.transport, command, args: argv, cwd, env: { ...settings.environment, HOME: cwd },
     });
     await client.connect(transport, { signal });
-    const result = await invoke(params, initial.authorize, signal);
+    const result = await invoke(initial, signal);
     if (!managed) {
       await close();
       signal.throwIfAborted();
@@ -64,14 +64,14 @@ async function connect(policy, options, managed) {
     throw error;
   }
 
-  async function invoke(params, authorize, caller) {
+  async function invoke({ params, authorize, probe }, caller) {
     const current = AbortSignal.any([caller, lifetime.signal]);
     try {
       current.throwIfAborted();
       // Re-list before every dispatch; a long-lived provider can change exports.
       const toolDefinition = await verifyExport(client, tool, approved, current);
       current.throwIfAborted();
-      if (params === undefined) return { status: "ready" };
+      if (probe) return probe;
       if (authorize && await interruptible(current, authorize) !== true)
         throw Error("MCP authorization revoked");
       current.throwIfAborted();
@@ -91,14 +91,12 @@ async function connect(policy, options, managed) {
     get connected() { return !lifetime.signal.aborted; },
     close,
     async listTools({ signal } = {}) {
-      await invoke(undefined, undefined, deadline(timeoutMs, signal));
+      await invoke(initial, deadline(timeoutMs, signal));
       return [tool];
     },
     async call(input, { signal, authorize } = {}) {
-      if (input === undefined) throw TypeError("Missing MCP arguments");
-      if (authorize !== undefined && typeof authorize !== "function")
-        throw TypeError("Invalid local MCP policy");
-      return invoke(parameters(approved, input), authorize, deadline(timeoutMs, signal));
+      const request = parameters(approved, { input, authorize });
+      return invoke(request, deadline(timeoutMs, signal));
     },
   };
 }

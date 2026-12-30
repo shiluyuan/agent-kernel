@@ -44,13 +44,18 @@ export function verifySdkPolicy({ policy, createDecider }, { claude, dsh }) {
   assert.equal(typeof api.tool_admit, "function", "Missing tool policy");
   assert.equal(createDecider("settlement")("verify"), true, "Invalid SDK decision runtime");
   const route = createDecider("routing");
-  if (claude) assert.ok(route("sdk.claude").activity?.tool_progress, "Missing Claude activity policy");
+  if (claude) {
+    const plan = route("sdk.claude");
+    assert.equal(plan.projectionVersion, 2, "Incompatible Claude projection");
+    assert.ok(plan.activity?.tool_progress, "Missing Claude activity policy");
+  }
   if (dsh) {
     const plan = route("sdk.dsh", {
       pooled: false, steering: false, responses: false, endpoint: false,
       key: false, model: false, efforts: [], stream: false, injection: false,
       tools: false, interaction: false, prompt: false, image: false,
     });
+    assert.equal(plan.projectionVersion, 2, "Incompatible DSH projection");
     assert.deepEqual(plan.patches, ["policy"], "Missing DSH routing policy");
   }
 }

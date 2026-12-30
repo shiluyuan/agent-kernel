@@ -1,4 +1,4 @@
-import { fail, id, validId } from "./store-values.mjs";
+import { fail, id, textSize, validId } from "./store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 import { checkResponse } from "./decisions.mjs";
 
@@ -31,11 +31,6 @@ export function allowed(body, keys, error = "UNSUPPORTED") {
 function check(op, facts) {
   const error = decide("workspace", op, facts);
   if (error) fail(error);
-}
-function textSize(value) {
-  if (value === "") return 0;
-  return typeof value === "string" && value.trim() && value.isWellFormed() && !value.includes("\0")
-    ? value.length : null;
 }
 const optional = v => v === undefined ? undefined : validId(v);
 const integer = v => v === undefined || Number.isSafeInteger(v) ? v : null;

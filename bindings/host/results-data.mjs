@@ -19,22 +19,17 @@ export async function lookupRun(q, target, runId) {
   return rows[0];
 }
 
-export function metadata(row) {
-  return {
-    resourceId: row.resource_id,
-    version: row.version,
-    name: row.name,
-    mediaType: row.media_type,
-    bytes: Number(row.bytes),
-  };
+export async function grouped(q, query, tokens, map = row => row) {
+  const groups = new Map(tokens.map(token => [token, []]));
+  if (tokens.length)
+    for (const { lease_key, ...row } of await q.all(query, ...tokens)) groups.get(lease_key).push(map(row));
+  return groups;
 }
 
 export async function readFile(q, token, ref, { shareable = false, includeBody = false } = {}) {
   const { resourceId, version } = coordinates(ref);
-  const row = await q.one("results.file", +includeBody, token, resourceId, version, +shareable);
-  if (!row) fail("NOT_FOUND");
-  const file = metadata(row);
-  if (includeBody) file.content = JSON.parse(row.body);
+  const { body, ...file } = await q.required("results.file", +includeBody, token, resourceId, version, +shareable);
+  if (includeBody) file.content = JSON.parse(body);
   return file;
 }
 

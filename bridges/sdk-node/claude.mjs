@@ -1,32 +1,8 @@
 import { localCli } from "./local-cli.mjs";
-import { createDecider, decide as policy } from "../../bindings/host/rust-policy.mjs";
+import { decide as policy } from "../../bindings/host/rust-policy.mjs";
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
-import { ask, field, promptContent, tag, visibleText } from "./bridge-channel.mjs";
-
-const scalar = {
-  field, tag,
-  label: (v) => typeof v === "string" && v.trim()
-    ? field(v.slice(0, 512).toWellFormed()) : undefined,
-  flag: (v) => v === true || undefined,
-  seconds(v) {
-    const n = Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined;
-    return Number.isSafeInteger(n) ? n : undefined;
-  },
-};
-
-function activity(packet, out, sessionId, schema) {
-  const type = packet.type === "tool_progress" ? packet.type : packet.subtype;
-  if (typeof type !== "string" || !Object.hasOwn(schema, type) ||
-      (type === "tool_progress" && packet.type !== type)) return;
-  const { required, fields } = schema[type];
-  const data = {};
-  for (const key of Object.keys(fields)) {
-    const [source, format] = fields[key];
-    data[key] = scalar[format](packet[source]);
-  }
-  if (data[required]) return out.claude(sessionId, type, data);
-}
+import { ask, field, promptContent, settlement, visibleText } from "./bridge-channel.mjs";
 
 // Project only displayable tool content. SDK metadata, thinking blocks and
 // child transcripts never become public text or tool output.
@@ -46,25 +22,12 @@ function toolOutput(content) {
   return blocks;
 }
 
-function finish(packet, keys) {
-  const usage = {};
-  for (const key of keys) {
-    const value = packet.usage?.[key];
-    if (Number.isSafeInteger(value) && value >= 0) usage[key] = value;
-  }
-  return {
-    claudeSubtype: tag(packet.subtype) ?? "unknown",
-    stopReason: tag(packet.stop_reason),
-    isError: Boolean(packet.is_error),
-    usage,
-  };
-}
-
 async function openQuery(config) {
   if (config.claudeProjection !== 1)
     throw Error("Claude requires worker projection v1");
   const sdk = policy("routing", "sdk.claude");
-  let output, settlement;
+  if (sdk.projectionVersion !== 2) throw Error("Incompatible Claude policy");
+  let output, messages;
   const sessionId = config.nativeSessionId ?? randomUUID(),
     abortController = new AbortController();
   const allowed = new Map(
@@ -173,7 +136,7 @@ async function openQuery(config) {
     sessionId,
     close,
     async cancel() {
-      settlement?.("cancel");
+      messages?.cancel();
       await queryHandle.interrupt();
     },
     injectPrompt(text, clientRequestId) {
@@ -188,7 +151,7 @@ async function openQuery(config) {
       inbox.clear();
       submitted.clear();
       output = out;
-      settlement = out && createDecider("settlement");
+      messages = out && settlement(out, "claude");
       denied.clear();
     },
     async run(prompt, attachments = []) {
@@ -208,12 +171,7 @@ async function openQuery(config) {
         message: { role: "user", content: promptContent(prompt, blocks) },
         parent_tool_use_id: null,
       });
-      let accepted = false;
-      const decide = settlement;
-      function project(op, data) {
-        const event = decide(op, data);
-        if (event) return out.event(...event);
-      }
+      const { accept, emit, notice, finish } = messages;
       // Returning from for-await would close the query after the first turn.
       while (true) {
         const { value: packet, done } = await queryHandle.next();
@@ -221,7 +179,9 @@ async function openQuery(config) {
         if (packet.session_id && packet.session_id !== sessionId)
           throw Error("Claude session identity mismatch");
         if (packet.type === "system" || packet.type === "tool_progress") {
-          await activity(packet, out, sessionId, sdk.activity);
+          if (packet.type === "system" && packet.subtype === "tool_progress") continue;
+          const kind = packet.type === "system" ? packet.subtype : packet.type;
+          await notice(sdk.activity, sessionId, kind, packet);
           continue;
         }
         // Child assistant packets can repeat the parent turn's visible text.
@@ -232,28 +192,25 @@ async function openQuery(config) {
           for (const id of submitted) await out.injection(id, "accepted");
           submitted.clear();
         }
-        if (!accepted) {
-          await out.accepted();
-          accepted = true;
-        }
+        await accept();
         if (packet.type === "stream_event") {
           const e = packet.event;
           if (e.type === "message_start")
-            await project("claude.start", { id: field(e.message.id) });
+            await emit("start", { id: field(e.message.id) });
           else if (e.type === "message_stop")
-            await project("claude.stop");
+            await emit("stop");
           else if (e.type === "content_block_delta" && e.delta.type === "text_delta")
-            await project("claude.delta", {
+            await emit("delta", {
               text: typeof e.delta.text === "string" ? e.delta.text : undefined,
             });
         } else if (packet.type === "assistant") {
           const msg = packet.message;
           if (packet.aborted) {
-            decide("claude.abort", { id: field(msg?.id) });
+            emit("abort", { id: field(msg?.id) });
             continue;
           }
           if (packet.error && msg.model === "<synthetic>") {
-            decide("claude.retry");
+            emit("retry");
             const code = sdk.errors.includes(packet.error) ? packet.error : "unknown";
             await out.claude(sessionId, "api_error", { code });
             continue;
@@ -262,7 +219,7 @@ async function openQuery(config) {
           // their own path and may be ready before the final text block.
           const text = visibleText(msg.content);
           if (text !== undefined)
-            await project("claude.text", {
+            await emit("text", {
               id: field(msg.id), uuid: field(packet.uuid), text,
             });
           for (const b of msg.content)
@@ -289,13 +246,7 @@ async function openQuery(config) {
         } else if (packet.type === "result") {
           for (const id of inbox.keys()) await out.injection(id, "rejected");
           inbox.clear();
-          const result = finish(packet, sdk.usage);
-          if (!decide("claude.finish", {
-            subtype: result.claudeSubtype,
-            isError: result.isError,
-            stopReason: result.stopReason,
-          })) throw Error("Native stream settlement incomplete");
-          return result;
+          return finish(packet, sdk.usage);
         }
       }
     },

@@ -629,3 +629,67 @@ test("negotiation can disable native injection and failed persistence never rese
   assert.equal((await operations.receipt(scope, { clientRequestId: "native" })).state, "unconfirmed");
   assert.equal((await operations.receipt(scope, { clientRequestId: "adapter" })).state, "expired");
 });
+
+test("queued cancellation checks the deadline after authorization and never waits again before stop", async () => {
+  for (const revoke of [false, true]) {
+    const lease = { ...scope, runId: "r" }, task = { lease };
+    const op = { scope, kind: "cancel", expires: 100, body: { type: "cancel", runId: "r" } };
+    let now = 1, checks = 0;
+    const stopped = [], errors = [];
+    const api = {
+      running: () => [lease], local: () => task, stop: t => stopped.push([t === task, now]),
+      store: {
+        workspace: {}, results: {},
+        heartbeat() { if (++checks > 1) now = 200; return true; },
+        operations: {
+          waiting: l => l ? [op] : [], claim: () => true, now: () => now, settle() {}, expire() {},
+        },
+      },
+    };
+    const service = createWorkspaceService({
+      host: { [workspaceAccess]: api }, pollMs: 60000, onError: e => errors.push(e),
+      async authorize(_, action) {
+        if (revoke && action === "cancel") now = op.expires;
+        return true;
+      },
+    });
+    await service.flush();
+    await service.close();
+    assert.deepEqual(errors, []);
+    assert.equal(checks, 1);
+    assert.deepEqual(stopped, revoke ? [] : [[true, 1]]);
+  }
+});
+
+test("revoking insertion authority fences native and deferred prompts without revoking direct injection", async t => {
+  const store = await openSqliteStore(":memory:");
+  t.after(() => store.close());
+  const { lease } = await store.begin({
+    ...scope, clientRequestId: "turn", runId: "run", executionId: "exec", epoch: "1", input: "work",
+  });
+  let allowed = true;
+  const seen = [], errors = [], delivered = Promise.withResolvers();
+  const task = { lease, backend: "claude", client: {
+    injectPrompt(text) { seen.push(text); delivered.resolve(); return { state: "applied" }; },
+  } };
+  const api = { store, running: () => [lease], local: () => task };
+  const service = createWorkspaceService({
+    host: { [workspaceAccess]: api }, pollMs: 60000,
+    authorize: (_, action, p) => action !== "submitTurn" || (allowed && p.mode === "insert"),
+    onError: e => errors.push(e),
+  });
+  t.after(() => service.close());
+  const call = (method, p) => service.call(scope, method, { sessionId: scope.sessionId, ...p });
+  await call("submitTurn", { mode: "insert", clientRequestId: "i", text: "insert" });
+  await call("injectPrompt", { runId: "run", clientRequestId: "d", text: "direct" });
+  const inbox = () => call("readPromptInjections", { runId: "run" });
+  assert.equal((await inbox()).length, 2);
+  allowed = false;
+  assert.deepEqual((await inbox()).map(x => x.text), ["direct"]);
+  await service.flush();
+  await delivered.promise;
+  await service.close();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(seen, ["direct"]);
+  assert.equal((await store.operations.receipt(scope, { clientRequestId: "i" })).state, "rejected");
+});

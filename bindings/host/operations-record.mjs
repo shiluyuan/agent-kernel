@@ -13,9 +13,8 @@ export function read(row, signature) {
   return { ...receipt, state: deferred ? receipt.state : row.state };
 }
 
-export function inboxItem(row, context) {
+export function inboxItem(row, context, body = row.body && JSON.parse(row.body)) {
   const receipt = read(row);
-  const body = row.body && JSON.parse(row.body);
   const { runId } = context;
   if (runId && (body?.runId !== runId || receipt.runId !== runId)) fail("CONFLICT");
   const input = runId ? body : body?.input;

@@ -1,5 +1,4 @@
 import { plainRecord, checked, wire } from "../runtime-connection.mjs";
-import { policy } from "../rust-policy.mjs";
 import { isAbsolute } from "node:path";
 
 const identifier = value => typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(value);
@@ -25,23 +24,25 @@ function scalar(v) {
   return typeof v === "boolean" ? "boolean" : null;
 }
 
-export function parameters(fields, input) {
+export function parameters(fields, { input, authorize }, optional = false) {
   const names = Object.keys(fields), params = {};
-  checked("mcpInput", plainRecord(input) && Object.keys(input).length === names.length
+  const valid = authorize === undefined || typeof authorize === "function";
+  const rows = valid && plainRecord(input) && Object.keys(input).length === names.length
     ? names.map(key => [fields[key].type, Object.hasOwn(input, key) ? scalar(params[key] = input[key]) : null])
-    : null);
-  return params;
+    : null;
+  const probe = checked("mcpInput", [optional, input === undefined, valid, rows]);
+  return { params, authorize, probe };
 }
 
 export function prepareCall({ command, args = [], tool, fields, readOnly },
-  { sdkDirectory, input, timeoutMs, authorize }) {
+  sdkDirectory, timeoutMs) {
   const path = value => validString(value) && isAbsolute(value);
   const argv = Array.isArray(args) && args.length <= wire().mcp.maxArgs ? [...args] : null;
   checked("mcpPolicy", [readOnly === true, path(command) && path(sdkDirectory), identifier(tool),
     Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : null,
-    authorize === undefined || typeof authorize === "function", argv?.map(v => validString(v) ? v.length : null)]);
+    argv?.map(v => validString(v) ? v.length : null)]);
   const { properties: approved } = localMcpInputSchema(fields);
-  return { command, argv, tool, approved, params: input === undefined ? undefined : parameters(approved, input) };
+  return { command, argv, tool, approved };
 }
 
 export async function verifyExport(client, tool, fields, signal) {
@@ -49,55 +50,43 @@ export async function verifyExport(client, tool, fields, signal) {
     throw Error("MCP server did not advertise tools");
   const seen = new Set();
   let cursor, entry;
+  // listTools() auto-pagination can hide cycles and duplicate declarations.
   do {
-    // listTools() auto-paginates and may silently truncate a cursor cycle.
-    // Read one validated page at a time to enforce our own limit and reject
-    // ambiguous declarations, even if the first match was read-only.
-    const page = await client.request(
-      { method: "tools/list", params: cursor ? { cursor } : {} },
-      { signal },
-    );
+    const params = cursor ? { cursor } : {};
+    const page = await client.request({ method: "tools/list", params }, { signal });
     const matches = page.tools.filter(item => item.name === tool);
     cursor = page.nextCursor;
     checked("mcpPage", [matches.length + Number(!!entry), cursor !== undefined,
-      !!cursor && !seen.has(cursor), seen.size], Error);
+      typeof cursor === "string" && !!cursor && !seen.has(cursor), seen.size], Error);
     entry ??= matches[0];
-    if (cursor === undefined) break;
     seen.add(cursor);
-  } while (true);
+  } while (cursor !== undefined);
   const schema = entry.inputSchema;
   const required = schema?.required ?? [];
-  if (!policy().mcp_readonly(
+  checked("mcpExport", [
     entry.annotations?.readOnlyHint === true,
     entry.annotations?.destructiveHint === true,
     schema?.type === "object",
     Array.isArray(required) && required.every(name => typeof name === "string" && Object.hasOwn(fields, name)),
     Object.entries(fields).every(([key, { type }]) =>
       Object.hasOwn(schema?.properties ?? {}, key) && schema.properties[key]?.type === type),
-  ))
-    throw Error("MCP export does not match the read-only policy");
+  ], Error);
   return entry;
 }
 
-export function dataOnly(result) {
-  if (result.isError) throw Error("MCP call failed");
-  const content = result.content ?? [];
-  if (
-    !result.structuredContent &&
-    content.some((block) => block.type !== "text")
-  )
-    throw Error("Unsupported MCP result");
-  const output =
-    result.structuredContent ?? content.map((block) => block.text).join("\n");
+export function dataOnly({ isError, structuredContent, content = [] }) {
+  const source = checked("mcpReply", [!!isError,
+    structuredContent == null ? null : plainRecord(structuredContent),
+    !isError && structuredContent == null && Array.isArray(content) &&
+      content.every(block => block?.type === "text" && typeof block.text === "string"),
+  ], Error);
+  const output = source === "text" ? content.map(block => block.text).join("\n") : structuredContent;
+  let valid = true;
   const json = JSON.stringify(output, (key, value) => {
-    if (
-      !validString(key) ||
-      (typeof value === "string" && !validString(value)) ||
-      (typeof value === "number" && !Number.isFinite(value))
-    )
-      throw Error("Invalid MCP result");
+    valid &&= validString(key) && (typeof value !== "string" || validString(value))
+      && (typeof value !== "number" || Number.isFinite(value));
     return value;
   });
-  if (Buffer.byteLength(json) > wire().mcp.maxResult) throw Error("MCP result too large");
-  return { status: "succeeded", output };
+  const result = checked("mcpResult", valid && json ? Buffer.byteLength(json) : null, Error);
+  return { ...result, output: JSON.parse(json) };
 }

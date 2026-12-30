@@ -9,6 +9,7 @@ pub mod evidence;
 mod history;
 pub mod inventory;
 pub mod local;
+mod managed;
 pub mod pool;
 pub mod workflow;
 
@@ -22,6 +23,8 @@ fn validation(check: Result<()>) -> Value {
 pub fn call(op: &str, arg: Value) -> Result<Value> {
     Ok(match op {
         name if name.starts_with("mcp") => local::validate(op, arg)?,
+        "managedWatch" => managed::watch(arg),
+        "managedCallback" => managed::callback(&arg),
         "continuation" => client::continuation(arg),
         "pool" | "server" => pool::configuration(op == "server", arg),
         "workflow" => workflow::validate(arg),

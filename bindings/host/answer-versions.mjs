@@ -17,10 +17,10 @@ export function validateRevision(p) {
   if (!/^[1-9]\d{0,15}$/.test(id(r.version)) || !Number.isSafeInteger(Number(r.version)))
     fail();
   const kind = r.kind === "branch" || r.kind === "regenerate" ? r.kind : null;
-  deliveryPlan("revision", [
-    kind, p.sessionId === r.sourceSessionId, p.mode === "queue", p.resumeRunId !== undefined,
+  deliveryPlan("revision", [kind, [
+    p.sessionId === r.sourceSessionId, p.mode === "queue", p.resumeRunId !== undefined,
     p.useMemory === true, !!p.references?.length, !!p.skills?.length,
-  ]);
+  ]]);
 }
 
 // Bound to the original actor as well as the workspace, session and exact
@@ -31,19 +31,15 @@ async function source(q, s, r, lock = false) {
   visibility(src, lock);
   const ids = scope(src);
   const actor = id(s.actorId);
-  const head = await q.one(lock ? "revision.lock" : "revision.head", ...ids);
-  if (!head) fail("NOT_FOUND");
-  const row = await q.one("revision.source", ...ids, id(r.questionId), actor, id(r.runId));
-  if (!row) fail("NOT_FOUND");
-  if (!row.version || row.version !== r.version || !row.message_id || row.status !== "succeeded")
-    fail("CONFLICT");
-  if (r.kind === "regenerate" && row.latest !== r.runId) fail("CONFLICT");
+  const head = await q.required(lock ? "revision.lock" : "revision.head", ...ids);
+  const row = await q.required("revision.source", r.version, ...ids, id(r.questionId), actor, id(r.runId));
+  if (!row.valid || !row.message_id || (r.kind === "regenerate" && row.latest !== r.runId)) fail("CONFLICT");
   const message = await readAnswer(q, src, { ...r, messageId: row.message_id });
   if (message.questionId !== r.questionId || !message.text.trim()) fail("CONFLICT");
   const delivery = await checkDelivery(q, src, r.runId);
   const frozen = JSON.parse(row.receipt ?? "{}");
   deliveryPlan("source", [
-    delivery.delivery === "complete", !!row.used_tool || !!Number(row.tool_count),
+    delivery.delivery === "complete", !!row.used_tool,
     !!row.used_file, !!delivery.tasks.length, !!frozen.skills?.length,
     !!frozen.references?.length, !!frozen.resumeRunId,
   ]);
@@ -61,10 +57,7 @@ export function versionQueries(tx) {
   return {
     revisionSource: (s, r) =>
       tx(async (q) => {
-        if (r.kind === "branch") {
-          const used = await q.one("revision.head", ...scope(s));
-          if (used) fail("CONFLICT");
-        }
+        if (r.kind === "branch" && await q.one("revision.head", ...scope(s))) fail("CONFLICT");
         return source(q, s, r);
       }, true),
     listAnswerVersions(s, p) {
@@ -80,11 +73,9 @@ export function versionQueries(tx) {
       ];
       return tx(async (q) => {
         const rows = await q.all("revision.page", ...args, size + 1);
-        const more = rows.length > size;
-        if (more) rows.pop();
         return {
-          items: rows.map(row => ({ ...row })),
-          before: more ? rows.at(-1).firstSequence : null,
+          items: rows.slice(0, size).map(row => ({ ...row })),
+          before: rows.length > size ? rows[size - 1].firstSequence : null,
         };
       }, true);
     },
@@ -95,23 +86,21 @@ export function versionQueries(tx) {
 // already locked and the source must exist, so two such writes cannot form a
 // cycle. PostgreSQL must lock the source before comparing its committed head.
 export async function verifyRevision(q, request) {
-  const op = request.submission,
-    rev = op?.revision;
-  if (!rev) return;
-  const { ref: r, proof } = rev;
+  const op = request.submission;
+  if (!op?.revision) return;
+  const { ref: r, proof } = op.revision;
   if (!r || op.queued || op.resume || !op.contextFence || op.contextFence.usesMemory)
     fail("CONFLICT");
   validateRevision({ sessionId: request.sessionId, revise: r });
-  if (request.questionId !== op.receipt.questionId) fail("CONFLICT");
-  if (r.kind === "branch") {
-    if (request.questionId === r.questionId || op.contextFence.through !== 0)
-      fail("CONFLICT");
-    const ids = scope(request);
-    const waiting = await q.one("revision.used", ...ids, ...ids, request.runId);
-    if (waiting) fail("CONFLICT");
-  } else if (request.questionId !== r.questionId) fail("CONFLICT");
+  const branch = r.kind === "branch";
+  deliveryPlan("target", [
+    branch, request.questionId === r.questionId, op.contextFence.through === 0,
+    request.questionId === op.receipt.questionId,
+  ]);
+  const ids = scope(request);
+  if (branch && await q.one("revision.used", ...ids, ...ids, request.runId)) fail("CONFLICT");
   if (proof !== digest(await source(q, request, r, true))) fail("CONFLICT");
-  await q.run("revision.record", ...scope(request), request.runId,
+  await q.run("revision.record", ...ids, request.runId,
     r.sourceSessionId, r.runId, r.version, r.kind);
 }
 

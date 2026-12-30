@@ -18,9 +18,7 @@ enum Command {
 #[serde(rename_all = "camelCase")]
 struct TaskChange {
     command: Command,
-    exists: bool,
-    pending: bool,
-    succeeded: bool,
+    status: Option<String>,
     consumed: bool,
     late: bool,
     same_registration: bool,
@@ -39,16 +37,17 @@ impl TaskChange {
         use Command::*;
         let conflict = || json!({"error":"CONFLICT"});
         let expired = || json!({"error":"EXPIRED"});
+        let state = self.status.as_deref();
         match self.command {
-            Register if self.exists && !self.same_registration => conflict(),
-            Register if self.exists => json!({}),
+            Register if state.is_some() && !self.same_registration => conflict(),
+            Register if state.is_some() => json!({}),
             Register if self.late => expired(),
             Register => json!({"write":"task.register"}),
-            _ if !self.exists => json!({"error":"NOT_FOUND"}),
-            Complete if self.pending => json!({"write":"task.complete"}),
+            _ if state.is_none() => json!({"error":"NOT_FOUND"}),
+            Complete if state == Some("pending") => json!({"write":"task.complete"}),
             Complete if self.same_status && self.same_result => json!({}),
             Complete => conflict(),
-            Consume if !self.succeeded || !self.same_result => conflict(),
+            Consume if state != Some("succeeded") || !self.same_result => conflict(),
             Consume if self.consumed && !self.same_input => conflict(),
             Consume if self.consumed => json!({}),
             Consume if self.late => expired(),
@@ -88,41 +87,30 @@ pub(super) fn call(op: &str, arg: Value) -> Result<Value> {
             )
         }
         "revision" => {
-            let (kind, same_session, queued, resume, memory, references, skills): (
-                Option<String>,
-                bool,
-                bool,
-                bool,
-                bool,
-                bool,
-                bool,
-            ) = serde_json::from_value(arg)?;
+            let (kind, [same_session, restricted @ ..]): (Option<String>, [bool; 6]) =
+                serde_json::from_value(arg)?;
             verdict(
                 if !matches!(
                     (kind.as_deref(), same_session),
                     (Some("branch"), false) | (Some("regenerate"), true)
                 ) {
                     Some("INVALID_INPUT")
-                } else if queued || resume || memory || references || skills {
+                } else if restricted.contains(&true) {
                     Some("UNSUPPORTED")
                 } else {
                     None
                 },
             )
         }
+        "target" => {
+            let [branch, same_question, empty, bound]: [bool; 4] = serde_json::from_value(arg)?;
+            verdict((!bound || branch == same_question || (branch && !empty)).then_some("CONFLICT"))
+        }
         "source" => {
-            let (complete, tool, file, tasks, skills, references, resumed): (
-                bool,
-                bool,
-                bool,
-                bool,
-                bool,
-                bool,
-                bool,
-            ) = serde_json::from_value(arg)?;
+            let [complete, restricted @ ..]: [bool; 7] = serde_json::from_value(arg)?;
             verdict(if !complete {
                 Some("CONFLICT")
-            } else if tool || file || tasks || skills || references || resumed {
+            } else if restricted.contains(&true) {
                 Some("UNSUPPORTED")
             } else {
                 None
@@ -188,9 +176,7 @@ mod tests {
     fn command(command: Command) -> TaskChange {
         TaskChange {
             command,
-            exists: true,
-            pending: false,
-            succeeded: true,
+            status: Some("succeeded".into()),
             consumed: true,
             late: true,
             same_registration: true,
@@ -210,7 +196,7 @@ mod tests {
         }
         assert_eq!(
             TaskChange {
-                exists: false,
+                status: None,
                 ..command(Register)
             }
             .plan()["error"],
@@ -234,7 +220,7 @@ mod tests {
         );
         assert_eq!(
             TaskChange {
-                pending: true,
+                status: Some("pending".into()),
                 ..command(Complete)
             }
             .plan()["write"],
@@ -281,6 +267,13 @@ mod tests {
             call("share", json!([true, [[true, false]]]))?["error"],
             "NOT_FOUND"
         );
+        for branch in [false, true] {
+            let target = |same, empty, bound| call("target", json!([branch, same, empty, bound]));
+            assert_eq!(target(!branch, true, true)?, json!({}));
+            assert_eq!(target(branch, true, true)?["error"], "CONFLICT");
+            assert_eq!(target(!branch, true, false)?["error"], "CONFLICT");
+            assert_eq!(target(!branch, false, true)?["error"] == "CONFLICT", branch);
+        }
         for i in 1..7 {
             let mut facts = [false; 7];
             facts[0] = true;

@@ -63,7 +63,11 @@ impl Handoff {
             },
             _ => return json!({}),
         };
-        let next = phase.transition(action, self.live, self.uncertain);
+        let next = phase.transition(
+            action,
+            self.live || self.event == Event::Commit,
+            self.uncertain,
+        );
         if self.event == Event::Apply && next != Applied {
             return json!({"error":"CONFLICT"});
         }
@@ -77,7 +81,11 @@ impl Handoff {
         };
         json!({
             "phase":next, "state":state, "write":self.event != Event::Inspect,
-            "keepBody":next == Deferred, "applied":next == Applied,
+            "delivery":match next {
+                Deferred => Some("deferred"),
+                Applied => Some("applied"),
+                _ => None,
+            },
             "claimed":self.event == Event::Claim && next == Dispatching,
         })
     }
@@ -233,8 +241,9 @@ pub fn call(op: &str, arg: Value) -> Result<Value> {
             .into(),
         "dispatch" => serde_json::from_value::<Dispatch>(arg)?.outcome(),
         "reorder" => {
-            let (current, len, from, anchor, after) = serde_json::from_value(arg)?;
-            reorder(current, len, from, anchor, after)
+            let (current, len, from, anchor, after): (_, _, _, Option<i32>, _) =
+                serde_json::from_value(arg)?;
+            reorder(current, len, from, anchor.unwrap_or(len), after)
         }
         _ => bail!("unknown inbox operation"),
     })
@@ -287,11 +296,11 @@ mod tests {
     fn late_replies_never_undo_committed_delivery_or_reopen_the_inbox() {
         let pending = handoff(Dispatching, Event::Reply, Some(Accepted)).plan();
         assert_eq!(pending["state"], "accepted");
-        assert_eq!(pending["applied"], false);
+        assert!(pending["delivery"].is_null());
         for phase in [Dispatching, Accepted, Unconfirmed] {
             let final_ack = handoff(phase, Event::Commit, Some(Accepted)).plan();
             assert_eq!(final_ack["state"], "applied");
-            assert_eq!(final_ack["keepBody"], false);
+            assert_eq!(final_ack["delivery"], "applied");
         }
         for phase in [Applied, Rejected, Expired] {
             for event in [Event::Reply, Event::Defer, Event::Commit] {
@@ -315,7 +324,10 @@ mod tests {
             let mut stale = handoff(phase, Event::Apply, None);
             stale.matches = Some(false);
             assert_eq!(stale.plan()["error"], "STALE_LEASE");
-            assert_eq!(handoff(phase, Event::Apply, None).plan()["applied"], true);
+            assert_eq!(
+                handoff(phase, Event::Apply, None).plan()["delivery"],
+                "applied"
+            );
         }
     }
 

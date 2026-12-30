@@ -61,3 +61,9 @@ export function number(value) {
 export function envelope(sessionId, runId, sequence, { type, data, createdAt }) {
   return { version: 1, id: sessionId + "." + sequence, sessionId, sequence, runId, createdAt, type, data };
 }
+
+export function textSize(value) {
+  if (value === "") return 0;
+  return typeof value === "string" && value.trim() && value.isWellFormed() && !value.includes("\0")
+    ? value.length : null;
+}

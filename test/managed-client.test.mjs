@@ -144,3 +144,45 @@ test("shared peer covers redacted callbacks, out-of-order control and disconnect
     await retry.close();
   }
 });
+
+test("watch projects only matching sequences and keeps the last delivered cursor", async () => {
+  const data = { toJSON() { throw Error("private event escaped the adapter"); } };
+  const row = sequence => ({ runId: "r", sessionId: "s", version: 1, type: "text", data, sequence });
+  const pages = [
+    { events: [row(2)], cursor: 4, done: false },
+    { events: [row(6), row(8)], cursor: 7, done: true },
+  ];
+  const queries = [];
+  const app = new AgentApp({
+    request(method, { after }) {
+      assert.equal(method, "watch");
+      queries.push(after);
+      return pages.shift();
+    },
+  });
+  const run = app.resume("s", "r");
+  const stream = run.events();
+  assert.equal((await stream.next()).value.data, data);
+  assert.equal(run.cursor, 2);
+  assert.equal((await stream.next()).value.sequence, 6);
+  await assert.rejects(stream.next(), { code: "PROTOCOL_ERROR", cursor: 6 });
+  assert.deepEqual(queries, [0, 4]);
+  assert.equal(run.cursor, 6);
+});
+
+test("closed runs no longer send cancellation commands", async () => {
+  const connection = new AbortController();
+  const calls = [];
+  const app = new AgentApp({
+    signal: connection.signal,
+    request(method) {
+      calls.push(method);
+      return { sessionId: "s", runId: "r", created: true, cursor: 0 };
+    },
+  });
+  const caller = new AbortController();
+  await app.start("s", { requestId: "one", input: "test", signal: caller.signal });
+  connection.abort();
+  caller.abort();
+  assert.deepEqual(calls, ["open"]);
+});

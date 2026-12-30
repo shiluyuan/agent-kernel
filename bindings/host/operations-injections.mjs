@@ -8,20 +8,18 @@ import { args, read, inboxItem } from "./operations-record.mjs";
 // through the same transition under the lock that protects the source row.
 async function handoff(q, row, event, { matches, state, body, reason, receipt = read(row) } = {}) {
   const plan = decide("inbox", "handoff", {
-    event, matches, state, phase: row.state, live: event === "commit" || !!row.live,
+    event, matches, state, phase: row.state, live: !!row.live,
     uncertain: receipt.state === "unconfirmed",
   });
   if (plan.error) fail(plan.error);
   if (plan.state) receipt.state = plan.state;
-  if (plan.applied) {
-    receipt.delivery = "applied";
-    delete receipt.reason;
-  } else if (plan.keepBody) {
-    receipt.delivery = "deferred";
-    receipt.reason = id(reason);
-  } else if (plan.write && reason && event === "reply") receipt.reason = reason;
+  const deferred = plan.delivery === "deferred";
+  if (plan.delivery) receipt.delivery = plan.delivery;
+  if (plan.delivery === "applied") delete receipt.reason;
+  else if (deferred) receipt.reason = id(reason);
+  else if (plan.write && reason && event === "reply") receipt.reason = reason;
   if (plan.write) {
-    const updated = await q.one("op.handoff", plan.phase, json(receipt), plan.keepBody ? json(body) : null,
+    const updated = await q.one("op.handoff", plan.phase, json(receipt), deferred ? json(body) : null,
       row.owner_id, row.session_id, row.actor_id, row.request_id, row.state);
     if (!updated) fail("CONFLICT");
   }
@@ -32,15 +30,11 @@ async function handoff(q, row, event, { matches, state, body, reason, receipt = 
 
 // The session is already locked in finish/recover. Settle the durable inbox
 // in the same commit, even if a transport callback is still outstanding.
-export async function closeInjections(q, lease) {
-  const rows = await q.all("injection.close", ...scope(lease), lease.runId, key(lease));
-  for (const row of rows) await handoff(q, row, "close");
+async function close(q, ...query) {
+  for (const row of await q.all(...query)) await handoff(q, row, "close");
 }
-
-export async function expireInjections(q) {
-  const rows = await q.all("injection.expired");
-  for (const row of rows) await handoff(q, row, "close");
-}
+export const closeInjections = (q, lease) => close(q, "injection.close", ...scope(lease), lease.runId, key(lease));
+export const expireInjections = q => close(q, "injection.expired");
 
 // A committed provider event is authoritative even when it races the RPC
 // reply. Direct client calls have no workspace operation to settle.
@@ -69,9 +63,7 @@ export function createInbox(tx) {
   // obtaining the lock; a waiting writer cannot resurrect an elapsed request.
   async function get(q, s, request) {
     await q.all("session.active", ...scope(s));
-    const row = await q.one("injection.active", ...args(s, request));
-    if (!row) fail("NOT_FOUND");
-    return row;
+    return q.required("injection.active", ...args(s, request));
   }
 
   async function dispatch(q, s, op, event, options, token = op.leaseKey) {
@@ -81,13 +73,16 @@ export function createInbox(tx) {
     });
   }
   return {
-    promptInjections(s, runId, limit = 32) {
-      return tx(async (q) => {
-        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) fail("INVALID_INPUT");
-        const expected = id(runId);
-        const rows = await q.all("injection.inbox", ...scope(s), id(s.actorId), expected, limit);
-        return rows.map(row => inboxItem(row, { runId: expected }));
-      }, true);
+    async promptInjections(s, runId, limit = 32, permits) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 128) fail("INVALID_INPUT");
+      const rows = await tx(q => q.all("injection.inbox", ...scope(s), id(s.actorId), id(runId), limit), true);
+      // Product callbacks must run outside the database transaction.
+      const visible = [];
+      for (const row of rows) {
+        const body = JSON.parse(row.body), item = inboxItem(row, { runId }, body);
+        if (!permits || await permits(s, body, row.signature)) visible.push(item);
+      }
+      return visible;
     },
     deferPromptInjection(s, op, body, reason = "VERIFY_RECEIPT", state = "unconfirmed") {
       return tx(q => dispatch(q, s, op, "defer", { state, body, reason }));
@@ -96,9 +91,8 @@ export function createInbox(tx) {
       return tx(async (q) => {
         const runId = id(request.runId);
         const row = await get(q, s, request);
-        return handoff(q, row, "apply", {
-          matches: row.run_id === runId && read(row).runId === runId,
-        });
+        const receipt = read(row);
+        return handoff(q, row, "apply", { receipt, matches: row.run_id === runId && receipt.runId === runId });
       });
     },
     claim: (q, op, lease) => dispatch(q, op.scope, op, "claim", {}, key(lease)),

@@ -610,3 +610,29 @@ test("pool admission cancellation and capacity failures preserve the last confir
     await host.close();
   }
 });
+
+test("a cancel request cannot confirm a start lost after handoff", async () => {
+  const sent = Promise.withResolvers(), start = Promise.withResolvers();
+  const errors = [], finished = [];
+  const host = await createAgentHost({
+    store: {
+      recover() {}, heartbeat: () => true,
+      begin: lease => ({ lease, created: true }),
+      finish: (_, status) => finished.push(status),
+    },
+    configure: () => ({ execution: { backend: "codex" } }),
+    createClient: () => ({
+      completion: new Promise(() => {}),
+      start() { sent.resolve(); return start.promise; },
+      close() {},
+    }),
+    onError: error => errors.push(error.message),
+  });
+  const { runId } = await host.start(scope, next());
+  await sent.promise;
+  await host.cancel(scope, runId);
+  start.reject(Error("lost start receipt"));
+  await host.close();
+  assert.deepEqual(finished, ["interrupted"]);
+  assert.deepEqual(errors, ["lost start receipt"]);
+});

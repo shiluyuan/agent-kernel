@@ -1,5 +1,5 @@
 import { decide } from "./rust-policy.mjs";
-import { workspaceAccess } from "./workspace-access.mjs";
+import { periodic, workspaceAccess } from "./workspace-access.mjs";
 import { revisionPolicy, validateRevision } from "./answer-versions.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveDecision } from "./decisions.mjs";
@@ -9,11 +9,11 @@ import { accessPolicy, validateControl, validateDecision, validateReorder, valid
 export { workspaceAccess };
 export { createWorkspaceApi } from "./http.mjs";
 
-function canInject(task) {
-  return decide("inbox", "supports", [
+function injectionFacts(task) {
+  return [
     task.features?.has("prompt-injection"), task.backend === "claude",
     task.client?.supportsPromptInjection === true, typeof task.client?.injectPrompt === "function",
-  ]);
+  ];
 }
 let contract;
 const servicePolicy = () => (contract ??= decide("workspace", "service", null));
@@ -57,7 +57,6 @@ export function createWorkspaceService({
   const { grants, permits, guard } = accessPolicy(authorize, visibleSessionIds, rules.routes);
   const revisions = revisionPolicy({ store, guard, context });
   let closed = false,
-    pumping,
     cleanup = 0;
   async function prepare(s, p) {
     await guard(s, "submitTurn", p);
@@ -140,11 +139,23 @@ export function createWorkspaceService({
   function local(s, run) {
     try { return api.local(s, run); } catch {}
   }
+  // Keep the origin permission separate from the adapter permission. For
+  // older rows reconstruct the documented request and verify its digest.
+  async function allowInjection(s, body, signature) {
+    const { runId, clientRequestId, text, via, source, ...options } = body;
+    const direct = { sessionId: s.sessionId, runId, clientRequestId, text };
+    const insert = { ...options, sessionId: s.sessionId, clientRequestId, text, mode: "insert" };
+    const submit = via === "submitTurn" || (!via && signature === digest(["submitTurn", insert]));
+    if (!submit && via !== "injectPrompt" && signature !== digest(["promptInjection", direct])) return false;
+    if (!await permits(s, submit ? "submitTurn" : "injectPrompt", submit ? insert : direct)) return false;
+    return permits(s, rules.dispatch.injection[0], { runId, clientRequestId, text, source });
+  }
   // User insertions and control requests share the receipt and lease fence.
   // Only a known local adapter can opt out of native injection immediately.
   async function enqueue(s, p, injection, signature, lease) {
     validateControl(p, injection);
     await guard(s, injection ? "promptInjection" : p.type, p);
+    const insert = signature !== undefined;
     signature ??= digest([injection ? "promptInjection" : "submitControl", p]);
     const old = await ops.receipt(s, p, signature);
     if (old) return old;
@@ -159,8 +170,9 @@ export function createWorkspaceService({
     receipt.delivery = "deferred";
     return ops.enqueue(s, {
       signature, lease, receipt, kind: "injection", ttl: queueMs,
-      body: { runId, clientRequestId, text, source: "user" },
-      deferred: !!task && !canInject(task),
+      body: insert ? { ...p, source: "user", via: "submitTurn" }
+        : { runId, clientRequestId, text, source: "user", via: "injectPrompt" },
+      deferred: !!task && !decide("inbox", "supports", injectionFacts(task)),
     });
   }
   async function submit(s, p) {
@@ -174,8 +186,7 @@ export function createWorkspaceService({
       if (p.mode === "insert") {
         const target = await activeRun(s);
         if (!target) fail("STALE_LEASE");
-        const { text, clientRequestId } = p;
-        return await enqueue(s, { runId: target.runId, text, clientRequestId }, true, signature, target);
+        return await enqueue(s, { ...p, runId: target.runId }, true, signature, target);
       }
       const ready = await prepare(s, p);
       const receipt = {
@@ -219,33 +230,31 @@ export function createWorkspaceService({
       if ((await ops.now()) >= op.expires) return ops.settle(op, "expired");
       const t = api.local(s, p.runId);
       if (t.lease !== lease || t.settled || t.stopping) fail("STALE_LEASE");
-      if (kind === "injection") await guard(s, "promptInjection", p);
-      else {
-        if (p.type !== kind) fail("CONFLICT");
-        await guard(s, "submitControl", p);
-        await guard(s, kind, p);
-      }
-      // A guard may have awaited external work. Fence the generation and TTL
-      // again immediately before entering the adapter.
-      if (!(await store.heartbeat(lease))) fail("STALE_LEASE");
-      if ((await ops.now()) >= op.expires || t.settled || t.stopping) fail("STALE_LEASE");
+      if (typeof kind !== "string" || !Object.hasOwn(rules.dispatch, kind) ||
+          (kind !== "injection" && p.type !== kind)) fail("CONFLICT");
       if (kind === "injection") {
-        if (!canInject(t)) fail("UNSUPPORTED");
-        started = true;
-        state = (await t.client.injectPrompt(p.text, p.clientRequestId))?.state;
-      } else if (kind === "cancel") {
-        started = true;
-        await host.cancel(s, p.runId);
-      } else if (kind === "steer") {
-        if (!t.client?.steerAndWait || !t.features?.has("steer")) fail("UNSUPPORTED");
-        if (t.nativeTurnId !== p.expectedTurnId) fail("STALE_LEASE");
-        started = true;
-        state = (await t.client.steerAndWait(p.expectedTurnId, p.text, commandKey(s, p)))?.state;
-      } else {
-        validateDecision(p, [...t.offers.values()]);
-        started = true;
-        await resolveDecision(t, { ...p, clientRequestId: commandKey(s, p) });
-      }
+        if (!await allowInjection(s, p, op.signature)) fail("DENIED");
+      } else for (const action of rules.dispatch[kind]) await guard(s, action, p);
+      // No await between the final generation/TTL check and adapter handoff.
+      if (!(await store.heartbeat(lease))) fail("STALE_LEASE");
+      const live = (await ops.now()) < op.expires;
+      const action = decide("workspace", "dispatch", {
+        kind, live, current: t.lease === lease && !t.settled && !t.stopping,
+        injection: kind === "injection" ? injectionFacts(t) : undefined,
+        steer: kind === "steer" && !!t.features?.has("steer") && typeof t.client?.steerAndWait === "function",
+        sameTurn: t.nativeTurnId === p.expectedTurnId,
+      });
+      if (action === "resolve") validateDecision(p, [...t.offers.values()]);
+      const invoke = {
+        inject: () => t.client.injectPrompt(p.text, p.clientRequestId),
+        cancel: () => api.stop(t),
+        steer: () => t.client.steerAndWait(p.expectedTurnId, p.text, commandKey(s, p)),
+        resolve: () => resolveDecision(t, { ...p, clientRequestId: commandKey(s, p) }),
+      };
+      if (!Object.hasOwn(invoke, action)) fail(action);
+      started = true;
+      const reply = await invoke[action]();
+      if (action === "inject" || action === "steer") state = reply?.state;
     } catch (cause) {
       error = cause ?? Error("operation failed");
     }
@@ -312,14 +321,7 @@ export function createWorkspaceService({
       cleanup = Date.now();
     }
   }
-  function flush() {
-    if (closed) return Promise.resolve();
-    return (pumping ??= pump().finally(() => {
-      pumping = undefined;
-    }));
-  }
-  const timer = setInterval(() => flush().catch(onError), pollMs);
-  timer.unref();
+  const worker = periodic(pump, pollMs, onError);
 
   async function describe(s, p) {
     const active = await activeRun(s);
@@ -375,7 +377,7 @@ export function createWorkspaceService({
     out.queued = queue.items;
     out.queuedRevision = queue.revision;
     const active = await activeRun(s);
-    if (active?.runId) out.promptInjections = await ops.promptInjections(s, active.runId);
+    if (active?.runId) out.promptInjections = await ops.promptInjections(s, active.runId, undefined, allowInjection);
     const summaries = await store.results.summaries(s, out.items.map(row => row.runId));
     for (const [i, row] of out.items.entries()) {
       const { delivery, files } = summaries[i];
@@ -423,7 +425,7 @@ export function createWorkspaceService({
     injectPrompt: (s, p) => enqueue(s, p, true),
     async readPromptInjections(s, p) {
       validateControl({ ...p, clientRequestId: p.clientRequestId ?? "read", text: p.text ?? "read" }, true);
-      const rows = await ops.promptInjections(s, p.runId, p.limit);
+      const rows = await ops.promptInjections(s, p.runId, p.limit, allowInjection);
       await guard(s, "readPromptInjections", p);
       return rows;
     },
@@ -475,11 +477,10 @@ export function createWorkspaceService({
   }
   return {
     call,
-    flush,
+    flush: worker.flush,
     async close() {
       closed = true;
-      clearInterval(timer);
-      await pumping;
+      await worker.close();
       await Promise.allSettled(active.values());
     },
   };

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { createChannel } from "./bridge-channel.mjs";
+import { adapter, createChannel } from "./bridge-channel.mjs";
 
 let flushing = Promise.resolve();
 function send(packet) {
@@ -18,13 +18,8 @@ function single() {
   return {
     async dispatch(p) {
       if (p.op === "reply") return reply(p);
-      if (p.op === "prepare" && !driver && p.version === 1) {
-        if (!["claude", "dsh"].includes(p.backend))
-          throw Error("Unsupported SDK");
-        const { prepare } =
-          p.backend === "claude"
-            ? await import("./claude.mjs")
-            : await import("./dsh.mjs");
+      if (p.op === "prepare" && !driver) {
+        const { prepare } = await adapter(p);
         driver = await prepare(p, out);
         return send({ op: "ready", version: 1, sessionId: driver.sessionId });
       }

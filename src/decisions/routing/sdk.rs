@@ -1,6 +1,7 @@
 //! SDK policy is stateless. Never send an SDK packet, environment, prompt,
 //! model ID or tool payload across this boundary. The worker applies the
 //! same public error and approval contracts even for older SDK bridges.
+use super::super::settlement::projection;
 use super::{Deserialize, Result, Value, json, validate_efforts};
 
 pub(crate) const CLAUDE_ERRORS: &[&str] = &[
@@ -34,40 +35,9 @@ pub(super) fn claude() -> Value {
         },
         "approval": mcp_options(),
         "errors": CLAUDE_ERRORS,
-        "usage": ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"],
-        // Only these packet members are read by the local scalar projection.
-        "activity": {
-            "tool_progress": {
-                "required":"callId",
-                "fields": {
-                    "callId":["tool_use_id", "field"],
-                    "description":["description", "label"],
-                    "toolName":["tool_name", "label"],
-                    "elapsedSeconds":["elapsed_time_seconds", "seconds"]
-                }
-            },
-            "task_started": {
-                "required":"taskId",
-                "fields": {
-                    "taskId":["task_id","field"],
-                    "agentId":["subagent_type","field"],
-                    "background":["is_backgrounded","flag"]
-                }
-            },
-            "task_progress": {
-                "required":"taskId",
-                "fields": {
-                    "taskId":["task_id","field"],
-                    "callId":["tool_use_id","field"],
-                    "description":["description","label"],
-                    "lastToolName":["last_tool_name","label"]
-                }
-            },
-            "task_notification": {
-                "required":"taskId",
-                "fields": {"taskId":["task_id","field"], "status":["status","tag"]}
-            }
-        }
+        "projectionVersion": 2,
+        "activity": projection::claude(),
+        "usage": projection::USAGE,
     })
 }
 
@@ -131,7 +101,10 @@ pub(super) fn dsh(arg: Value) -> Result<Value> {
     }
     Ok(json!({
         "patches": patches, "hosted": hosted, "options": options, "env": env,
-        "activity": ["turn/start", "turn/end", "step/start", "step/end"]
+        "projectionVersion": 2,
+        "activity": projection::dsh(),
+        "events": projection::dsh_events(),
+        "accept": ["user/message","turn/start"]
     }))
 }
 

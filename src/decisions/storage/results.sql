@@ -3,7 +3,8 @@ SELECT lease_key,status,execution_id,epoch FROM ak_host_v1_runs
 WHERE owner_id=? AND session_id=? AND run_id=? LIMIT 2
 
 -- results.file
-SELECT resource_id,version,name,media_type,bytes,CASE WHEN ?=1 THEN body END AS body
+SELECT resource_id AS "resourceId",version,name,media_type AS "mediaType",CAST(bytes AS DOUBLE PRECISION) AS bytes,
+CASE WHEN ?=1 THEN body END AS body
 FROM ak_host_v1_results
 WHERE lease_key=? AND resource_id=? AND version=? AND (shareable=1 OR ?=0)
 
@@ -27,7 +28,7 @@ ROLLBACK TO SAVEPOINT ak_result_storage
 RELEASE SAVEPOINT ak_result_storage
 
 -- results.versions
-SELECT lease_key,resource_id,version,name,media_type,bytes
+SELECT lease_key,resource_id AS "resourceId",version,name,media_type AS "mediaType",CAST(bytes AS DOUBLE PRECISION) AS bytes
 FROM ak_host_v1_results WHERE lease_key IN (?*) AND shareable=1
 ORDER BY resource_id,version
 
@@ -40,14 +41,11 @@ FROM ak_host_v1_runs r LEFT JOIN ak_host_v1_turns t ON r.lease_key=t.lease_key
 WHERE r.owner_id=? AND r.session_id=? AND r.run_id IN (?*)
 
 -- results.tasks
-SELECT @clock AS current_ms,lease_key,task_id,required,deadline_at,status,result_ref,input_id,answer_ref
+SELECT deadline_at<=@clock AS late,lease_key,task_id,required,deadline_at,status,result_ref,input_id,answer_ref
 FROM ak_host_v1_result_tasks WHERE lease_key IN (?*) ORDER BY task_id
 
--- results.now
-SELECT @clock AS current_ms
-
 -- task.read
-SELECT *,@clock AS current_ms FROM ak_host_v1_result_tasks WHERE lease_key=? AND task_id=?
+SELECT *,deadline_at<=@clock AS late FROM ak_host_v1_result_tasks WHERE lease_key=? AND task_id=?
 
 -- task.register
 INSERT INTO ak_host_v1_result_tasks(lease_key,task_id,required,deadline_at,status)
@@ -69,12 +67,13 @@ WHERE share_id=? AND owner_id=? AND session_id=? AND recipient_id=?
 AND revoked_at IS NULL AND expires_at>@clock
 
 -- share.resolve
-SELECT owner_id,session_id,run_id,creator_id,recipient_id,files,expires_at
+SELECT owner_id AS "ownerId",session_id AS "sessionId",run_id AS "runId",creator_id AS "creatorId",
+recipient_id AS "recipientId",files,CAST(expires_at AS DOUBLE PRECISION) AS "expiresAt"
 FROM ak_host_v1_answer_shares WHERE share_id=? AND recipient_id=?
 AND revoked_at IS NULL AND expires_at>@clock
 
 -- share.existing
-SELECT share_id,request_hash,snapshot,expires_at,revoked_at,@clock AS current_ms
+SELECT share_id,request_hash,snapshot,expires_at,revoked_at IS NULL AND expires_at>@clock AS live
 FROM ak_host_v1_answer_shares WHERE request_key=?
 
 -- share.create
@@ -95,8 +94,9 @@ SELECT cursor_seq FROM ak_host_v1_sessions WHERE owner_id=? AND session_id=?
 SELECT cursor_seq FROM ak_host_v1_sessions WHERE owner_id=? AND session_id=?@lock
 
 -- revision.source
-SELECT t.question,t.version,t.message_id,t.anchor,t.status,t.tool_count,
-  EXISTS(SELECT 1 FROM ak_host_v1_tools x WHERE x.lease_key=t.lease_key) AS used_tool,
+SELECT t.question,t.message_id,t.anchor,
+  t.status='succeeded' AND t.version=? AND t.message_id IS NOT NULL AS valid,
+  t.tool_count<>0 OR EXISTS(SELECT 1 FROM ak_host_v1_tools x WHERE x.lease_key=t.lease_key) AS used_tool,
   EXISTS(SELECT 1 FROM ak_host_v1_results y WHERE y.lease_key=t.lease_key) AS used_file,
   (SELECT o.receipt FROM ak_host_v1_operations o
    WHERE o.owner_id=t.owner_id AND o.session_id=t.session_id

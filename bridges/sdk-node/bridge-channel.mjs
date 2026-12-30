@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createDecider } from "../../bindings/host/rust-policy.mjs";
 
 // Local SDK admission signal. Never trust a vendor error message or name.
 export class HandoffInterrupted extends Error {}
@@ -9,6 +10,60 @@ export const field = (v, max = 512) =>
   typeof v === "string" && v.length <= max && v.isWellFormed() && v.trim()
     ? v : undefined;
 export const tag = (v) => v == null ? undefined : field(v, 64) ?? "unknown";
+
+// Never stringify an SDK packet. The adapter reads only the scalars in
+// the Rust plan, using a private Wasm instance for each execution.
+function scalars(keys, source) {
+  const values = {};
+  for (const key of keys) {
+    let v = source?.[key];
+    if (v == null || (key === "status" && !v && keys.includes("state"))) continue;
+    if (key === "reason") v = v.kind ?? v;
+    if (typeof v === "string") {
+      const label = ["description", "tool_name", "last_tool_name"].includes(key);
+      values[key] = label ? v.slice(0, 512).toWellFormed() : field(v) ?? false;
+    } else {
+      values[key] = Number.isFinite(v) || v === true ? v : false;
+    }
+  }
+  return values;
+}
+
+export function settlement(out, backend) {
+  const decide = createDecider("settlement");
+  let accepted = false;
+  return {
+    accept() {
+      if (accepted) return;
+      accepted = true;
+      return out.accepted();
+    },
+    cancel: () => decide("cancel"),
+    emit(op, data) {
+      const event = decide(backend + "." + op, data);
+      if (event) return out.event(...event);
+    },
+    notice(schema, sessionId, kind, source) {
+      if (typeof kind !== "string" || !Object.hasOwn(schema, kind)) return;
+      const data = decide(backend + ".notice", [kind, scalars(schema[kind], source)]);
+      if (data) return out[backend](sessionId, kind, data);
+    },
+    finish(packet, usage) {
+      const result = decide(backend + ".result", usage ? {
+        subtype: tag(packet.subtype), stopReason: tag(packet.stop_reason),
+        isError: Boolean(packet.is_error), usage: scalars(usage, packet.usage),
+      } : tag(packet));
+      if (!result) throw Error("Native stream settlement incomplete");
+      return result;
+    },
+  };
+}
+
+export async function adapter(config) {
+  if (config.version !== 1 || !["claude", "dsh"].includes(config.backend))
+    throw Error("Invalid SDK runtime");
+  return config.backend === "claude" ? import("./claude.mjs") : import("./dsh.mjs");
+}
 
 // Stop waiting when the SDK drops a request, even on a warm worker.
 export async function ask(out, kind, signal, data) {

@@ -4,15 +4,9 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 #[derive(serde::Deserialize)]
-struct Policy(
-    bool,
-    bool,
-    bool,
-    Option<u64>,
-    bool,
-    Option<Vec<Option<u64>>>,
-);
+struct Policy(bool, bool, bool, Option<u64>, Option<Vec<Option<u64>>>);
 
+const MAX_ARGS: usize = 32;
 const MAX_FIELD: u64 = 2048;
 const MAX_FIELDS: usize = 16;
 const KINDS: [&str; 4] = ["string", "integer", "number", "boolean"];
@@ -26,7 +20,7 @@ pub fn manifest() -> Value {
             "restricted":["url","uri","endpoint","header","headers","authorization","command","arg","args",
                 "env","cwd","key","apikey","api_key","api-key","token","secret","password","credential","cookie"]
         },
-        "maxFields":MAX_FIELDS,"kinds":KINDS,"maxArgs":32,"maxResult":64*1024,
+        "maxFields":MAX_FIELDS,"kinds":KINDS,"maxArgs":MAX_ARGS,
         "client":[{"name":"agent-kernel","version":"1"},{"versionNegotiation":{"mode":"legacy"}}],
         "transport":{"stderr":"ignore","maxBufferSize":512*1024},
         "environment":{"PATH":"/usr/bin:/bin","LOGNAME":"","USER":"","SHELL":"","TERM":"dumb"}
@@ -46,14 +40,12 @@ fn matches(expected: &str, fact: &Value) -> bool {
 pub fn validate(op: &str, facts: Value) -> Result<Value> {
     Ok(match op {
         "mcpPolicy" => {
-            let Policy(readonly, paths, tool, timeout, authorization, arguments) =
-                serde_json::from_value(facts)?;
+            let Policy(readonly, paths, tool, timeout, arguments) = serde_json::from_value(facts)?;
             if !readonly
                 || !paths
                 || !tool
                 || !timeout.is_some_and(|t| (1..=60_000).contains(&t))
-                || !authorization
-                || arguments.as_ref().is_none_or(|a| a.len() > 32)
+                || arguments.as_ref().is_none_or(|a| a.len() > MAX_ARGS)
             {
                 json!({"error":"Invalid local MCP policy"})
             } else if arguments
@@ -84,7 +76,15 @@ pub fn validate(op: &str, facts: Value) -> Result<Value> {
             Value::Array(fields)
         }
         "mcpInput" => {
-            if facts.as_array().is_some_and(|items| {
+            let (probe, missing, authorization, fields): (bool, bool, bool, Value) =
+                serde_json::from_value(facts)?;
+            if missing && !probe {
+                json!({"error":"Missing MCP arguments"})
+            } else if !authorization {
+                json!({"error":"Invalid local MCP policy"})
+            } else if missing {
+                json!({"status":"ready"})
+            } else if fields.as_array().is_some_and(|items| {
                 items.len() <= MAX_FIELDS
                     && items
                         .iter()
@@ -95,6 +95,35 @@ pub fn validate(op: &str, facts: Value) -> Result<Value> {
                 json!({"error":"Invalid MCP arguments"})
             }
         }
+        "mcpExport" => {
+            let (readonly, destructive, object, required, fields) = serde_json::from_value(facts)?;
+            if crate::policy::inventory::mcp_readonly(
+                readonly,
+                destructive,
+                object,
+                required,
+                fields,
+            ) {
+                Value::Null
+            } else {
+                json!({"error":"MCP export does not match the read-only policy"})
+            }
+        }
+        "mcpReply" => {
+            let (failed, structured, text): (bool, Option<bool>, bool) =
+                serde_json::from_value(facts)?;
+            match (failed, structured, text) {
+                (true, _, _) => json!({"error":"MCP call failed"}),
+                (_, Some(true), _) => json!("structuredContent"),
+                (_, None, true) => json!("text"),
+                _ => json!({"error":"Unsupported MCP result"}),
+            }
+        }
+        "mcpResult" => match facts.as_u64() {
+            None => json!({"error":"Invalid MCP result"}),
+            Some(0..=65_536) => json!({"status":"succeeded"}),
+            Some(_) => json!({"error":"MCP result too large"}),
+        },
         "mcpPage" => {
             let (matches, more, valid, seen): (usize, bool, bool, usize) =
                 serde_json::from_value(facts)?;

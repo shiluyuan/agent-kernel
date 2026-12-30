@@ -86,7 +86,9 @@ test("SDK preflight rejects a same-version Host without the selected adapter pol
   verifySdkPolicy(current, { claude: true, dsh: true });
   const old = {
     ...current,
-    createDecider: name => name === "routing" ? () => ({}) : current.createDecider(name),
+    createDecider: name => name === "routing"
+      ? () => ({ activity: { tool_progress: true }, patches: ["policy"] })
+      : current.createDecider(name),
   };
   assert.throws(() => verifySdkPolicy(old, { claude: true }), /Claude/);
   assert.throws(() => verifySdkPolicy(old, { dsh: true }), /DSH/);

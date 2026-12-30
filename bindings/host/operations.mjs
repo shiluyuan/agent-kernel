@@ -18,25 +18,17 @@ async function previous(q, s, runId) {
 }
 
 async function insert(q, s, op) {
-  let created, now;
-  if (op.receipt.state === "queued" || op.kind === "injection") {
-    const position = await reservePosition(q, s, op);
-    if (position.old) return position.old;
-    ({ created, now } = position);
-  } else {
-    created = now = await q.now();
-  }
   const { receipt, signature, kind, body, lease, unique, expires } = op;
+  const position = receipt.state === "queued" || kind === "injection"
+    ? await reservePosition(q, s, op) : { now: await q.now() };
+  if (position.old) return position.old;
+  const { now, created = now } = position;
   const row = await q.one("op.create", ...args(s, receipt), signature, kind,
     kind === "injection" && op.deferred ? "deferred" : receipt.state,
     receipt.runId ?? null, lease ? key(lease) : null, json(receipt),
     body ? json(body) : null, unique ?? null, created, op.ttl ? now + op.ttl : (expires ?? 0));
-  if (!row) {
-    const old = read(await find(q, s, receipt), signature);
-    if (!old) fail("CONFLICT");
-    return old;
-  }
-  return receipt;
+  if (row) return receipt;
+  return read(await find(q, s, receipt), signature) ?? fail("CONFLICT");
 }
 
 // Called by HostStore.begin under the same session lock as the new run.
@@ -55,11 +47,7 @@ export async function attachSubmission(q, request) {
   if (op.queued) {
     if (!(await settleQueued(q, request, op, receipt))) fail("BUSY");
   } else {
-    const saved = await insert(
-      q,
-      request,
-      { receipt, kind: "turn", signature: op.signature },
-    );
+    const saved = await insert(q, request, { receipt, kind: "turn", signature: op.signature });
     if (saved.runId !== request.runId) fail("CONFLICT");
   }
 }
@@ -77,16 +65,14 @@ function unpack(row) {
 export function createOperations(tx, lockSession) {
   const { claim, settle, ...inbox } = createInbox(tx);
   return {
-    ...createResults(tx, lockSession),
+    results: createResults(tx, lockSession),
     operations: {
       ...versionQueries(tx),
       ...createQueue(tx),
       ...inbox,
       now: () => tx(q => q.now(), true),
       previous: (s, runId) => tx((q) => previous(q, s, runId), true),
-      receipt: (s, r, signature) => tx(
-        q => operationReceipt(q, s, r, signature), true,
-      ),
+      receipt: (s, r, signature) => tx(q => operationReceipt(q, s, r, signature), true),
       enqueue(s, op) {
         return tx(async (q) => {
           if (!op.lease) return insert(q, s, { ...op, kind: op.kind ?? "turn" });
@@ -101,9 +87,7 @@ export function createOperations(tx, lockSession) {
       },
       async waiting(lease) {
         return tx(async (q) => {
-          const rows = lease
-            ? await q.all("op.submitted", key(lease))
-            : await q.all("op.waiting");
+          const rows = await (lease ? q.all("op.submitted", key(lease)) : q.all("op.waiting"));
           return rows.map(unpack);
         }, true);
       },
@@ -111,33 +95,22 @@ export function createOperations(tx, lockSession) {
         return tx(async (q) => {
           await lockSession(q, lease);
           if (op.kind === "injection") return claim(q, op, lease);
-          const rows = await q.all("op.dispatch", ...args(op.scope, op.receipt), key(lease), op.signature);
-          return rows.length === 1;
+          return !!await q.one("op.dispatch", ...args(op.scope, op.receipt), key(lease), op.signature);
         });
       },
       settle(op, state, reason, delivery) {
-        const receipt = {
-          ...op.receipt,
-          state,
-          ...(reason ? { reason } : {}),
-          ...(delivery ? { delivery } : {}),
-        };
+        const receipt = { ...op.receipt, state };
+        if (reason) receipt.reason = reason;
+        if (delivery) receipt.delivery = delivery;
         return tx(async (q) => {
           if (op.kind === "injection") return settle(q, op, state, reason);
           if (!op.leaseKey) return settleQueued(q, op.scope, op, receipt);
           // Serialize against lease recovery. A paused worker cannot acknowledge a
           // decision after its generation was interrupted or replaced.
           const session = await q.one("session.active", ...scope(op.scope));
-          const run = await q.one("op.status", op.leaseKey);
-          if (
-            !run ||
-            run.status === "interrupted" ||
-            (session.active_lease && key(JSON.parse(session.active_lease)) !== op.leaseKey)
-          )
-            return false;
-          const row = await q.one("op.settle", state, json(receipt), ["rejected", "expired"].includes(state) ? 1 : 0,
-            ...args(op.scope, op.receipt), op.signature, "dispatching");
-          return !!row;
+          if (session.active_lease && key(JSON.parse(session.active_lease)) !== op.leaseKey) return false;
+          return !!await q.one("op.settle", state, json(receipt), state,
+            ...args(op.scope, op.receipt), op.signature, op.leaseKey);
         });
       },
       expire() {

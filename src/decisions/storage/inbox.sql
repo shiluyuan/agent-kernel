@@ -20,11 +20,12 @@ UPDATE ak_host_v1_operations SET state='dispatching',body=NULL WHERE owner_id=? 
 -- session.active
 SELECT active_lease FROM ak_host_v1_sessions WHERE owner_id=? AND session_id=?@lock
 
--- op.status
-SELECT status FROM ak_host_v1_runs WHERE lease_key=?
-
 -- op.settle
-UPDATE ak_host_v1_operations SET state=?,receipt=?,body=NULL,reserved=CASE WHEN ?=1 THEN NULL ELSE reserved END WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND signature=? AND state=? RETURNING request_id
+UPDATE ak_host_v1_operations SET state=?,receipt=?,body=NULL,
+reserved=CASE WHEN ? IN ('rejected','expired') THEN NULL ELSE reserved END
+WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND signature=? AND lease_key=?
+AND state='dispatching' AND EXISTS(SELECT 1 FROM ak_host_v1_runs r
+WHERE r.lease_key=ak_host_v1_operations.lease_key AND r.status<>'interrupted') RETURNING request_id
 
 -- op.accept
 UPDATE ak_host_v1_operations SET state='accepted',body=NULL
@@ -76,7 +77,8 @@ UPDATE ak_host_v1_queue_clock SET stamp=? WHERE owner_id=? AND session_id=?
 SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?@lock
 
 -- queue.create
-INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) SELECT ?,?,COALESCE(MAX(created),0) FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? ON CONFLICT DO NOTHING
+INSERT INTO ak_host_v1_queue_clock(owner_id,session_id,stamp) SELECT ?,?,COALESCE(MAX(created),0) FROM ak_host_v1_operations WHERE owner_id=? AND session_id=?
+ON CONFLICT(owner_id,session_id) DO UPDATE SET stamp=ak_host_v1_queue_clock.stamp RETURNING stamp
 
 -- queue.expire
 UPDATE ak_host_v1_operations SET state='expired',body=NULL,reserved=NULL WHERE owner_id=? AND session_id=? AND state='queued' AND expires<=? RETURNING request_id
@@ -98,16 +100,15 @@ AND o.request_id=f.request_id AND o.created<>f.stamp AND o.state='queued'
 SELECT MAX(created) AS stamp FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued'
 
 -- queue.first
-SELECT MIN(created) AS first FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued'
-
--- queue.head
-SELECT actor_id,request_id,signature,expires FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued' ORDER BY created,actor_id,request_id LIMIT 1
+SELECT COALESCE(MIN(created)-1,CAST(? AS BIGINT)) AS stamp FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued'
 
 -- queue.settle
-UPDATE ak_host_v1_operations SET state=?,run_id=?,receipt=?,body=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND signature=? AND state='queued' AND expires>@clock RETURNING request_id
+UPDATE ak_host_v1_operations SET state=?,run_id=?,receipt=?,body=NULL WHERE owner_id=? AND session_id=? AND actor_id=? AND request_id=? AND signature=? AND state='queued' AND expires>@clock
+AND (actor_id,request_id)=(SELECT actor_id,request_id FROM ak_host_v1_operations WHERE owner_id=? AND session_id=?
+AND state='queued' ORDER BY created,actor_id,request_id LIMIT 1) RETURNING request_id
 
 -- queue.sweep
-SELECT DISTINCT owner_id,session_id FROM ak_host_v1_operations WHERE state='queued' AND expires<=@clock ORDER BY owner_id,session_id
+SELECT DISTINCT owner_id AS "ownerId",session_id AS "sessionId" FROM ak_host_v1_operations WHERE state='queued' AND expires<=@clock ORDER BY owner_id,session_id
 
 -- queue.actor
 SELECT * FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued' AND actor_id=? ORDER BY created,request_id
@@ -115,6 +116,13 @@ SELECT * FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state=
 -- queue.snapshot
 SELECT (SELECT stamp FROM ak_host_v1_queue_clock WHERE owner_id=? AND session_id=?) AS stamp,
 EXISTS(SELECT 1 FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND state='queued' AND expires<=@clock) AS expired
+
+-- queue.positions
+SELECT COUNT(*) AS n, COUNT(DISTINCT created)<>COUNT(*) AS tied,
+COALESCE(MAX(CASE WHEN request_id=? THEN slot END),-1) AS origin,
+COALESCE(MAX(CASE WHEN request_id=? THEN slot END),-1) AS anchor
+FROM (SELECT created,request_id,ROW_NUMBER() OVER (ORDER BY created,request_id)-1 AS slot
+FROM ak_host_v1_operations WHERE owner_id=? AND session_id=? AND actor_id=? AND state='queued') AS ranked
 
 -- queue.move
 WITH ranked AS (

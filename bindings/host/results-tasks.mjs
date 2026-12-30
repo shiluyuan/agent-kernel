@@ -1,17 +1,17 @@
 import { fail, id, identity, json, key, number, scope } from "./store-values.mjs";
 import { queries } from "./store-sql.mjs";
 import {
-  coordinates, deliveryPlan, encodeFile, readFile, saveFile, unavailable,
+  coordinates, deliveryPlan, encodeFile, grouped, readFile, saveFile, unavailable,
 } from "./results-data.mjs";
 import { readAnswer } from "./workspace-store.mjs";
 
-const late = row => Number(row.deadline_at) <= Number(row.current_ms);
 function taskInfo(row) {
+  const late = row.late ?? Number(row.deadline_at) <= Number(row.current_ms);
   return {
     taskId: row.task_id,
     required: !!Number(row.required),
     deadline: Number(row.deadline_at),
-    status: row.status === "pending" && late(row) ? "timed_out" : row.status,
+    status: row.status === "pending" && late ? "timed_out" : row.status,
     ...(row.result_ref ? { result: JSON.parse(row.result_ref) } : {}),
     consumed: row.input_id !== null,
     ...(row.answer_ref ? { answer: JSON.parse(row.answer_ref) } : {}),
@@ -46,9 +46,7 @@ export async function loadDeliveries(q, target, runIds) {
   const runs = await db.all("results.runs", json(unavailable("succeeded")), ...scope(target), ...ids);
   const byRun = new Map(runs.map(row => [row.run_id, row]));
   if (runs.length !== ids.length || byRun.size !== ids.length) fail("NOT_FOUND");
-  const tasks = new Map(runs.map(row => [row.lease_key, []]));
-  for (const row of await db.all("results.tasks", ...tasks.keys()))
-    tasks.get(row.lease_key).push(taskInfo(row));
+  const tasks = await grouped(db, "results.tasks", runs.map(row => row.lease_key), taskInfo);
   return ids.map(runId => {
     const row = byRun.get(runId);
     return { token: row.lease_key, state: state(row, tasks.get(row.lease_key)) };
@@ -58,26 +56,22 @@ export async function loadDeliveries(q, target, runIds) {
 export function taskMethods(tx, lockSession) {
   // All four commands have the same lock, snapshot, mutation and readback
   // boundary. Only the Rust state machine can authorize a write.
-  function mutate(ref, taskId, command, input) {
+  function mutate(ref, taskId, command, { required, deadline, status, resultRef, file, inputId, answer }) {
     const lease = identity(ref);
     const ids = [key(lease), id(taskId)];
-    const { required, deadline, status, resultRef, file, inputId, answer } = input;
+    const answerRef = answer && json(answer);
     return tx(async q => {
       const session = await lockSession(q, lease, command === "register" || command === "consume");
       const row = await q.one("task.read", ...ids);
-      const clock = !row && command === "register" && await q.one("results.now");
       const plan = deliveryPlan("task", {
-        command,
-        exists: !!row,
-        pending: row?.status === "pending",
-        succeeded: row?.status === "succeeded",
+        command, status: row?.status,
         consumed: row?.input_id != null,
-        late: row ? late(row) : !!clock && deadline <= Number(clock.current_ms),
+        late: row ? !!row.late : command === "register" && deadline <= await q.now(),
         sameRegistration: Number(row?.deadline_at) === deadline && !!Number(row.required) === required,
         sameStatus: row?.status === status,
         sameResult: row?.result_ref === resultRef,
         sameInput: row?.input_id === inputId,
-        sameAnswer: !row?.answer_ref || (!!answer && row.answer_ref === json(answer)),
+        sameAnswer: !row?.answer_ref || row.answer_ref === answerRef,
         afterInput: Number(answer?.version) > Number(row?.input_seq),
         runSucceeded: session.prior === "succeeded",
       });
@@ -86,13 +80,13 @@ export function taskMethods(tx, lockSession) {
       if (command === "complete" && resultRef) await readFile(q, ids[0], JSON.parse(resultRef));
       if (answer) await readAnswer(q, lease, { ...answer, runId: lease.runId });
       if (plan.write) {
-        const args = {
-          register: () => [...ids, +required, deadline],
-          complete: () => [status, resultRef, ...ids],
-          consume: () => [inputId, session.cursor_seq, ...ids],
-          confirm: () => [json(answer), ...ids],
+        const values = {
+          register: [...ids, +required, deadline],
+          complete: [status, resultRef, ...ids],
+          consume: [inputId, session.cursor_seq, ...ids],
+          confirm: [answerRef, ...ids],
         };
-        await q.run(plan.write, ...args[command]());
+        await q.run(plan.write, ...values[command]);
       }
       return taskInfo(await q.one("task.read", ...ids));
     });

@@ -95,7 +95,7 @@ pub fn contract() -> Value {
     json!({
         "routes":routes,
         "private":["ownerId","actorId","authEpoch","workspaceId","visibleSessionIds"],
-        "controls":["approve","answer"],
+        "controls":["approve","answer"], "dispatch":super::host::controls(),
         "prepare":["skills","references","required","expectedConfigRevision"],
         "recheck":["configRevision","modelId"],
         "sessionFields":["skills","references"],
@@ -103,7 +103,7 @@ pub fn contract() -> Value {
         "retry":["BUSY","CLOSED"],
         "reject":["CONFLICT","DENIED","UNSUPPORTED","INVALID_INPUT","NOT_FOUND"],
         "controlMs":60000,"cleanupMs":30000,
-        "maxShareFiles":100,"maxInputBytes":65536,"maxSession":128
+        "maxShareFiles":100,"maxInputBytes":65536,"maxSession":super::host::SESSION_LIMIT
     })
 }
 

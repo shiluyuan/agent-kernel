@@ -214,3 +214,68 @@ fn claude_stopped_awaiting_text_can_still_be_aborted() {
     );
     assert_eq!(success(&mut s), true);
 }
+
+#[test]
+fn native_activities_accept_only_approved_scalar_aliases() {
+    let mut state = State::default();
+    let step = json!({"turnId":7,"step":1,"title":"x".repeat(513),"name":"label","status":"running","reason":"blocked","payload":"private"});
+    let project = |kind, input: Value| json!([kind, input]);
+    assert_eq!(
+        state
+            .call("dsh.notice", project("step/start", step.clone()))
+            .unwrap(),
+        json!({"turn":"7","step":"1","title":"label","status":"running","reason":"blocked"})
+    );
+    let mut bad = step;
+    bad["turnId"] = json!(1u64 << 53);
+    bad["turn"] = json!(1);
+    assert!(
+        state
+            .call("dsh.notice", project("step/end", bad))
+            .unwrap()
+            .is_null()
+    );
+    let tool =
+        json!({"tool_use_id":"id","elapsed_time_seconds":2.8,"tool_name":"search","private":true});
+    assert_eq!(
+        state
+            .call("claude.notice", project("tool_progress", tool.clone()))
+            .unwrap(),
+        json!({"callId":"id","elapsedSeconds":3,"toolName":"search"})
+    );
+    assert!(
+        state
+            .call("dsh.notice", project("tool_progress", tool))
+            .unwrap()
+            .is_null()
+    );
+    assert!(
+        state
+            .call(
+                "claude.notice",
+                project("task_started", json!({"task_id":"x".repeat(513)}))
+            )
+            .unwrap()
+            .is_null()
+    );
+}
+
+#[test]
+fn results_only_commit_complete_text_and_safe_usage() {
+    let result = json!({"subtype":"success","stopReason":"end_turn","isError":false,"usage":{"input_tokens":0,"output_tokens":1u64<<53,"extra":"secret"}});
+    let mut state = State::default();
+    let outcome = state.call("claude.result", result.clone()).unwrap();
+    assert_eq!(outcome["usage"], json!({"input_tokens":0}));
+    assert_eq!(outcome["claudeSubtype"], "success");
+    let mut interrupted = State::default();
+    interrupted.call("claude.start", json!({"id":"a"})).unwrap();
+    assert!(interrupted.call("claude.result", result).unwrap().is_null());
+    let mut dsh = State::default();
+    dsh.call("dsh.delta", json!({"attemptId":"a","text":"draft"}))
+        .unwrap();
+    assert!(
+        dsh.call("dsh.result", json!("completed"))
+            .unwrap()
+            .is_null()
+    );
+}

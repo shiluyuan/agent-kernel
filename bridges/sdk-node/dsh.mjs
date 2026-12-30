@@ -2,16 +2,12 @@ import { localCli } from "./local-cli.mjs";
 import { createMessages } from "./dsh-messages.mjs";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
-import { ask, field, promptContent, tag, visibleText } from "./bridge-channel.mjs";
+import { ask, field, promptContent, visibleText } from "./bridge-channel.mjs";
 import { decide } from "../../bindings/host/rust-policy.mjs";
 import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(`./dsh-${name}.yml`, import.meta.url));
 const bounded = (value, limit = 65536) =>
   typeof value === "string" ? value.slice(0, limit).toWellFormed() : value;
-// Keep SDK-specific aliases here. Only bounded scalar fields cross the
-// private bridge. Never serialize the original notification or reason object.
-const identifier = (v) => Number.isSafeInteger(v) && v >= 0 ? String(v) : field(v);
-
 export async function openRuntime(config, pooled = false, retire) {
   // An older worker cannot interpret private DSH notices. Refuse before
   // starting the harness, including when no notifications would be emitted.
@@ -34,6 +30,7 @@ export async function openRuntime(config, pooled = false, retire) {
     image: capabilities.includes("image-input"),
   });
   if (sdk.error) throw Error(sdk.error);
+  if (sdk.projectionVersion !== 2) throw Error("Incompatible DSH policy");
   const sessions = new Map(), active = new Map();
   async function onUserQuestion(r, { signal }) {
     const out = active.get(r.sessionId);
@@ -144,7 +141,7 @@ export async function openRuntime(config, pooled = false, retire) {
             active.delete(session.id);
           },
           run: (input, attachments) =>
-            runTurn(session, messages, out, sdk.activity, input, attachments),
+            runTurn(session, messages, out, sdk, input, attachments),
         };
       } catch (error) {
         active.delete(session.id);
@@ -165,46 +162,28 @@ export async function prepare(config, out) {
   }
 }
 
-async function runTurn(session, messages, out, activity, input, attachments = []) {
+async function runTurn(session, messages, out, sdk, input, attachments = []) {
   // The high-level SDK routes leading slashes to native commands even inside text blocks.
   const firstText =
     input || attachments.find((block) => block.type === "text")?.text || "";
   if (firstText.trimStart().startsWith("/"))
     throw Error("Native commands are unavailable");
-  let accepted = false;
+
   const content = promptContent(input, attachments);
   const result = await session.run(content, {
     onNotification({ method, params }) {
       if (!params) return;
-      if (method === "session.status" && params.sessionId === session.id) {
-        out.dsh(session.id, method, { status: tag(params.status || params.state) });
+      if (method !== "session.event") {
+        const parent = method === "subagent.started" || method === "subagent.finished";
+        const owner = parent ? params.parentSessionId ?? params.sessionId : params.sessionId;
+        if (owner === session.id)
+          messages.notice(sdk.activity, session.id, method, params);
         return;
       }
-      if (method === "subagent.started" || method === "subagent.finished") {
-        if ((params.parentSessionId ?? params.sessionId) !== session.id) return;
-        const childId = field(params.childSessionId ?? params.childId ?? params.agentId ?? params.id);
-        if (childId) out.dsh(session.id, method, { childId, status: tag(params.status) });
-        return;
-      }
-      if (method !== "session.event" || params.sessionId !== session.id) return;
+      if (params.sessionId !== session.id) return;
       const { type, data, seq } = params.event;
-      if (activity.includes(type) && data) {
-        const turn = data.turnId ?? data.turn;
-        if (turn == null || identifier(turn)) {
-          out.dsh(session.id, type, {
-            turn: identifier(turn),
-            step: identifier(data.stepId ?? data.step),
-            title: [data.title, data.name, data.label].find((v) => field(v)),
-            status: tag(data.status),
-            reason: tag(data.reason?.kind ?? data.reason),
-            outcome: tag(data.outcome),
-          });
-        }
-      }
-      if (!accepted && (type === "user/message" || type === "turn/start")) {
-        accepted = true;
-        out.accepted();
-      }
+      if (data) messages.notice(sdk.events, session.id, type, data);
+      if (sdk.accept.includes(type)) messages.accept();
       if (type === "assistant/message") {
         const text = visibleText(data.message?.content || data.content) ?? "";
         messages.completed(seq, text);
@@ -240,9 +219,6 @@ async function runTurn(session, messages, out, activity, input, attachments = []
     },
   });
   if (result.sessionId !== session.id) throw Error("DSH session changed");
-  if (!accepted && result.events.length) {
-    out.accepted();
-  }
-  if (result.finishReason === "completed") messages.verify();
-  return { dshFinishReason: tag(result.finishReason) ?? "unknown" };
+  if (result.events?.length) messages.accept();
+  return messages.verify(result.finishReason ?? "unknown");
 }

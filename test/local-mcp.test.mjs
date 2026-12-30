@@ -234,6 +234,8 @@ test("managed sessions reuse a verified process, gate dispatch and clean up", as
   policy.fields.word = "number";
   assert.deepEqual(await session.listTools(), ["lookup"]);
   await assert.rejects(session.call({ word: 3 }), TypeError);
+  await assert.rejects(session.call(), { name: "TypeError", message: "Missing MCP arguments" });
+  await assert.rejects(session.call(options.input, { authorize: true }), TypeError);
   await assert.rejects(
     session.call(options.input, { authorize: async () => false }),
     /revoked/,
@@ -287,4 +289,17 @@ test("managed sessions detect changed exports and close during a pending authori
   await normal.close();
   authorization.resolve(true);
   await pending;
+});
+
+test("MCP returns the validated JSON snapshot and ignores unselected blocks", async () => {
+  const { dataOnly } = await import("../bindings/node/local-mcp/policy.mjs");
+  const content = [{ get type() { throw Error("unselected content"); } }];
+  const structuredContent = { rows: [{ word: "报告" }] };
+  const result = dataOnly({ structuredContent, content });
+  structuredContent.rows[0].word = "changed";
+  assert.deepEqual(result, { status: "succeeded", output: { rows: [{ word: "报告" }] } });
+  assert.throws(() => dataOnly({ isError: true, content }), /MCP call failed/);
+  assert.throws(() => dataOnly({ content: [{ type: "image" }] }), /Unsupported MCP result/);
+  assert.throws(() => dataOnly({ structuredContent: { n: Infinity } }), /Invalid MCP result/);
+  assert.throws(() => dataOnly({ structuredContent: { ["\ud800"]: 1 } }), /Invalid MCP result/);
 });

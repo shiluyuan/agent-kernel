@@ -6,6 +6,8 @@ import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
 import { runStatuses, serviceErrorCodes } from "./wire.generated.mjs";
 import { FRAME_LIMIT, stdioFrames } from "../worker-frames.mjs";
+import { isRecord } from "../runtime-connection.mjs";
+import { decide } from "../rust-policy.mjs";
 
 export class HostError extends Error {
   constructor(code, cursor) {
@@ -16,8 +18,10 @@ export class HostError extends Error {
   }
 }
 
-const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-const cursor = (value) => Number.isSafeInteger(value) && value >= 0;
+const cursor = value => Number.isSafeInteger(value) && value >= 0;
+function protocol(valid, after) {
+  if (!valid) throw new HostError("PROTOCOL_ERROR", after);
+}
 
 function encode(frame) {
   const line = JSON.stringify(frame);
@@ -69,25 +73,22 @@ async function connect(root, options, handlers) {
     return closing;
   }
 
-  function request(method, params) {
-    if (closed) return Promise.reject(new HostError(closed));
-    return new Promise((accept, reject) => {
-      if (pending.size >= 64 || child.stdin.writableLength > 4 * FRAME_LIMIT) {
-        throw new HostError("CLIENT_BUSY");
-      }
-      const id = "js:" + ++next;
-      const line = encode({ id, method, params });
-      pending.set(id, { accept, reject });
-      channel.writeLine(line).catch(() => fail("DISCONNECTED"));
-    });
+  async function request(method, params) {
+    if (closed) throw new HostError(closed);
+    if (pending.size >= 64 || child.stdin.writableLength > 4 * FRAME_LIMIT)
+      throw new HostError("CLIENT_BUSY");
+    const id = "js:" + ++next;
+    const line = encode({ id, method, params });
+    const reply = Promise.withResolvers();
+    pending.set(id, reply);
+    channel.writeLine(line).catch(() => fail("DISCONNECTED"));
+    return reply.promise;
   }
 
   async function invoke(id, { kind, name, arguments: args }) {
     let payload;
     try {
-      const callback = handlers.get(kind)?.get(name);
-      if (!callback) throw new HostError("BINDING_MISSING");
-      const result = await callback(args, { signal: controller.signal });
+      const result = await handlers.get(kind).get(name)?.(args, { signal: controller.signal });
       if (result === undefined) throw new HostError("INVALID_RESULT");
       payload = encode({ id, result });
     } catch {
@@ -98,14 +99,12 @@ async function connect(root, options, handlers) {
 
   function receive(frame) {
     const { id, method, params } = frame;
-    if (typeof id !== "string" || !id || id.length > 128) throw new HostError("PROTOCOL_ERROR");
+    protocol(typeof id === "string" && id && id.length <= 128);
     if ("method" in frame) {
-      if (!ready || method !== "invoke" || !/^host:[a-zA-Z0-9-]+$/.test(id) ||
-          Object.keys(frame).length !== 3 || !record(params) || !record(params.arguments) ||
-          Object.keys(params).length !== 3 || !handlers.has(params.kind) || typeof params.name !== "string" ||
-          invoked.has(id) || invoked.size >= 65536 || callbacks >= 64) {
-        throw new HostError("PROTOCOL_ERROR");
-      }
+      const shape = method === "invoke" && /^host:[a-zA-Z0-9-]+$/.test(id) &&
+        Object.keys(frame).length === 3 && isRecord(params) && isRecord(params.arguments) &&
+        Object.keys(params).length === 3 && handlers.has(params.kind) && typeof params.name === "string";
+      protocol(decide("node", "managedCallback", [ready, shape, invoked.has(id), invoked.size, callbacks]));
       invoked.add(id);
       callbacks++;
       // A callback may issue an RPC itself, so never await it on the reader.
@@ -114,13 +113,13 @@ async function connect(root, options, handlers) {
     }
     const item = pending.get(id);
     if (!item) return;
-    if (Object.keys(frame).length !== 2 || ("result" in frame) === ("error" in frame)) throw new HostError("PROTOCOL_ERROR");
-    if (serviceErrorCodes.includes(frame.error?.code)) {
+    protocol(Object.keys(frame).length === 2 && ("result" in frame) !== ("error" in frame));
+    if ("error" in frame) {
+      protocol(serviceErrorCodes.includes(frame.error?.code));
       item.reject(new HostError(frame.error.code));
-    } else if (record(frame.result)) {
-      item.accept(frame.result);
     } else {
-      throw new HostError("PROTOCOL_ERROR");
+      protocol(isRecord(frame.result));
+      item.resolve(frame.result);
     }
     pending.delete(id);
   }
@@ -136,8 +135,8 @@ async function connect(root, options, handlers) {
       hooks: [...handlers.get("hook").keys()].sort(),
     });
     if (hello.version !== 1) throw new HostError("UNSUPPORTED_VERSION");
-    if (typeof hello.appDigest !== "string" || !/^[0-9a-f]{64}$/.test(hello.appDigest) ||
-        !Array.isArray(hello.features)) throw new HostError("PROTOCOL_ERROR");
+    protocol(typeof hello.appDigest === "string" && /^[0-9a-f]{64}$/.test(hello.appDigest) &&
+      Array.isArray(hello.features));
     ready = true;
     return { request, close, digest: hello.appDigest, signal: controller.signal };
   } catch (error) {
@@ -154,22 +153,17 @@ class Run {
   #detach;
   #cursor;
 
-  constructor(connection, handle, signal) {
-    if (!cursor(handle.cursor) || typeof handle.created !== "boolean" ||
-        typeof handle.sessionId !== "string" || typeof handle.runId !== "string" || !handle.runId) {
-      throw new HostError("PROTOCOL_ERROR");
-    }
+  constructor(connection, sessionId, handle, signal) {
+    protocol(cursor(handle.cursor) && typeof handle.created === "boolean" &&
+      typeof sessionId === "string" && handle.sessionId === sessionId &&
+      typeof handle.runId === "string" && handle.runId);
     this.#connection = connection;
-    this.#handle = Object.freeze({ ...handle });
+    this.#handle = Object.freeze(handle);
     this.#cursor = handle.cursor;
     if (signal) {
-      const cancel = () => { this.cancel().catch(() => {}); };
-      this.#detach = () => {
-        signal.removeEventListener("abort", cancel);
-        connection.signal.removeEventListener("abort", this.#detach);
-      };
-      signal.addEventListener("abort", cancel, { once: true });
-      connection.signal.addEventListener("abort", this.#detach, { once: true });
+      const cancel = () => this.cancel().catch(() => {});
+      signal.addEventListener("abort", cancel, { once: true, signal: connection.signal });
+      this.#detach = () => signal.removeEventListener("abort", cancel);
       if (signal.aborted) cancel();
     }
   }
@@ -189,38 +183,32 @@ class Run {
   }
 
   async *events(after = this.#handle.cursor) {
-    if (!Number.isSafeInteger(after) || after < 0) throw new RangeError("Invalid event cursor");
+    if (!cursor(after)) throw new RangeError("Invalid event cursor");
     this.#cursor = Math.max(this.#cursor, after);
     for (;;) {
-      const page = await this.#request("watch", { after });
-      if (!Array.isArray(page.events) || page.events.length > 64 || !cursor(page.cursor) ||
-          page.cursor < after || typeof page.done !== "boolean") {
-        throw new HostError("PROTOCOL_ERROR", this.#cursor);
+      const { events, cursor: next, done } = await this.#request("watch", { after });
+      // Project only matching sequences. Cap projection even for a malformed peer.
+      const rows = Array.isArray(events) && events.slice(0, 65).map(event =>
+        event?.runId === this.runId && event.sessionId === this.sessionId && event.version === 1 &&
+        typeof event.type === "string" && isRecord(event.data) && cursor(event.sequence)
+          ? event.sequence : null);
+      const count = decide("node", "managedWatch", [after, cursor(next) ? next : null,
+        typeof done === "boolean" ? done : null, rows]);
+      for (let i = 0; i < count; i++) {
+        this.#cursor = Math.max(this.#cursor, events[i].sequence);
+        yield events[i];
       }
-      for (const event of page.events) {
-        if (!record(event) || event.runId !== this.runId || event.sessionId !== this.sessionId ||
-            event.version !== 1 || typeof event.type !== "string" || !record(event.data) ||
-            !cursor(event.sequence) || event.sequence <= after || event.sequence > page.cursor) {
-          throw new HostError("PROTOCOL_ERROR", this.#cursor);
-        }
-        after = event.sequence;
-        this.#cursor = Math.max(this.#cursor, after);
-        yield event;
-      }
-      if (page.done) {
-        this.#detach?.();
-        return;
-      }
-      after = page.cursor;
+      protocol(count !== null && count === events.length, this.#cursor);
+      if (done) break;
+      after = next;
     }
+    this.#detach?.();
   }
 
   async result() {
     const receipt = await this.#request("result");
-    if (receipt.runId !== this.runId || !runStatuses.includes(receipt.status) ||
-        typeof receipt.text !== "string" || !cursor(receipt.cursor)) {
-      throw new HostError("PROTOCOL_ERROR", this.#cursor);
-    }
+    protocol(receipt.runId === this.runId && runStatuses.includes(receipt.status) &&
+      typeof receipt.text === "string" && cursor(receipt.cursor), this.#cursor);
     this.#detach?.();
     return receipt;
   }
@@ -234,38 +222,30 @@ class Run {
   }
 }
 
-class Builder {
-  #root;
-  #options;
-  #handlers = new Map([["tool", new Map()], ["hook", new Map()]]);
-
-  constructor(root, options) {
-    this.#root = root;
-    this.#options = { ...options };
-  }
-
-  #bind(kind, name, callback) {
-    const entries = this.#handlers.get(kind);
-    if (!name || entries.has(name) || typeof callback !== "function") {
-      throw new TypeError("Expected a unique handler name and function");
-    }
-    entries.set(name, callback);
-    return this;
-  }
-
-  tool(name, callback) { return this.#bind("tool", name, callback); }
-  hook(name, callback) { return this.#bind("hook", name, callback); }
-
-  async build() {
-    const handlers = new Map([...this.#handlers].map(([key, value]) => [key, new Map(value)]));
-    return new AgentApp(await connect(this.#root, this.#options, handlers));
-  }
-}
-
 export class AgentApp {
   #connection;
   constructor(connection) { this.#connection = connection; }
-  static builder(root, options = {}) { return new Builder(root, options); }
+
+  static builder(root, options = {}) {
+    const config = { ...options };
+    const tools = new Map(), hooks = new Map();
+    const bind = entries => (name, callback) => {
+      if (typeof name !== "string" || !name || entries.has(name) || typeof callback !== "function")
+        throw new TypeError("Expected a unique handler name and function");
+      entries.set(name, callback);
+      return builder;
+    };
+    const builder = {
+      tool: bind(tools),
+      hook: bind(hooks),
+      async build() {
+        const handlers = new Map([["tool", new Map(tools)], ["hook", new Map(hooks)]]);
+        return new AgentApp(await connect(root, config, handlers));
+      },
+    };
+    return builder;
+  }
+
   static load(root, options = {}) { return this.builder(root, options).build(); }
   get appDigest() { return this.#connection.digest; }
   preview() { return this.#connection.request("preview", {}); }
@@ -274,14 +254,11 @@ export class AgentApp {
   async start(sessionId, { requestId, input, signal }) {
     signal?.throwIfAborted();
     const handle = await this.#connection.request("open", { sessionId, requestId, input });
-    if (handle.sessionId !== sessionId || typeof handle.runId !== "string") {
-      throw new HostError("PROTOCOL_ERROR");
-    }
-    return new Run(this.#connection, handle, signal);
+    return new Run(this.#connection, sessionId, handle, signal);
   }
 
   resume(sessionId, runId) {
-    return new Run(this.#connection, { sessionId, runId, cursor: 0, created: false });
+    return new Run(this.#connection, sessionId, { sessionId, runId, cursor: 0, created: false });
   }
 
   async quickstart(input, { signal } = {}) {

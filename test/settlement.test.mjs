@@ -141,3 +141,29 @@ test("Claude abort targets its own message, leaving other active text intact", a
     ["message.completed", "m", "answer"],
   ]);
 });
+
+test("SDK scalar plans ignore unlisted fields, malformed identities and duplicate acceptance", async () => {
+  const { settlement } = await import("../bridges/sdk-node/bridge-channel.mjs");
+  const { decide } = await import("../bindings/host/rust-policy.mjs");
+  const plan = decide("routing", "sdk.claude");
+  const seen = [];
+  const turn = settlement({
+    accepted() { seen.push("accepted"); },
+    claude(session, type, data) { seen.push([session, type, data]); },
+  }, "claude");
+  const packet = {
+    task_id: "child", is_backgrounded: true,
+    get private_payload() { throw Error("unexpected SDK field"); },
+    get toJSON() { throw Error("raw packet escaped"); },
+  };
+  turn.accept();
+  turn.accept();
+  turn.notice(plan.activity, "s", "task_started", packet);
+  turn.notice(plan.activity, "s", "task_started", { task_id: "\ud800" });
+  turn.notice(plan.activity, "s", "toString", packet);
+  assert.deepEqual(seen, [
+    "accepted", ["s", "task_started", { taskId: "child", background: true }],
+  ]);
+  const result = turn.finish({ subtype: "success", usage: packet }, plan.usage);
+  assert.deepEqual(result, { claudeSubtype: "success", isError: false, usage: {} });
+});

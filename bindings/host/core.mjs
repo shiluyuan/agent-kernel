@@ -1,5 +1,6 @@
-import { envelope } from "./store-values.mjs";
-import { workspaceAccess } from "./workspace-access.mjs";
+import { decide } from "./rust-policy.mjs";
+import { envelope, textSize } from "./store-values.mjs";
+import { periodic, workspaceAccess } from "./workspace-access.mjs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { observe, recordDecision, resolveDecision } from "./decisions.mjs";
@@ -38,8 +39,8 @@ export async function createAgentHost({
 }) {
   if (!store || typeof createClient !== "function" || typeof configure !== "function")
     throw TypeError("store, createClient and configure are required");
-  if (!Number.isSafeInteger(leaseMs) || leaseMs < 3000 || leaseMs > 86400000)
-    throw RangeError("leaseMs");
+  const rules = decide("workspace", "lease", Number.isSafeInteger(leaseMs) ? leaseMs : null);
+  if (!rules) throw RangeError("leaseMs");
   if (supervisor && !supervisor.usesStore(store))
     throw TypeError("Supervisor store mismatch");
   if (supervisor && invokeTool) invokeTool = supervisor.protectTool(invokeTool);
@@ -47,15 +48,10 @@ export async function createAgentHost({
     starting = new Set();
   let closed = false,
     draining = false,
-    sweeping,
     closing;
   function local(scope, runId) {
     const task = tasks.get(runId);
-    if (
-      !task ||
-      task.lease.sessionId !== scope.sessionId ||
-      task.lease.ownerId !== scope.ownerId
-    )
+    if (!task || task.lease.sessionId !== scope.sessionId || task.lease.ownerId !== scope.ownerId)
       fail("STALE_LEASE");
     return task;
   }
@@ -84,18 +80,7 @@ export async function createAgentHost({
     });
   }
   await sweep();
-  const timer = setInterval(
-    () => {
-      if (!sweeping)
-        sweeping = sweep()
-          .catch(onError)
-          .finally(() => {
-            sweeping = undefined;
-          });
-    },
-    Math.floor(leaseMs / 3),
-  );
-  timer.unref();
+  const heartbeat = periodic(sweep, rules.poll, onError);
 
   async function execute(t, input, previous, settings) {
     const { lease } = t;
@@ -182,15 +167,13 @@ export async function createAgentHost({
       if (t.stopping) await stop(t);
       status = observe(await client.completion, t.incomplete).status;
     } catch (err) {
-      if (t.stopping && !t.started) status = "cancelled";
-      else {
-        if (t.admission && !t.dispatched) {
-          if (err?.code === "RUNTIME_CANCELLED") status = "cancelled";
-          if (["RUNTIME_BUSY", "RUNTIME_CLOSED", "RUNTIME_CONFIG_CHANGED"].includes(err?.code))
-            status = "failed";
-        }
-        onError(err);
-      }
+      const code = err?.code;
+      const failure = decide("workspace", "failure", {
+        stopping: !!t.stopping, pooled: !!t.admission,
+        dispatched: !!t.dispatched, code: rules.errors.includes(code) ? code : null,
+      });
+      status = failure.status;
+      if (failure.report) onError(err);
     } finally {
       try {
         await t.client?.close();
@@ -212,16 +195,9 @@ export async function createAgentHost({
 
   async function open({ ownerId, sessionId }, { input, clientRequestId }, trusted) {
     if (closed || draining) fail("CLOSED");
-    if (
-      typeof input !== "string" ||
-      !input.trim() ||
-      !input.isWellFormed() ||
-      input.length > 20000 ||
-      input.includes("\0") ||
-      typeof sessionId !== "string" ||
-      sessionId.length > 128
-    )
-      fail("INVALID");
+    if (!decide("workspace", "admit", {
+      text: textSize(input), session: typeof sessionId === "string" ? sessionId.length : null,
+    })) fail("INVALID");
     const scope = { ownerId, sessionId };
     const configured = trusted?.settings ?? (await configure(scope));
     if (!configured?.execution?.backend) fail("DENIED");
@@ -267,23 +243,18 @@ export async function createAgentHost({
         .catch(onError)
         .finally(() => tasks.delete(runId));
     }
-    return {
-      runId: admission.lease.runId,
-      status: admission.status,
-      created: admission.created,
-    };
+    return { runId: admission.lease.runId, status: admission.status, created: admission.created };
   }
-  async function admit(scope, request, trusted) {
+  function admit(scope, request, trusted) {
     const job = open(scope, request, trusted);
     starting.add(job);
-    try {
-      return await job;
-    } finally {
-      starting.delete(job);
-    }
+    return job.finally(() => starting.delete(job));
   }
-  async function check(task) {
+  async function control(scope, runId, inject = false) {
+    const task = local(scope, runId);
+    if (inject && typeof task.client?.injectPrompt !== "function") fail("UNSUPPORTED");
     if (!(await store.heartbeat(task.lease))) fail("STALE_LEASE");
+    return task;
   }
   async function history(scope, options) {
     const { events, cursor, active, latest } = await store.history(scope, options);
@@ -314,6 +285,7 @@ export async function createAgentHost({
           .map((t) => t.lease);
       },
       local,
+      stop,
       admit,
     },
     async sessions(ownerId) {
@@ -343,27 +315,20 @@ export async function createAgentHost({
     },
     start: (scope, request) => admit(scope, request),
     async injectPrompt(scope, { runId, input, clientRequestId = randomUUID() }) {
-      const task = local(scope, runId);
-      if (typeof task.client?.injectPrompt !== "function") fail("UNSUPPORTED");
-      await check(task);
+      const task = await control(scope, runId, true);
       return task.client.injectPrompt(input, clientRequestId);
     },
     async cancel(scope, runId) {
-      const task = local(scope, runId);
-      await check(task);
-      await stop(task);
+      await stop(await control(scope, runId));
       return { requested: true };
     },
     async resolve(scope, request) {
-      const task = local(scope, request.runId);
-      await check(task);
-      return resolveDecision(task, request);
+      return resolveDecision(await control(scope, request.runId), request);
     },
     close() {
       closed = true;
       return (closing ??= (async () => {
-        clearInterval(timer);
-        await sweeping;
+        await heartbeat.close()?.catch(() => {}); // timer reports failures via onError
         await Promise.allSettled([...starting]);
         const active = [...tasks.values()];
         await Promise.all(active.map((t) => stop(t).catch(onError)));

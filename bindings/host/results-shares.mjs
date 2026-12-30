@@ -27,9 +27,8 @@ async function snapshot(q, target, selection, token) {
       required, answer?.messageId === messageId && answer?.version === version,
     ]),
   ]);
-  const answer = await readAnswer(q, target, { runId, messageId, version });
-  if (!answer?.text?.trim() || answer.version !== version ||
-      answer.messageId !== messageId || answer.runId !== runId) fail("NOT_FOUND");
+  const answer = await readAnswer(q, target, selection);
+  if (!answer.text.trim()) fail("NOT_FOUND");
   const files = [];
   for (const ref of selection.files)
     files.push(await readFile(q, token, ref, { shareable: true }));
@@ -37,21 +36,14 @@ async function snapshot(q, target, selection, token) {
   return { runId, messageId, version, text: answer.text, files };
 }
 
-async function recipientRow(q, target, shareId, body = false) {
-  const row = await q.one("share.recipient", +body, id(shareId), ...scope(target), actor(target));
-  if (!row) fail("NOT_FOUND");
-  return row;
-}
+const grantKeys = (target, shareId) => [id(shareId), ...scope(target), actor(target)];
 
-export function shareMethods(tx, lockSession) {
+export function shareMethods(tx, lockSession, read) {
   return {
     async previewAnswerShare(target, input) {
       const selected = choose(input);
       actor(target);
-      return tx(async q => {
-        const run = await lookupRun(q, target, selected.runId);
-        return snapshot(q, target, selected, run.lease_key);
-      }, true);
+      return read(target, selected.runId, (q, token, auth) => snapshot(q, auth, selected, token));
     },
     async createAnswerShare(target, input) {
       const selected = choose(input);
@@ -69,12 +61,11 @@ export function shareMethods(tx, lockSession) {
         const prior = await q.one("share.existing", requestKey);
         if (prior) {
           if (prior.request_hash !== requestHash) fail("CONFLICT");
-          if (prior.revoked_at != null || !(Number(prior.expires_at) > Number(prior.current_ms)))
-            fail("NOT_FOUND");
+          if (!prior.live) fail("NOT_FOUND");
           return response(prior);
         }
         const answer = await snapshot(q, auth, selected, run.lease_key);
-        const now = Number((await q.one("results.now")).current_ms);
+        const now = await q.now();
         if (expiresAt <= now) fail("EXPIRED");
         const shareId = randomUUID();
         await q.run("share.create",
@@ -87,39 +78,31 @@ export function shareMethods(tx, lockSession) {
     // Routing hint only. Always authorize the scoped read independently.
     async resolveShare({ shareId, actorId }) {
       return tx(async q => {
-        const row = await q.one("share.resolve", id(shareId), id(actorId));
-        if (!row) fail("NOT_FOUND");
-        return {
-          ownerId: row.owner_id,
-          sessionId: row.session_id,
-          runId: row.run_id,
-          creatorId: row.creator_id,
-          recipientId: row.recipient_id,
-          files: JSON.parse(row.files),
-          expiresAt: Number(row.expires_at),
-        };
+        const { files, ...grant } = await q.required("share.resolve", id(shareId), id(actorId));
+        return { ...grant, files: JSON.parse(files) };
       }, true);
     },
     async readShare(target, { shareId }) {
-      return tx(async q => response(await recipientRow(q, target, shareId, true)), true);
+      const ids = grantKeys(target, shareId);
+      return tx(async q => response(await q.required("share.recipient", 1, ...ids)), true);
     },
     async readSharedFile(target, { shareId, resourceId, version }) {
       const ref = coordinates({ resourceId, version });
+      const ids = grantKeys(target, shareId);
       return tx(async q => {
-        const row = await recipientRow(q, target, shareId);
+        const row = await q.required("share.recipient", 0, ...ids);
         if (!JSON.parse(row.files).some(f => f.resourceId === ref.resourceId && f.version === ref.version))
           fail("NOT_FOUND");
         const file = await readFile(q, row.lease_key, ref, { shareable: true, includeBody: true });
         // Large reads may outlive the grant, even in the same transaction.
-        await recipientRow(q, target, shareId);
+        await q.required("share.recipient", 0, ...ids);
         return { runId: row.run_id, ...file };
       }, true);
     },
     async revokeShare(target, { shareId }) {
-      const ids = [id(shareId), ...scope(target), actor(target)];
+      const ids = grantKeys(target, shareId);
       return tx(async q => {
-        const row = await q.one("share.revoke", ...ids);
-        if (!row) fail("NOT_FOUND");
+        const row = await q.required("share.revoke", ...ids);
         return { shareId, revoked: true, revokedAt: Number(row.revoked_at) };
       });
     },
