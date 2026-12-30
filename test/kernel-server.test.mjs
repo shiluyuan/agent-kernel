@@ -228,7 +228,7 @@ test("shared siblings, independent cancel, ordered replay and immutable startup 
 });
 
 test("queue admits the next eligible session, supports cancellation and fails closed at capacity", async (t) => {
-  const { service, start } = await setup(t, { maxActive: 1, maxPending: 1 });
+  const { service, start } = await setup(t, { maxActive: 1, maxPending: 1, maxPerRuntime: 1 });
   assert.equal((await service.stats()).workers, 0);
   const first = await start("first", "hold");
   await until(first.accepted);
@@ -476,7 +476,7 @@ test("zero-backlog native route switch leaves the resident shared engine intact"
 });
 
 test("server close rejects waiting work, preserves active lanes and exposes draining stats", async (t) => {
-  const { service, start } = await setup(t, { maxActive: 1 });
+  const { service, start } = await setup(t, { maxActive: 1, maxPerRuntime: 1 });
   const held = await start("held", "hold");
   await until(held.accepted);
   const queued = await start("queued");

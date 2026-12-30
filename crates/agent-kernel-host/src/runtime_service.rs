@@ -207,7 +207,10 @@ impl RuntimeService {
     /// Update the per-owner concurrency cap before the first admission. The
     /// supervisor registers trusted pool limits before it exposes a handle.
     pub fn set_max_per_owner(&self, limit: usize) -> Result<()> {
-        ensure!((1..=self.capacity).contains(&limit), "invalid owner runtime limit");
+        ensure!(
+            (1..=self.capacity).contains(&limit),
+            "invalid owner runtime limit"
+        );
         self.max_per_owner.store(limit, Ordering::Release);
         Ok(())
     }
@@ -381,7 +384,10 @@ impl RuntimeService {
         profile: &str,
         cancel: CancellationToken,
     ) -> Result<RuntimeHandle> {
-        ensure!(!owner.is_empty() && owner.len() <= 512, "invalid runtime owner");
+        ensure!(
+            !owner.is_empty() && owner.len() <= 512,
+            "invalid runtime owner"
+        );
         self.reap_idle_workers().await?;
         let service = self
             .self_ref
@@ -396,7 +402,9 @@ impl RuntimeService {
             let mut slots = self.owner_slots.lock().await;
             slots
                 .entry(owner.to_owned())
-                .or_insert_with(|| Arc::new(Semaphore::new(self.max_per_owner.load(Ordering::Acquire))))
+                .or_insert_with(|| {
+                    Arc::new(Semaphore::new(self.max_per_owner.load(Ordering::Acquire)))
+                })
                 .clone()
         };
         let owner_permit = tokio::select! {
@@ -447,7 +455,13 @@ impl RuntimeService {
         if let Ok(mut active) = self.profile_active.lock() {
             *active.entry(profile.to_owned()).or_default() += 1;
         }
-        guards.insert(key, RuntimeGuards { global: permit, owner: owner_permit });
+        guards.insert(
+            key,
+            RuntimeGuards {
+                global: permit,
+                owner: owner_permit,
+            },
+        );
         Ok(RuntimeHandle {
             service,
             lease,
@@ -484,7 +498,9 @@ impl RuntimeService {
         self.kernel.release_runtime(&handle.lease);
         let guard_error = match self.guards.lock() {
             Ok(mut guards) => {
-                if let Some(RuntimeGuards { global, owner }) = guards.remove(&lease_key(&handle.lease)) {
+                if let Some(RuntimeGuards { global, owner }) =
+                    guards.remove(&lease_key(&handle.lease))
+                {
                     drop(global);
                     drop(owner);
                 }

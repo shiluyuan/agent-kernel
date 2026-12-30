@@ -27,7 +27,7 @@ export async function faults({
   const root = await mkdtemp(join(tmpdir(), "kernel-native-fault-"));
   const token = randomUUID(),
     marker = join(root, "injected");
-  const pool = createRuntimePool({ maxWorkers: 2, maxPerRuntime: 2 });
+  const pool = createRuntimePool({ maxWorkers: 2, maxPerRuntime: 2, maxUses: 34 });
   const release = Promise.withResolvers(),
     persist = Promise.withResolvers();
   const live = new Set(),
@@ -152,7 +152,13 @@ export async function faults({
         epoch: "1",
         input: "[" + label + "] " + first[i],
       });
-      return { client, events, i };
+      await until(() => events.some((event) => event.type === "runtime.process_bound"));
+      return {
+        client,
+        events,
+        i,
+        workerPid: events.find((event) => event.type === "runtime.process_bound").data.pid,
+      };
     }
     async function finish({ client, events, i }) {
       const { data } = await client.completion;
@@ -170,16 +176,16 @@ export async function faults({
     await until(() => longOpen);
     for (let i = 0; i < 33; i++) {
       const short = await run("s" + i, 1);
-      assert.equal(short.client.pid, long.client.pid);
+      assert.equal(short.workerPid, long.workerPid);
       await finish(short);
     }
-    await until(() => pool.stats().runtimes.some((s) => s.retiring));
+    await until(() => pool.stats().retiring > 0);
     assert.match(
       await readFile(marker, "utf8"),
       /^(unsubscribed|notLoaded|notSubscribed)$/,
     );
     const fresh = await run("fresh", 1);
-    assert.notEqual(fresh.client.pid, long.client.pid);
+    assert.notEqual(fresh.workerPid, long.workerPid);
     await finish(fresh);
     release.resolve();
     await finish(long);
@@ -191,11 +197,12 @@ export async function faults({
     const a = await run("blocked", 0);
     await until(() => a.events.some((e) => e.type === "message.delta"));
     const b = await run("peer", 1);
-    assert.equal(a.client.pid, b.client.pid);
+    assert.equal(a.workerPid, b.workerPid);
     await assert.rejects(a.client.close(), KernelCloseTimeoutError);
     await finish(b);
     persist.resolve();
-    await until(() => pool.stats().workers === 0);
+    await until(() => pool.stats().active === 0);
+    assert.equal(pool.stats().workers, 1);
     assert.equal(pool.stats().unconfirmedExits, 0);
     assert.equal(seen.size, 37);
     if (errors.length) throw errors[0];

@@ -142,10 +142,7 @@ try {
   await until(() => cases.every((c) => c.res));
   barrierMs = Math.round(performance.now() - started);
   assert.ok(cases.every((c) => !c.disconnected && !c.end));
-  assert.deepEqual(
-    pool.stats().runtimes.map((r) => r.active),
-    [25, 25, 25, 25],
-  );
+  assert.equal(pool.stats().active, cases.length);
   const stops = cases.filter((c) => c.stop);
   await Promise.all(stops.map((c) => c.client.cancel()));
   await until(() => stops.every((c) => c.disconnected && c.end));

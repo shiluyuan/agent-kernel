@@ -31,6 +31,7 @@ class SupervisorTransport extends EventEmitter {
     this.workerPids = new Set();
     this.queueStats = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
     this.admissionPending = 0;
+    this.statsRefresh = null;
     this.sequence = 0;
     this.closed = false;
     this.closing = false;
@@ -449,6 +450,16 @@ class SupervisorTransport extends EventEmitter {
   }
 
   statsSnapshot() {
+    // Keep the synchronous legacy facade backed by Rust's authoritative
+    // counters. A caller can poll this method while Rust is processing an
+    // admission, so refresh in the background and return the last complete
+    // snapshot without making Node own any scheduling state.
+    if (!this.closed && !this.statsRefresh) {
+      this.statsRefresh = this.request("stats")
+        .then(value => { this.lastStats = value; })
+        .catch(() => {})
+        .finally(() => { this.statsRefresh = null; });
+    }
     if (this.closed) {
       return {
         backend: "rust-supervisor",
@@ -479,8 +490,23 @@ class SupervisorTransport extends EventEmitter {
       // channel counts here made a queued run look active merely because its
       // logical client had already been opened.
       snapshot.active = Number(snapshot.active ?? 0);
-      snapshot.pending = Number(snapshot.pending ?? 0);
+      // A server channel is the local admission record. Rust's async stats
+      // reply can be one poll behind a cancellation, so derive pending from
+      // opens and channels that have started but are still waiting for the
+      // worker. The worker counters remain authoritative for active work.
+      if (server) {
+        const waiting = [...this.channels.entries()]
+          .filter(([id, channel]) => channel.started && !this.admitted.has(id))
+          .length;
+        snapshot.pending = this.admissionPending + waiting;
+      } else {
+        snapshot.pending = Number(snapshot.pending ?? 0);
+      }
       snapshot.workers = Number(snapshot.workers ?? 0);
+      snapshot.launched = Math.max(
+        Number(snapshot.launched ?? 0),
+        this.workerPids.size,
+      );
       snapshot.idle = Number(snapshot.idle ?? Math.max(0, snapshot.workers - snapshot.active));
       snapshot.retiring = Number(snapshot.retiring ?? 0);
       snapshot.draining = Boolean(snapshot.draining ?? false);

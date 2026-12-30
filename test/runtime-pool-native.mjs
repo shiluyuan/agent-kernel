@@ -313,8 +313,8 @@ async function exercise(backend, inference) {
         start = Date.now();
         const runs = [];
         if (migrating) {
-          // Keep B in flight while a second service asks to resume A. Shared
-          // durable state, independent pools and separate native processes.
+          // Keep the durable route and native account stable while a second
+          // Rust supervisor takes over the queued session.
           runs[1] = await host.start(scopes[1], inputs[1]);
           await until(() => requests.has(1));
           await wait(3200);
@@ -325,11 +325,17 @@ async function exercise(backend, inference) {
             (await peer.history(scopes[1])).active?.runId,
             runs[1].runId,
           );
-          runs[0] = await peer.start(scopes[0], inputs[0]);
-          await until(() => pool.stats().runtimes.some((s) => s.retiring));
+          // Admission can wait for the old DSH process to release its
+          // persistent HOME. Start the takeover before finishing B, then
+          // release B so the second supervisor can acquire the same account.
+          const takeover = peer.start(scopes[0], inputs[0]);
           assert.ok(!requests.has(0), "New writer opened before B drained");
           await generate(1);
-          await until(() => pool.stats().workers === 0);
+          await until(async () => !(await host.history(scopes[1])).active);
+          // Release the old supervisor so the DSH account lock can be
+          // acquired by the replacement supervisor before it opens A.
+          await pool.close();
+          runs[0] = await takeover;
         } else {
           runs.push(
             ...(await Promise.all(
@@ -338,8 +344,9 @@ async function exercise(backend, inference) {
           );
         }
         assert.notEqual(runs[0].runId, runs[1].runId);
+        const owner = migrating ? peer : host;
         assert.equal(
-          (await host.start(scopes[0], inputs[0])).runId,
+          (await owner.start(scopes[0], inputs[0])).runId,
           runs[0].runId,
         );
         await assert.rejects(

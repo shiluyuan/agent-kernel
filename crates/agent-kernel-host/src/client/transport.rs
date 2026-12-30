@@ -145,7 +145,11 @@ impl WorkerConnection {
         if limits.session_only {
             owned.push("--session-only".to_owned());
         }
-        for (backend, flag) in [("codex", "--mode-codex"), ("claude", "--mode-claude"), ("dsh", "--mode-dsh")] {
+        for (backend, flag) in [
+            ("codex", "--mode-codex"),
+            ("claude", "--mode-claude"),
+            ("dsh", "--mode-dsh"),
+        ] {
             if let Some(mode) = limits.mode_for(backend) {
                 owned.push(flag.to_owned());
                 owned.push(mode.name().to_owned());

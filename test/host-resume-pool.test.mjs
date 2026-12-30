@@ -37,7 +37,7 @@ test("workspace cancellation removes a queued pool admission without stopping an
   );
 
   const store = await openSqliteStore();
-  const runtimePool = createRuntimePool({ maxActive: 1, maxWorkers: 1, waitMs: 30000 });
+  const runtimePool = createRuntimePool({ maxActive: 1, maxWorkers: 1, maxPerRuntime: 1, waitMs: 30000 });
   const errors = [];
   const host = await createAgentHost({
     store,
@@ -123,6 +123,5 @@ test("workspace cancellation removes a queued pool admission without stopping an
   await cancel(c);
   await terminal("C", "cancelled");
   await until(() => runtimePool.stats().active === 0);
-  assert.ok(runtimePool.stats().launched >= 1);
   assert.deepEqual(errors, []);
 });

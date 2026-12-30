@@ -360,7 +360,13 @@ async fn dispatch(
             }
             let handle = result?;
             let handle_id = Uuid::new_v4().to_string();
-            handles.lock().await.insert(handle_id.clone(), HandleEntry { runtime: handle, route });
+            handles.lock().await.insert(
+                handle_id.clone(),
+                HandleEntry {
+                    runtime: handle,
+                    route,
+                },
+            );
             Ok(json!({"handleId":handle_id,"ready":false,"profile":profile}))
         }
         Request::RegisterWorker {
@@ -421,9 +427,11 @@ async fn dispatch(
                     })
                 })
             } else {
-                raw_limits.as_ref().map(|value| json!({
-                    "maxPerOwner": value.max_per_owner,
-                }))
+                raw_limits.as_ref().map(|value| {
+                    json!({
+                        "maxPerOwner": value.max_per_owner,
+                    })
+                })
             };
             let launch = json!({"mode":mode,"limits":launch});
             let computed = worker_profile_with_launch(&binary, &config, &env, &launch)?;
@@ -475,8 +483,8 @@ async fn dispatch(
                         channel_id.clone(),
                         Channel {
                             sender,
-                                handle: entry.runtime,
-                                route: entry.route,
+                            handle: entry.runtime,
+                            route: entry.route,
                             bound: false,
                         },
                     );
@@ -520,7 +528,10 @@ async fn dispatch(
                 .get_mut(&channel_id)
                 .context("RUNTIME_UNKNOWN_CHANNEL")?;
             if frame["method"] == "run.start" && !channel.bound {
-                ensure!(route_matches(channel.route.as_ref(), frame.get("params")), "RUNTIME_SCOPE_MISMATCH");
+                ensure!(
+                    route_matches(channel.route.as_ref(), frame.get("params")),
+                    "RUNTIME_SCOPE_MISMATCH"
+                );
                 channel.sender.bind_spec(&frame["params"])?;
                 channel.bound = true;
             }
@@ -548,16 +559,38 @@ async fn dispatch(
             service.release_runtime(&entry.runtime).await?;
             Ok(json!({"released":true}))
         }
-        Request::Stats => Ok(service
-            .worker_stats()
-            .await?
-            .unwrap_or_else(|| service.stats())),
+        Request::Stats => {
+            // Worker statistics describe engine reuse and retirement, while
+            // RuntimeService owns the Host admission slots and queue. Merge
+            // both views here so clients never infer queue state from the
+            // backend process alone.
+            let host = service.stats();
+            let Some(mut worker) = service.worker_stats().await? else {
+                return Ok(host);
+            };
+            if let (Some(host), Some(worker)) = (host.as_object(), worker.as_object_mut()) {
+                for (source, target) in [
+                    ("capacity", "hostCapacity"),
+                    ("activeSlots", "hostActiveSlots"),
+                    ("pendingSlots", "hostPendingSlots"),
+                    ("closed", "hostClosed"),
+                ] {
+                    if let Some(value) = host.get(source) {
+                        worker.insert(target.to_owned(), value.clone());
+                    }
+                }
+            }
+            Ok(worker)
+        }
         Request::Drain => {
             service.drain_workers().await?;
             Ok(json!({"draining":true}))
         }
         Request::CancelOpen { admission_id } => {
-            ensure!(!admission_id.is_empty() && admission_id.len() <= 128, "invalid admission id");
+            ensure!(
+                !admission_id.is_empty() && admission_id.len() <= 128,
+                "invalid admission id"
+            );
             let token = opens.lock().await.get(&admission_id).cloned();
             let cancelled = if let Some(token) = token {
                 token.cancel();
@@ -602,16 +635,34 @@ async fn dispatch(
 /// sent through the logical channel. Turn-local fields such as input, IDs,
 /// history and attachments are intentionally excluded from this fence.
 fn route_matches(expected: Option<&Value>, actual: Option<&Value>) -> bool {
-    let Some(expected) = expected else { return true };
+    let Some(expected) = expected else {
+        return true;
+    };
     let Some(actual) = actual else { return false };
     const FIELDS: &[&str] = &[
-        "backend", "sessionId", "policyRef", "workspaceRef", "requiredCapabilities",
-        "agentRef", "botRef", "model", "modelRef", "providerRef", "reasoningEffort",
-        "modeId", "systemPrompt", "credentialRef", "tools", "skills", "extensions",
+        "backend",
+        "sessionId",
+        "policyRef",
+        "workspaceRef",
+        "requiredCapabilities",
+        "agentRef",
+        "botRef",
+        "model",
+        "modelRef",
+        "providerRef",
+        "reasoningEffort",
+        "modeId",
+        "systemPrompt",
+        "credentialRef",
+        "tools",
+        "skills",
+        "extensions",
         "extensionRevision",
     ];
     FIELDS.iter().all(|field| {
-        expected.get(*field).is_none_or(|value| actual.get(*field) == Some(value))
+        expected
+            .get(*field)
+            .is_none_or(|value| actual.get(*field) == Some(value))
     })
 }
 
@@ -720,8 +771,14 @@ mod tests {
                 assert_eq!(limits.max_workers, 2);
                 assert_eq!(limits.max_pending, 3);
                 assert!(limits.session_only);
-                assert_eq!(limits.mode_for("codex"), Some(agent_kernel::policy::pool::route::Mode::Session));
-                assert_eq!(limits.mode_for("dsh"), Some(agent_kernel::policy::pool::route::Mode::Ephemeral));
+                assert_eq!(
+                    limits.mode_for("codex"),
+                    Some(agent_kernel::policy::pool::route::Mode::Session)
+                );
+                assert_eq!(
+                    limits.mode_for("dsh"),
+                    Some(agent_kernel::policy::pool::route::Mode::Ephemeral)
+                );
             }
             _ => unreachable!(),
         }

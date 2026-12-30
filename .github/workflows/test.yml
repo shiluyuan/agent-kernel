@@ -5,6 +5,8 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
+    env:
+      AGENT_KERNEL_HOST: ${{ github.workspace }}/crates/agent-kernel-host/target/release/agent-kernel-host
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,6 +22,8 @@ jobs:
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release
+      - name: Build the Rust Host Supervisor for Node integration
+        run: cargo build --locked --release --manifest-path crates/agent-kernel-host/Cargo.toml --bin agent-kernel-host
       - name: Check the in-process Rust modules
         run: |
           for crate in decisions gateway; do

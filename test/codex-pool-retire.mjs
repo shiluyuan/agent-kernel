@@ -42,7 +42,7 @@ for (const mode of ["error", "timeout", "full"]) {
       timeoutSeconds: 20,
     }),
   );
-  const pool = createRuntimePool({ maxWorkers: 2, maxPerRuntime: 2 });
+  const pool = createRuntimePool({ maxWorkers: 2, maxPerRuntime: 2, maxUses: mode === "full" ? 65 : 34 });
   const running = new Set();
   async function run(sessionId, input) {
     const spec = {
@@ -73,7 +73,9 @@ for (const mode of ["error", "timeout", "full"]) {
       runId: randomUUID(),
       input,
     });
-    return Object.assign(c, { events });
+    await until(() => events.some((e) => e.type === "runtime.process_bound"));
+    const workerPid = events.find((e) => e.type === "runtime.process_bound").data.pid;
+    return Object.assign(c, { events, workerPid });
   }
   async function finish(c) {
     const { data } = await c.completion;
@@ -88,13 +90,13 @@ for (const mode of ["error", "timeout", "full"]) {
     const count = mode === "full" ? 64 : 33;
     for (let i = 0; i < count; i++) {
       const short = await run("s" + i, "short");
-      assert.equal(short.pid, a.pid);
+      assert.equal(short.workerPid, a.workerPid);
       await finish(short);
     }
-    await until(() => pool.stats().runtimes.some((s) => s.retiring));
+    await until(() => pool.stats().retiring > 0);
     assert.equal(pool.stats().active, 1);
     const other = await run("other", "short");
-    assert.notEqual(other.pid, a.pid);
+    assert.notEqual(other.workerPid, a.workerPid);
     await finish(other);
     await writeFile(join(root, "finish"), "ok");
     await finish(a);
