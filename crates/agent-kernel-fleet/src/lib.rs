@@ -520,8 +520,8 @@ impl FleetScheduler {
     /// Parsing and semantic validation are both performed before any state is
     /// returned. A malformed or stale snapshot fails closed.
     pub fn restore_json(input: &str) -> Result<Self, FleetError> {
-        let snapshot: FleetSnapshot = serde_json::from_str(input)
-            .map_err(|_| FleetError::InvalidSnapshot("invalid json"))?;
+        let snapshot: FleetSnapshot =
+            serde_json::from_str(input).map_err(|_| FleetError::InvalidSnapshot("invalid json"))?;
         Self::restore(snapshot)
     }
 
@@ -542,7 +542,9 @@ impl FleetScheduler {
         }
         for (key, id) in &snapshot.idempotency {
             let Some(run) = snapshot.runs.get(id) else {
-                return Err(FleetError::InvalidSnapshot("idempotency points to missing run"));
+                return Err(FleetError::InvalidSnapshot(
+                    "idempotency points to missing run",
+                ));
             };
             if key != &run.spec.idempotency_key {
                 return Err(FleetError::InvalidSnapshot("idempotency key mismatch"));
@@ -561,7 +563,9 @@ impl FleetScheduler {
             }
         }
         if snapshot.sequence < snapshot.events.last().map_or(0, |event| event.sequence) {
-            return Err(FleetError::InvalidSnapshot("event sequence is ahead of cursor"));
+            return Err(FleetError::InvalidSnapshot(
+                "event sequence is ahead of cursor",
+            ));
         }
 
         let mut scheduler = Self {
@@ -608,7 +612,11 @@ impl FleetScheduler {
                 scheduler.runs.get(&id).cloned(),
                 node_id,
             );
-            scheduler.emit(FleetEventKind::RunQueued, scheduler.runs.get(&id).cloned(), None);
+            scheduler.emit(
+                FleetEventKind::RunQueued,
+                scheduler.runs.get(&id).cloned(),
+                None,
+            );
             scheduler.queue.push_back(id);
         }
         Ok(scheduler)
@@ -648,8 +656,7 @@ impl FleetScheduler {
             .events
             .iter()
             .filter(|event| {
-                event.sequence > after
-                    && tenant_id.is_none_or(|tenant| event.tenant_id == tenant)
+                event.sequence > after && tenant_id.is_none_or(|tenant| event.tenant_id == tenant)
             })
             .take(limit + 1)
             .cloned()

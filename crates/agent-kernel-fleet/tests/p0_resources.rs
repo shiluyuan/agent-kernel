@@ -192,7 +192,9 @@ fn snapshot_restore_fences_old_leases_and_requeues_inflight_runs() {
         revision: current.spec.revision,
     };
     restored.start(&lease).unwrap();
-    restored.complete(&lease, Some("after-restart".into())).unwrap();
+    restored
+        .complete(&lease, Some("after-restart".into()))
+        .unwrap();
     assert_eq!(
         restored.run("restart").unwrap().result_ref.as_deref(),
         Some("after-restart")
@@ -222,7 +224,10 @@ fn snapshot_json_round_trip_preserves_facts_and_fences_on_restore() {
     assert!(json.contains("\"format_version\":1"));
 
     let mut restored = agent_kernel_fleet::FleetScheduler::restore_json(&json).unwrap();
-    assert_eq!(restored.run("json-round-trip").unwrap().status, RunStatus::Queued);
+    assert_eq!(
+        restored.run("json-round-trip").unwrap().status,
+        RunStatus::Queued
+    );
     assert_eq!(
         restored.complete(&old, Some("late".into())),
         Err(FleetError::StaleLease)
