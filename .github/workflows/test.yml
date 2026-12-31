@@ -8,8 +8,8 @@ jobs:
     env:
       AGENT_KERNEL_HOST: ${{ github.workspace }}/crates/agent-kernel-host/target/release/agent-kernel-host
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -114,7 +114,7 @@ jobs:
             .map((text, i) => ({ id: String(i), kind: "user", text }));
           assert.deepEqual(summarizeUserContext({ sources }).highlights.map(x => x.id), ["0"]);
           JS
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: f4612212865bdf9f545aef76e03b5b22bb7185b9
           path: previous-source
@@ -125,7 +125,7 @@ jobs:
           previous-source/scripts/package-linux.sh "$RUNNER_TEMP/previous"
           tar -xzf "$RUNNER_TEMP"/previous/*.tar.gz -C "$RUNNER_TEMP/previous"
           node test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-*-linux-*/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: agent-kernel-linux
           path: target/packages/*
@@ -137,14 +137,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: agent-kernel-linux
           path: release-assets
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Publish the tested archives without moving the stable release for RCs
