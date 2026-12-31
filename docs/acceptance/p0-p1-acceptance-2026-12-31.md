@@ -72,13 +72,13 @@ failure and is not counted as a passing product case.
 | P0-F Tools, MCP, Skills and Hooks | Pass for deterministic contracts | Permission, descriptor, callback, MCP and hook tests pass. External provider behavior remains dependent on Harness certification |
 | P0-G Context and recovery | Pass for deterministic and Host recovery | Snapshots, branch fencing, worker recovery and Host recovery pass |
 | P0-H Workspace and resources | Partial | Workspace leases, concurrency, quotas and cleanup pass. Rust now interrupts and fences a Run on reported CPU, memory, file-byte or file-count overage. OS-level CPU, RSS and file-limit enforcement is still unassessed |
-| P0-I SDK and Harness | Partial | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. Codex now has current L3 evidence. DSH and Claude have deterministic contract and real-process coverage, but no current real-model certification |
+| P0-I SDK and Harness | Partial | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. Real-model evidence is recorded per Harness × Provider route. Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have current evidence. The remaining combinations still need their own route checks |
 
 ## P1 decision matrix
 
 | Group | Decision | Evidence and boundary |
 | --- | --- | --- |
-| P1-A Harness SPI | Partial | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. Codex has a current real-model smoke. DSH, Claude and the remaining Harness targets remain `unassessed` in the certification registry |
+| P1-A Harness SPI | Partial | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have current real-model evidence. Certification remains per Harness × Provider combination, not per vendor login |
 | P1-B Parent and Child | Pass for Rust scheduler decisions | Join strategies, partial failure, cancellation cascade, depth, tenant and root fencing pass |
 | P1-C Fleet | Partial | Two-node capability routing, quotas, fairness, lost-node recovery, stale leases, heartbeat rejection, event cursor replay and resource backpressure pass in the deterministic scheduler. Persistent control-plane state, cross-node transport, restart takeover and real multi-node recovery are not implemented or tested |
 | P1-D Security | Partial | Rust policy and receipt isolation tests pass. A complete authenticated HTTP and multi-tenant Fleet matrix has not been executed |
@@ -92,7 +92,7 @@ failure and is not counted as a passing product case.
 | P2-A SDK and release artifacts | Partial | Rust, TypeScript, Python, HTTP/NDJSON and schema contract checks pass. Full clean-environment package publication and previous-version compatibility evidence are not complete |
 | P2-B production stability | Partial | Local pool and process-reclamation loads pass. The required 24-hour and 72-hour soak, connection-flood and larger multi-node profiles are not complete |
 | P2-C fault injection and disaster recovery | Partial | Worker, Host, SQLite and receipt-recovery tests pass deterministically. Persistent Fleet restart takeover, store failover, disk-full and disaster-restore evidence are not complete |
-| P2-D harness and ecosystem | Partial | Codex has current limited L3 evidence. DSH and Claude have protocol and real-process coverage only. No current real-model L3 evidence exists for them |
+| P2-D harness and ecosystem | Partial | Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have limited L3 evidence. Other Harness × Provider combinations still need independent route checks. No vendor login for DSH or Claude is required |
 | P2-E product E2E | Partial | Ark regression, typecheck, format and production build pass. Complete Ark and Agent UI Kit AG-UI projection acceptance is still missing |
 | P2-F security and compliance | Partial | Rust policy, receipt and isolation checks pass. A complete authenticated multi-tenant Fleet matrix and production audit evidence are not complete |
 
@@ -108,11 +108,12 @@ soak evidence.
 
 The current real-model runs used the locally configured Codex route,
 OpenCode Go and SmartPaiPai through temporary isolated relays. They did not
-expose or commit credentials. Claude has no authenticated real account in this
-environment. The OpenCode Go run is an API-provider test, and the temporary DSH
-bridge name in that command must not be interpreted as a DSH login or DSH
-account certification. The deterministic DSH and Claude tests must not be
-described as real-model certification for their own provider accounts.
+expose or commit credentials. DSH and Claude are treated as open-source
+Harness adapters, not as accounts that must be logged in. The OpenCode Go run
+and SmartPaiPai run used the DSH bridge with temporary relay tokens. Evidence
+is therefore recorded for those specific Harness × Provider combinations. A
+different combination still needs its own route check, while no DSH or Claude
+vendor account is required.
 
 The host Codex CLI configuration contained an obsolete Pencil MCP `type` field
 that causes strict startup to exit. The real smoke used a temporary config with

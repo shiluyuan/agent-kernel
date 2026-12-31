@@ -1,7 +1,7 @@
 {
   "version": "1.4",
   "kernel": "38b8815f6aef11090bcefc1a69147deb161f083b",
-  "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域与模型路由独立落账。Codex 当前记录为有限真实模型证据，其余目标仍需独立实机认证。",
+  "note": "官方命令是候选入口，不能从此文件启动程序。每个认证结果按版本、平台、身份域以及 Harness × Provider 模型路由独立落账。这里认证的是适配器与路由组合，不要求登录 Harness 厂商账号。Codex、OpenCode Go × DSH bridge 和 SmartPaiPai × DSH bridge 已有有限真实模型证据，其余组合仍需独立实机认证。",
   "requiredEvidence": [
     "kernelCommit",
     "driverVersion",
