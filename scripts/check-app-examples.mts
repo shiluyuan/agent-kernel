@@ -8,10 +8,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { AgentApp } from "../bindings/node/dist/managed/index.mjs";
-import { deployment } from "../test/fixtures/managed-deployment.mjs";
+
 
 const repo = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
+const { AgentApp } = (await import(
+  join(repo, "bindings/node/dist/managed/index.mjs"),
+)) as { AgentApp: any };
+const { deployment } = (await import(
+  join(repo, "target/ts-runtime/test/fixtures/managed-deployment.mjs"),
+)) as { deployment: any };
 const binary = resolve(process.env.KERNEL_HOST_BIN ?? process.env.AGENT_KERNEL_HOST ??
   join(repo, "target/debug/agent-kernel-host"));
 const root = await mkdtemp(join(tmpdir(), "kernel-managed-"));

@@ -1,5 +1,6 @@
 // Build the same Rust implementation exposed by agent_kernel::gateway.
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { buildWasm } from "./build-wasm.mjs";
 
 const { bytes, api } = buildWasm("bindings/gateway", "gateway", 128);
@@ -11,8 +12,13 @@ copyFileSync("bindings/gateway/gateway.wasm", "bindings/gateway/dist/gateway.was
 // The TypeScript levels module is the public browser-safe subset. Verify it
 // against the Rust policy after rebuilding Wasm so a stale hand-edited list
 // cannot silently diverge from the gateway capabilities.
-const { capabilities } = await import("../bindings/gateway/dist/index.mjs");
-const source = await import("../bindings/gateway/dist/levels.mjs");
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
+const { capabilities } = (await import(
+  join(root, "bindings/gateway/dist/index.mjs"),
+)) as { capabilities: () => Record<string, unknown> };
+const source = (await import(
+  join(root, "bindings/gateway/dist/levels.mjs"),
+)) as Record<string, unknown>;
 const actual = capabilities();
 const names = ["levels", "adaptive", "budget"];
 for (const name of names) {

@@ -44,7 +44,8 @@ mkdirSync(gateway, { recursive: true });
 for (const name of ["dist", "package.json", "README.md", "LICENSE", "index.d.ts", "levels.d.ts", "gateway.wasm"]) {
   const source = join(root, "bindings", "gateway", name);
   const destination = join(gateway, name);
-  if (!existsSync(source) || existsSync(destination)) continue;
+  if (!existsSync(source)) continue;
+  rmSync(destination, { recursive: true, force: true });
   if (name === "dist") symlinkSync(relative(gateway, source), destination, "dir");
   else cpSync(source, destination);
 }
