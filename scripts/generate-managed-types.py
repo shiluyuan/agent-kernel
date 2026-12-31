@@ -122,6 +122,11 @@ if __name__ == "__main__":
     }.items():
         file = ROOT / path
         if args.check:
+            # dist is ignored build output. A clean checkout is checked before
+            # the TypeScript build in CI, so absence is expected at that stage.
+            # Once dist exists, keep the check strict and catch stale output.
+            if path.startswith("bindings/node/dist/") and not file.exists():
+                continue
             if not file.exists() or source != file.read_text(encoding="utf8"):
                 raise SystemExit(f"Stale {path}. Run python3 scripts/generate-managed-types.py")
         else:
