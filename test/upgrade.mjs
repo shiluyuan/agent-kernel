@@ -12,12 +12,16 @@ if (!candidate)
 const clients = [],
   dir = await mkdtemp(join(tmpdir(), "kernel-rollout-"));
 const config = join(dir, "kernel.json");
+// The previous 0.6.1 archive is intentionally worker-only.  Use the
+// candidate TypeScript client to exercise both worker binaries so this test
+// validates protocol upgrade and rollback instead of requiring a removed
+// legacy JS facade from the old archive.
+const createKernelClient = (await import(
+  pathToFileURL(join(resolve(candidate), "bindings/node/dist/index.mjs"))
+)).createKernelClient;
 async function start(distro, input) {
   const root = resolve(distro),
     facts = [];
-  const { createKernelClient } = await import(
-    pathToFileURL(join(root, "bindings/node/dist/index.mjs"))
-  );
   const client = await createKernelClient({
     binary: join(root, "bin/agent-kernel"),
     config,
