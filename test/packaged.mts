@@ -8,6 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { verifyComponents } from "../scripts/component-versions.mjs";
 const root = resolve(process.argv[2]),
+  sourceRoot = resolve(
+    process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)),
+  ),
   binary = join(root, "bin", "agent-kernel");
 const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
 try {
@@ -26,7 +29,7 @@ try {
   const worker = execFileSync(binary, ["--version"], { encoding: "utf8" }).trim();
   assert.deepEqual(
     await checker.verifyComponents(root, worker),
-    await verifyComponents(fileURLToPath(new URL("../", import.meta.url)), worker),
+    await verifyComponents(sourceRoot, worker),
   );
   const api = await import(pathToFileURL(join(root, "bindings/node/dist/index.mjs")));
   const sources = [
