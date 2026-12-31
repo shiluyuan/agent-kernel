@@ -35,7 +35,7 @@ target/release/agent-kernel server --stdio --config /srv/agent/kernel.json \
 服务实例固定配置路径，在首次创建客户端时启动 Rust 进程。配置文件自创建服务起必须保持不可变，不能被工具、终端或客户端改写。仅显式传入的环境变量可供 worker 继承。下面的 `commitEvent` 由宿主提供，必须在记录持久化后才返回。宿主为每轮生成新的 executionId、runId、epoch，提供已授权的执行参数。
 
 ```js
-import { createKernelServer } from "./bindings/node/index.mjs";
+import { createKernelServer } from "./bindings/node/dist/index.mjs";
 
 export function openRuntime(binary, config) {
   const server = createKernelServer({

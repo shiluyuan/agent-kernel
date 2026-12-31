@@ -1,7 +1,7 @@
 // Isolated caller and external service. These processes never share storage.
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
-import { openAgentTurns } from "../../bindings/host/agent-turns.mjs";
+import { openAgentTurns } from "../../bindings/host/dist/agent-turns.mjs";
 
 function startService(filename) {
   const db = new DatabaseSync(filename);

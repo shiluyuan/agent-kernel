@@ -11,7 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   createKernelClient,
   createRuntimePool,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
 import { model } from "./support/go-relay.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";

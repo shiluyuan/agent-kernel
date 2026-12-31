@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { checked, connect, preflight } from "./runtime-connection.mjs";
 import { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
-import { executionTimeoutSeconds, serverChannelReserve, serverLimits } from "../../protocol.generated.mjs";
+import { executionTimeoutSeconds, serverChannelReserve, serverLimits } from "../protocol.generated.mjs";
 import type { RuntimeFacts, RuntimePoolLike } from "./runtime-connection.mjs";
 
 export type RuntimeMode = "ephemeral" | "session" | "shared";

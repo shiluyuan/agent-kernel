@@ -1,5 +1,5 @@
 import { fail, id, identity, json, key, number, scope } from "./storage/store-values.mjs";
-import { queries } from "./store-sql.mjs";
+import { queries } from "./storage/store-sql.mjs";
 import {
   coordinates, deliveryPlan, encodeFile, grouped, readFile, saveFile, unavailable,
 } from "./results-data.mjs";

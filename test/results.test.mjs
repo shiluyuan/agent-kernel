@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { openSqliteStore, openPostgresStore } from "../bindings/host/store.mjs";
-import { createToolHandler } from "../bindings/host/tools.mjs";
+import { openSqliteStore, openPostgresStore } from "../bindings/host/dist/storage/store.mjs";
+import { createToolHandler } from "../bindings/host/dist/tools.mjs";
 
 const sender = { ownerId: "space", sessionId: "same", actorId: "author" };
 const viewer = { ...sender, actorId: "viewer" };
@@ -535,8 +535,8 @@ test("malformed, expired, empty and incomplete shares never fall back to a large
 test("a process lost after tool commit cannot duplicate an effect even before acknowledgement", async (t) => {
   const { store, path, connect } = await database(t, "SQLite");
   const lease = await start(store, 2);
-  const tools = new URL("../bindings/host/tools.mjs", import.meta.url);
-  const db = new URL("../bindings/host/store.mjs", import.meta.url);
+  const tools = new URL("../bindings/host/dist/tools.mjs", import.meta.url);
+  const db = new URL("../bindings/host/dist/storage/store.mjs", import.meta.url);
   const killed = spawnSync(
     process.execPath,
     [
@@ -571,7 +571,7 @@ test("a process lost after tool commit cannot duplicate an effect even before ac
 
 test("workspace service checks recipient, space, version permissions and revocation for every read", async (t) => {
   const { createAgentHost, createWorkspaceService } =
-    await import("../bindings/host/index.mjs");
+    await import("../bindings/host/dist/index.mjs");
   const { store } = await database(t, "SQLite");
   const lease = await start(store, 2);
   await store.results.publishResult(lease, file);

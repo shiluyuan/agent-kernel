@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { root, schema } from "./support/extensions.mjs";
 
 const binary = resolve(
@@ -121,7 +121,7 @@ async function setup(t, { toolCalls = 0, stall = false } = {}) {
       backends: {
         claude: {
           command: process.execPath,
-          args: [join(root, "bridges/sdk-node/bridge.mjs")],
+          args: [join(root, "bridges/sdk-node/dist/bridge.mjs")],
           env: {
             HOME: home,
             TMPDIR: dir,

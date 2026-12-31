@@ -1,10 +1,10 @@
 // @ts-nocheck
 // Per-execution admission runs before either the host callback or direct MCP.
 // Keep a marker for every admitted ID even if its reply is too large to cache.
-import { digest } from "../../../bindings/host/store-values.mjs";
+import { digest } from "../../../bindings/host/dist/storage/store-values.mjs";
 import { field } from "../bridge-channel.mjs";
-import { toolAdmission } from "../../../bindings/host/tool-policy.mjs";
-import { policy } from "../../../bindings/host/rust-policy.mjs";
+import { toolAdmission } from "../../../bindings/host/dist/tool-policy.mjs";
+import { policy } from "../../../bindings/host/dist/rust-policy.mjs";
 type ToolResult = { status: string; output?: any; [key: string]: any };
 type ToolSlot = { key: any; status?: string; reply?: string; pending?: Promise<ToolResult> };
 type ToolOut = { event?: (type: string, data: any) => Promise<unknown> | unknown; ask(kind: string, data: any): Promise<ToolResult> };

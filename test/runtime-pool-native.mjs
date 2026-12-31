@@ -13,8 +13,8 @@ import { pathToFileURL } from "node:url";
 import {
   createKernelClient,
   createRuntimePool,
-} from "../bindings/node/index.mjs";
-import { createAgentHost, openSqliteStore } from "../bindings/host/index.mjs";
+} from "../bindings/node/dist/index.mjs";
+import { createAgentHost, openSqliteStore } from "../bindings/host/dist/index.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
 import { replyToEngine as reply } from "./fixtures/responses-stream.mjs";
 
@@ -239,7 +239,7 @@ async function exercise(backend, inference) {
       backend,
       home,
       relay,
-      join(source, "bridges/sdk-node/bridge.mjs"),
+      join(source, "bridges/sdk-node/dist/bridge.mjs"),
       process.env.KERNEL_CODEX_BIN ??
         join(source, "bridges/codex-cli/node_modules/.bin/codex"),
     );

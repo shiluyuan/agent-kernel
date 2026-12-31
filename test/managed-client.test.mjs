@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AgentApp, HostError } from "../bindings/node/managed/index.mjs";
+import { AgentApp, HostError } from "../bindings/node/dist/managed/index.mjs";
 import { deployment } from "./fixtures/managed-deployment.mjs";
 
 const base = fileURLToPath(new URL("../examples/apps/", import.meta.url));

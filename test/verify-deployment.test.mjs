@@ -142,7 +142,7 @@ test(
         backends: {
           dsh: {
             command: process.execPath,
-            args: [join(root, "bridges/sdk-node/bridge.mjs")],
+            args: [join(root, "bridges/sdk-node/dist/bridge.mjs")],
             env: {
               HOME: home,
               DSH_HOME: dsh,

@@ -26,7 +26,7 @@ const { AgentApp } = await import(
         resolve(installed),
         "node_modules/@shiluyuan/agent-kernel-client/managed/index.mjs",
       )
-    : "../bindings/node/managed/index.mjs"
+    : "../bindings/node/dist/managed/index.mjs"
 );
 const binary = installed
   ? join(resolve(installed), "bin/agent-kernel-host")

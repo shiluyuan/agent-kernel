@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { createKernelServer } from "../bindings/node/index.mjs";
+import { createKernelServer } from "../bindings/node/dist/index.mjs";
 
 const backend = process.argv[2];
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;

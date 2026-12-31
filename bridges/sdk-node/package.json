@@ -23,24 +23,35 @@
     "typescript": "5.8.3"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node copy-static.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json && node dist/copy-static.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "npm run typecheck && npm run build"
   },
   "exports": {
-    ".": "./bridge.mjs",
-    "./bridge": "./bridge.mjs",
-    "./channel": "./bridge-channel.mjs",
-    "./claude": "./claude.mjs",
-    "./dsh": "./dsh.mjs",
-    "./handoff": "./dsh-handoff.mjs",
-    "./host": "./dsh-host.mjs",
-    "./plugin": "./dsh-host-plugin.mjs",
-    "./mcp": "./dsh-mcp.mjs",
-    "./messages": "./dsh-messages.mjs",
-    "./tools": "./dsh-tools.mjs",
-    "./pool": "./pool.mjs",
-    "./local-cli": "./local-cli.mjs",
+    ".": "./dist/bridge.mjs",
+    "./bridge": "./dist/bridge.mjs",
+    "./channel": "./dist/bridge-channel.mjs",
+    "./claude": "./dist/claude.mjs",
+    "./dsh": "./dist/dsh/dsh.mjs",
+    "./handoff": "./dist/dsh/dsh-handoff.mjs",
+    "./host": "./dist/dsh/dsh-host.mjs",
+    "./plugin": "./dist/dsh/dsh-host-plugin.mjs",
+    "./mcp": "./dist/dsh/dsh-mcp.mjs",
+    "./messages": "./dist/dsh/dsh-messages.mjs",
+    "./tools": "./dist/dsh/dsh-tools.mjs",
+    "./pool": "./dist/pool.mjs",
+    "./local-cli": "./dist/local-cli.mjs",
     "./package.json": "./package.json"
-  }
+  },
+  "files": [
+    "dist",
+    "package.json",
+    "package-lock.json",
+    "dsh-endpoint.yml",
+    "dsh-host.yml",
+    "dsh-policy.yml",
+    "dsh-prompt.yml",
+    "dsh-questions.yml",
+    "dsh-responses.yml"
+  ]
 }

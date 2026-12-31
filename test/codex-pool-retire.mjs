@@ -1,7 +1,7 @@
 import {
   createRuntimePool,
   createKernelClient,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 import { tmpdir } from "node:os";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";

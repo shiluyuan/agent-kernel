@@ -9,7 +9,8 @@ use crate::client::LaneSender;
 use crate::run_registry::{
     ContextSnapshotCreate, ContextSnapshotFork, ContextSnapshotMerge, ContextSnapshotReconcile,
     LaneBind, LaneClose, LaneEventAck, LaneEventAppend, LaneEventNext, RunCreate, RunJoin, RunList,
-    RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire, WorkspaceLeaseRelease,
+    RunFinish, RunHeartbeat, RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire,
+    WorkspaceLeaseRelease,
 };
 use crate::runtime_service::{RuntimeHandle, RuntimeService};
 use anyhow::{Context, Result, ensure};
@@ -138,6 +139,16 @@ enum Request {
     RunStart {
         #[serde(flatten)]
         input: RunTransition,
+    },
+    #[serde(rename = "run.heartbeat")]
+    RunHeartbeat {
+        #[serde(flatten)]
+        input: RunHeartbeat,
+    },
+    #[serde(rename = "run.finish")]
+    RunFinish {
+        #[serde(flatten)]
+        input: RunFinish,
     },
     #[serde(rename = "run.recover")]
     RunRecover {
@@ -462,6 +473,12 @@ async fn dispatch(
             );
             Ok(json!({"run": registry.start(input).await?}))
         }
+        Request::RunHeartbeat { input } => {
+            Ok(json!({"run": registry.heartbeat(input).await?}))
+        }
+        Request::RunFinish { input } => {
+            Ok(json!({"run": registry.finish(input).await?}))
+        }
         Request::RunRecover { input } => {
             ensure!(
                 input.runtime_revision.is_some(),
@@ -700,6 +717,7 @@ async fn dispatch(
                     );
                     tokio::spawn(async move {
                         while let Some(frame) = lane.next_frame().await {
+                            service_for_close.record_queue_event(&frame);
                             let mut bytes =
                                 match serde_json::to_vec(&json!({"channel":channel,"frame":frame}))
                                 {
@@ -788,6 +806,15 @@ async fn dispatch(
                     if let Some(value) = host.get(source) {
                         worker.insert(target.to_owned(), value.clone());
                     }
+                }
+                // A pool Worker has no inner scheduler and therefore cannot
+                // report queue counters itself. In that mode the Host's
+                // transport observer is authoritative. Keep an inner server
+                // scheduler's richer counters when they are present.
+                if !worker.get("queue").is_some_and(Value::is_object)
+                    && let Some(queue) = host.get("queue")
+                {
+                    worker.insert("queue".into(), queue.clone());
                 }
             }
             Ok(worker)
@@ -987,6 +1014,14 @@ mod tests {
             "method":"run.start", "params":{"runId":"run-1", "runtimeRevision":"runtime-1"}
         }))?;
         assert!(matches!(transition, Request::RunStart { .. }));
+        let heartbeat: Request = serde_json::from_value(json!({
+            "method":"run.heartbeat", "params":{"runId":"run-1", "runtimeRevision":"runtime-1"}
+        }))?;
+        assert!(matches!(heartbeat, Request::RunHeartbeat { .. }));
+        let finish: Request = serde_json::from_value(json!({
+            "method":"run.finish", "params":{"runId":"run-1", "runtimeRevision":"runtime-1", "status":"succeeded"}
+        }))?;
+        assert!(matches!(finish, Request::RunFinish { .. }));
         let recover: Request = serde_json::from_value(json!({
             "method":"run.recover", "params":{"runId":"run-1", "runtimeRevision":"runtime-1"}
         }))?;
@@ -1161,6 +1196,123 @@ mod tests {
         assert_eq!(parse_args(&args)?.3, 1234);
         let invalid = vec!["--idle-ms".to_owned(), "86400001".to_owned()];
         assert!(parse_args(&invalid).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn dispatches_rust_run_heartbeat_and_finish() -> Result<()> {
+        let store = crate::store::SqliteStore::open(":memory:").await?;
+        let registry = RunRegistry::open(store.clone()).await?;
+        let service = RuntimeService::open(store, 4, 4).await?;
+        let handles: Handles = Arc::new(Mutex::new(HashMap::new()));
+        let channels: Channels = Arc::new(Mutex::new(HashMap::new()));
+        let opens: Opens = Arc::new(Mutex::new(HashMap::new()));
+        let cancelled: CancelledOpens = Arc::new(Mutex::new(HashSet::new()));
+        let (out, mut output) = mpsc::channel(1);
+        let input = RunCreate {
+            run_id: "protocol-run".into(),
+            idempotency_key: "protocol-request".into(),
+            tenant_id: "tenant".into(),
+            bot_id: "bot".into(),
+            bot_revision: "bot-1".into(),
+            session_id: "session".into(),
+            task_id: "task".into(),
+            lane_id: None,
+            lane_kind: None,
+            parent_run_id: None,
+            root_run_id: None,
+            context_snapshot_id: None,
+            workspace_ref: None,
+            policy_ref: None,
+            harness_id: "codex".into(),
+            model_ref: Some("model".into()),
+            runtime_revision: "runtime-1".into(),
+            attempt: 1,
+            resource_budget: json!({}),
+        };
+        dispatch(
+            &service,
+            &registry,
+            &handles,
+            &channels,
+            &opens,
+            &cancelled,
+            &out,
+            Request::RunCreate { input },
+        )
+        .await?;
+        dispatch(
+            &service,
+            &registry,
+            &handles,
+            &channels,
+            &opens,
+            &cancelled,
+            &out,
+            Request::RunAdmit {
+                input: RunTransition {
+                    run_id: "protocol-run".into(),
+                    runtime_revision: Some("runtime-1".into()),
+                    reason: None,
+                },
+            },
+        )
+        .await?;
+        dispatch(
+            &service,
+            &registry,
+            &handles,
+            &channels,
+            &opens,
+            &cancelled,
+            &out,
+            Request::RunStart {
+                input: RunTransition {
+                    run_id: "protocol-run".into(),
+                    runtime_revision: Some("runtime-1".into()),
+                    reason: None,
+                },
+            },
+        )
+        .await?;
+        let heartbeat = dispatch(
+            &service,
+            &registry,
+            &handles,
+            &channels,
+            &opens,
+            &cancelled,
+            &out,
+            Request::RunHeartbeat {
+                input: RunHeartbeat {
+                    run_id: "protocol-run".into(),
+                    runtime_revision: "runtime-1".into(),
+                },
+            },
+        )
+        .await?;
+        assert_eq!(heartbeat["run"]["state"], "active");
+        let finish = dispatch(
+            &service,
+            &registry,
+            &handles,
+            &channels,
+            &opens,
+            &cancelled,
+            &out,
+            Request::RunFinish {
+                input: RunFinish {
+                    run_id: "protocol-run".into(),
+                    runtime_revision: "runtime-1".into(),
+                    status: "succeeded".into(),
+                    reason: None,
+                },
+            },
+        )
+        .await?;
+        assert_eq!(finish["run"]["state"], "completed");
+        assert!(output.try_recv().is_err());
+        service.close().await?;
         Ok(())
     }
 }

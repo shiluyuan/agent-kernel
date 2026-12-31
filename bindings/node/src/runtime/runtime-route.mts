@@ -2,10 +2,11 @@ import { controller as policyController, identifier, wire } from "./runtime-conn
 import { interruptible } from "../host-callback.mjs";
 import { hashCanonical } from "../canonical-json.mjs";
 import { randomUUID } from "node:crypto";
-import { profileInfo, type RuntimeProfile } from "./runtime-profile.mjs";
+import { profileInfo, type RuntimeProfile, type RuntimeProfileInfo } from "./runtime-profile.mjs";
 
 type RouteContext = Record<string, unknown> & { signal: AbortSignal; operation?: string };
-type RouteAdapter = Record<string, ((...args: any[]) => any) | unknown> & {
+type RouteMethod = (...args: unknown[]) => unknown;
+type RouteAdapter = Record<string, RouteMethod | unknown> & {
   close?: (cause?: unknown, context?: RouteContext) => unknown;
   cancel?: (cause?: unknown, context?: RouteContext) => unknown;
 };
@@ -46,8 +47,12 @@ type RouteLaneApi = Record<string, any> & {
   cancel: (reason?: unknown) => Promise<void>;
   close: (reason?: unknown) => Promise<void>;
 };
+type RouteDescription = RuntimeProfileInfo & {
+  binding: [string, string];
+};
+type LeaseField = "executionId" | "runId" | "epoch";
 
-const text = (value, key) => identifier(value, "Invalid runtime route " + key);
+const text = (value: unknown, key: string): string => identifier(value, "Invalid runtime route " + key);
 
 /** Errors from admission, lease validation, and route lifecycle checks. */
 export class RuntimeRouteError extends Error {
@@ -59,23 +64,25 @@ export class RuntimeRouteError extends Error {
   }
 }
 
-function describe(profile: RuntimeProfile, opaque: (value: unknown) => string): any {
+function describe(profile: RuntimeProfile, opaque: (value: unknown) => string): RouteDescription {
   const info = profileInfo(profile);
   const { sessionId, ...route } = info.profile.runtimeSpec;
   const { ownerId, actorId } = info.identity;
   return { ...info, binding: [opaque([ownerId, actorId]), opaque([info.identity, route])] };
 }
 
-function freezeLease({ identity, sessionId }: any, input: RouteLaneInput): Record<string, string> {
-  const lease = { ...identity, sessionId };
-  for (const field of ["executionId", "runId", "epoch"])
+function freezeLease({ identity, sessionId }: RuntimeProfileInfo, input: RouteLaneInput): Record<string, string> {
+  const lease = Object.fromEntries(
+    Object.entries({ ...identity, sessionId }).filter(([, value]) => typeof value === "string"),
+  ) as Record<string, string>;
+  for (const field of ["executionId", "runId", "epoch"] as const)
     lease[field] = text(input[field] ?? (field === "epoch" ? "0" : randomUUID()), field);
   return Object.freeze(lease);
 }
 
-function routeCallback(route: RouteAdapter | undefined, names: readonly string[], code: string): (...args: any[]) => Promise<unknown> {
+function routeCallback(route: RouteAdapter | undefined, names: readonly string[], code: string): RouteMethod {
   for (const name of names)
-    if (typeof route?.[name] === "function") return route[name].bind(route);
+    if (typeof route?.[name] === "function") return (route[name] as RouteMethod).bind(route);
   return () => Promise.reject(new RuntimeRouteError(code, `Route does not provide ${names[0]}`));
 }
 
@@ -91,7 +98,7 @@ export function createRouteMultiplexer({
   if (typeof createRoute !== "function")
     throw new TypeError("createRoute must be a function");
   const salt = randomUUID();
-  const opaque = value => hashCanonical([salt, value]);
+  const opaque = (value: unknown): string => hashCanonical([salt, value]);
   let current = describe(profile, opaque);
   const contract = wire().route;
   const contractError = (entry: unknown): RuntimeRouteError => {
@@ -102,8 +109,8 @@ export function createRouteMultiplexer({
   const step = policyController("lanes", "", (code, message) => new RuntimeRouteError(code, message));
   step("init", [maxLanes, maxPerSession].map(n => Number.isSafeInteger(n) ? n : null));
   let { generation } = step("bind", current.binding);
-  const lanes = new Map(), draining = new Set();
-  let closing;
+  const lanes = new Map<string, Lane>(), draining = new Set<Promise<void>>();
+  let closing: Promise<void> | undefined;
 
   function ensureCurrent(lane: Lane, operation: string): void {
     if (lane.state === "open") return;
@@ -111,7 +118,7 @@ export function createRouteMultiplexer({
     throw new RuntimeRouteError(code, message + operation);
   }
 
-  async function invoke(lane: Lane, operation: string, callback: (...args: any[]) => any, input: unknown): Promise<unknown> {
+  async function invoke(lane: Lane, operation: string, callback: RouteMethod, input: unknown): Promise<unknown> {
     ensureCurrent(lane, operation);
     const context = Object.freeze({
       ...lane.context,
@@ -190,11 +197,11 @@ export function createRouteMultiplexer({
         else await route.close?.(lane.cause, lane.context);
       });
       ensureCurrent(lane, "route setup");
-      const methods: Record<string, (...args: any[]) => Promise<unknown>> = {};
-      const dispatch = new Map<string, (...args: any[]) => Promise<unknown>>();
+      const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+      const dispatch = new Map<string, (input: unknown) => Promise<unknown>>();
       for (const [kind, names, code] of contract.operations) {
         const callback = routeCallback(lane.route, names, code);
-        const call = input => invoke(lane, kind, callback, input);
+        const call = (input: unknown) => invoke(lane, kind, callback, input);
         for (const name of names) methods[name] = call;
         dispatch.set(kind, call);
       }
@@ -243,7 +250,7 @@ export function createRouteMultiplexer({
     else signal.addEventListener("abort", close, { once: true });
   }
 
-  function forward(lane: string | RouteLaneApi, method: string, args: any[]): Promise<unknown> {
+  function forward(lane: string | RouteLaneApi, method: string, args: unknown[]): Promise<unknown> {
     const api = lanes.get(typeof lane === "string" ? lane : lane?.id)?.api;
     if (!api) return Promise.reject(contractError(contract.missing));
     return api[method](...args) as Promise<unknown>;
@@ -254,17 +261,19 @@ export function createRouteMultiplexer({
     openLane: open,
     rotate,
     updateProfile: rotate,
-    dispatch: (lane, ...args) => forward(lane, "dispatch", args),
-    cancel: (lane, ...args) => forward(lane, "cancel", args),
+    dispatch: (lane: string | RouteLaneApi, ...args: unknown[]) => forward(lane, "dispatch", args),
+    cancel: (lane: string | RouteLaneApi, ...args: unknown[]) => forward(lane, "cancel", args),
     close,
     get profile() { return current.profile; },
     get closed() { return !!closing; },
     get size() { return lanes.size; },
-    getLane: id => lanes.get(id)?.api ?? null,
+    getLane: (id: string) => lanes.get(id)?.api ?? null,
     stats() {
       const stats = step("stats");
       for (const item of stats.lanes) {
-        const { sessionId, executionId } = lanes.get(item.id).lease;
+        const lane = lanes.get(item.id);
+        if (!lane) continue;
+        const { sessionId, executionId } = lane.lease;
         Object.assign(item, { sessionId, executionId });
       }
       return { ...stats, routeRevision: current.identity.revision };

@@ -16,7 +16,7 @@ async function start(distro, input) {
   const root = resolve(distro),
     facts = [];
   const { createKernelClient } = await import(
-    pathToFileURL(join(root, "bindings/node/index.mjs"))
+    pathToFileURL(join(root, "bindings/node/dist/index.mjs"))
   );
   const client = await createKernelClient({
     binary: join(root, "bin/agent-kernel"),

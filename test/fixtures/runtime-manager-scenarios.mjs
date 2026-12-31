@@ -1,4 +1,4 @@
-import { createRuntimeProfile } from "../../bindings/node/runtime-profile.mjs";
+import { createRuntimeProfile } from "../../bindings/node/dist/runtime/runtime-profile.mjs";
 
 /**
  * Product-neutral routes used by the Runtime Manager contract tests.

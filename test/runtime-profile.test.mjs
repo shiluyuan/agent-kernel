@@ -4,8 +4,8 @@ import {
   createKernelClient,
   createRuntimeProfile,
   runtimeProfileOptions,
-} from "../bindings/node/index.mjs";
-import { continuationSpec } from "../bindings/node/runtime-profile.mjs";
+} from "../bindings/node/dist/index.mjs";
+import { continuationSpec } from "../bindings/node/dist/runtime/runtime-profile.mjs";
 
 test("runtime profiles freeze stable route identity and fork sessions safely", () => {
   const profile = createRuntimeProfile({

@@ -4,7 +4,7 @@ import {
   buildTaskContext,
   extractContextHighlights,
   restrictTaskContext,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const user = (id, text, extra) => ({ id, kind: "user", text, ...extra });
 const build = (sources, options = {}) =>

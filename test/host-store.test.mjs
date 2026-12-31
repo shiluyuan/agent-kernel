@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { openSqliteStore, openPostgresStore } from "../bindings/host/store.mjs";
-import { createWorkspaceService, workspaceAccess } from "../bindings/host/workspace-service.mjs";
+import { openSqliteStore, openPostgresStore } from "../bindings/host/dist/storage/store.mjs";
+import { createWorkspaceService, workspaceAccess } from "../bindings/host/dist/workspace-service.mjs";
 
 const request = {
   ownerId: "owner",
@@ -559,7 +559,7 @@ test("SQLite retries a transaction aborted between receipt insertion and public 
 
 test("SQLite survives SIGKILL after commit and before acknowledgement", async (t) => {
   const path = await temporary(t);
-  const module = new URL("../bindings/host/store.mjs", import.meta.url);
+  const module = new URL("../bindings/host/dist/storage/store.mjs", import.meta.url);
   const killed = spawnSync(
     process.execPath,
     [

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { localCli } from "./local-cli.mjs";
-import { decide as policy } from "../../bindings/host/rust-policy.mjs";
+import { decide as policy } from "../../bindings/host/dist/rust-policy.mjs";
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { ask, field, promptContent, settlement, visibleText } from "./bridge-channel.mjs";

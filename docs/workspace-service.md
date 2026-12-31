@@ -11,8 +11,8 @@ cargo build --locked --release
 rustup target add wasm32-unknown-unknown
 node scripts/build-policy.mjs
 node --input-type=module <<'JS'
-import { createAgentHost, createWorkspaceService, openSqliteStore } from "./bindings/host/index.mjs";
-import { createKernelClient } from "./bindings/node/index.mjs";
+import { createAgentHost, createWorkspaceService, openSqliteStore } from "./bindings/host/dist/index.mjs";
+import { createKernelClient } from "./bindings/node/dist/index.mjs";
 import { writeFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";

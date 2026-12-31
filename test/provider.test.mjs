@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   classifyProviderFailure as classify,
   createProviderCircuit,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 test("unambiguous HTTP failures never inspect diagnostic bodies", () => {
   const body = { get response() { throw new Error("unexpected access"); } };

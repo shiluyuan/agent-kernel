@@ -5,7 +5,7 @@ import {
   createProcessRecorder,
   runtimeEventTypes,
   runtimeEventFilter,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 const lease = { executionId: "e", epoch: "1", runId: "r", sessionId: "s" };
 const frame = (n, type, data = {}) => ({
   ...lease,

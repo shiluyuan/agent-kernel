@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AgentApp } from "../bindings/node/managed/index.mjs";
+import { AgentApp } from "../bindings/node/dist/managed/index.mjs";
 import { replyToEngine, sendTextResponse } from "./fixtures/responses-stream.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
 
@@ -74,7 +74,7 @@ async function check(backend) {
     const relay = { token, origin: "http://127.0.0.1:" + server.address().port,
       model: "deepseek-v4.1-flash" };
     const { program, cwd } = await goRuntime(backend, home, relay,
-      join(repo, "bridges/sdk-node/bridge.mjs"), codex);
+      join(repo, "bridges/sdk-node/dist/bridge.mjs"), codex);
     const capabilities = ["stream", "native-resume", "system-prompt"];
     await mkdir(root);
     await writeFile(join(root, "AGENTS.md"), instruction);

@@ -1,6 +1,6 @@
 import { digest, fail, id, number, scope as keys } from "./storage/store-values.mjs";
-import { createDirectory, decode, encode, limit, readScope, search } from "./store-workspace-directory.mjs";
-import { eventEnvelope, rebuild } from "./store-workspace-index.mjs";
+import { createDirectory, decode, encode, limit, readScope, search } from "./storage/store-workspace-directory.mjs";
+import { eventEnvelope, rebuild } from "./storage/store-workspace-index.mjs";
 
 export async function readAnswer(q, scope, { runId, messageId, version }) {
   const ids = keys(scope);

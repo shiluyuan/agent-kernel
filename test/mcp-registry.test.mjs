@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { root, schema, scope, setup, tool } from "./support/extensions.mjs";
 
 for (const type of ["http", "sse"]) {

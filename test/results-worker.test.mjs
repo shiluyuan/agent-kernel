@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const binary = resolve(

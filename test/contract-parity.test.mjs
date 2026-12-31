@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openSqliteStore } from "../bindings/host/store.mjs";
-import { createToolHandler } from "../bindings/host/tools.mjs";
-import { checkAnswers } from "../bindings/host/decisions.mjs";
-import { dispatchHostTool } from "../bindings/node/host-tool.mjs";
-import { validateSource } from "../bindings/node/event-scope.mjs";
-import { createCanonicalEventLog } from "../bindings/node/driver-spi.mjs";
-import { normalizeEvidence, evaluateEvidenceGate } from "../bindings/node/evidence-gates.mjs";
-import { validateAgentBundle, previewAgentBundle } from "../bindings/node/agent-bundle.mjs";
-import { createSessionResourceManager } from "../bindings/node/resource-manager.mjs";
+import { openSqliteStore } from "../bindings/host/dist/storage/store.mjs";
+import { createToolHandler } from "../bindings/host/dist/tools.mjs";
+import { checkAnswers } from "../bindings/host/dist/decisions.mjs";
+import { dispatchHostTool } from "../bindings/node/dist/host-tool.mjs";
+import { validateSource } from "../bindings/node/dist/event-scope.mjs";
+import { createCanonicalEventLog } from "../bindings/node/dist/driver-spi.mjs";
+import { normalizeEvidence, evaluateEvidenceGate } from "../bindings/node/dist/evidence-gates.mjs";
+import { validateAgentBundle, previewAgentBundle } from "../bindings/node/dist/agent-bundle.mjs";
+import { createSessionResourceManager } from "../bindings/node/dist/resource-manager.mjs";
 
 const source = { sessionId: "s", runId: "r", executionId: "e", epoch: "1" };
 async function open(t) {

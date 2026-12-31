@@ -7,8 +7,8 @@ artifact storage outside the Kernel.
 The `agent-kernel-host runtime --stdio` endpoint exposes the following Rust
 owned operations.
 
-- `run.create`, `run.admit`, `run.start`, `run.recover`, `run.pause`,
-  `run.resume`, `run.cancel` and `run.close`
+- `run.create`, `run.admit`, `run.start`, `run.heartbeat`, `run.finish`,
+  `run.recover`, `run.pause`, `run.resume`, `run.cancel` and `run.close`
 - `run.get` and `run.list`
 - `run.spawn` and `run.join` for parent/child fan-out and result aggregation
 - `run.bind_lane`, `run.event.append`, `run.event.next`, `run.event.ack` and
@@ -21,7 +21,10 @@ Every run has an immutable tenant, Bot, session, task, lane, Harness, model,
 workspace and runtime revision identity. Repeated creates are idempotent only
 when every identity and budget field matches. Lifecycle writes are fenced by
 the runtime revision, and `run.start` durably crosses `starting` before
-becoming `active`.
+becoming `active`. `run.heartbeat` refreshes the timestamp only for live
+states, so late timers cannot resurrect a terminal run. `run.finish` accepts
+the small terminal vocabulary (`succeeded`, `completed`, `failed`, `cancelled`
+or `interrupted`) and is idempotent when the same terminal result is replayed.
 
 Lane event sequences are independent. Event reads, appends, acknowledgements
 and close operations carry the immutable `runtimeRevision`, so an old worker

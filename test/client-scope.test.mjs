@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const spec = { executionId: "e", epoch: "ep", runId: "r", sessionId: "s" };
 const peer = `#!/usr/bin/env node

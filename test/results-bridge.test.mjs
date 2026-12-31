@@ -5,7 +5,7 @@ import test from "node:test";
 import { runProjection } from "./fixtures/bridge-projection.mjs";
 
 const fixture = resolve(import.meta.dirname, "fixtures/claude-projection.mjs");
-const bridge = resolve(import.meta.dirname, "../bridges/sdk-node/bridge.mjs");
+const bridge = resolve(import.meta.dirname, "../bridges/sdk-node/dist/bridge.mjs");
 const args = ["--import", fixture, bridge];
 const run = (t, input) => runProjection(t, input, "claude", args);
 

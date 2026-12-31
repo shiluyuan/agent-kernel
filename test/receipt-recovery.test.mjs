@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { openAgentTurns, TurnConflict } from "../bindings/host/agent-turns.mjs";
+import { openAgentTurns, TurnConflict } from "../bindings/host/dist/agent-turns.mjs";
 
 const scope = { ownerId: "one", threadId: "t", agentId: "a", provider: "test" };
 

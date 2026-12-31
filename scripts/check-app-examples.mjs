@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { AgentApp } from "../bindings/node/managed/index.mjs";
+import { AgentApp } from "../bindings/node/dist/managed/index.mjs";
 import { deployment } from "../test/fixtures/managed-deployment.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));

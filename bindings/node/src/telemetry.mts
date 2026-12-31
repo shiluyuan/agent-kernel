@@ -1,5 +1,5 @@
-import { cleanups, closeOutcomes, sourceError, toolStatuses } from "../protocol.generated.mjs";
-import { controller, isRecord, wire } from "./runtime-connection.mjs";
+import { cleanups, closeOutcomes, sourceError, toolStatuses } from "./protocol.generated.mjs";
+import { controller, isRecord, wire } from "./runtime/runtime-connection.mjs";
 import { dataString, eventFacts, toolFacts } from "./event-scope.mjs";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";

@@ -8,12 +8,12 @@ Rust 模型网关可以独立接入 Rust、Node.js 或支持标准输入输出�
 
 ```sh
 rustup target add wasm32-unknown-unknown
-node scripts/build-gateway.mjs
+npm run build:gateway
 node --test bindings/gateway/test.mjs
 npm pack ./bindings/gateway
 ```
 
-在消费项目中用 `npm install /path/to/shiluyuan-agent-kernel-gateway-0.1.0.tgz` 安装。包内包含已编译的 Rust WebAssembly 模块，无外部导入。应用无需 Rust 工具链。浏览器表单只需从 `@shiluyuan/agent-kernel-gateway/levels` 导入生成的档位列表。
+在消费项目中用 `npm install /path/to/shiluyuan-agent-kernel-gateway-0.1.0.tgz` 安装。包内包含已编译的 Rust WebAssembly 模块，无外部导入。应用无需 Rust 工具链。浏览器表单只需从 `@shiluyuan/agent-kernel-gateway/levels` 导入 TypeScript 构建出的档位列表。网关实现源文件位于 `bindings/gateway/src/*.mts`，`dist/` 只保存编译发布产物。
 
 ## Node.js 示例
 

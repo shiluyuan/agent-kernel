@@ -12,7 +12,7 @@ import {
   memoryBank,
   TurnConflict,
   classifyModelFailure,
-} from "../bindings/host/index.mjs";
+} from "../bindings/host/dist/index.mjs";
 
 const scope = { ownerId: "u", agentId: "a", provider: "test", threadId: "t" };
 function fixture(t, extra = {}) {

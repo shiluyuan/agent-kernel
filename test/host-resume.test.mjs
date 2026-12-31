@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { createAgentHost, createWorkspaceService } from "../bindings/host/index.mjs";
+import { createAgentHost, createWorkspaceService } from "../bindings/host/dist/index.mjs";
 import { databases, pair } from "./support/workspace-context.mjs";
 
 const scope = { ownerId: "owner", sessionId: "conversation" };

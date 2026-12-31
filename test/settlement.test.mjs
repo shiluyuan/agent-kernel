@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { createMessages } from "../bridges/sdk-node/dsh-host.mjs";
+import { createMessages } from "../bridges/sdk-node/dist/dsh/dsh-host.mjs";
 
 function record() {
   const events = [];
@@ -63,7 +63,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { openRuntime } = await import("../bridges/sdk-node/claude.mjs");
+const { openRuntime } = await import("../bridges/sdk-node/dist/claude.mjs");
 hooks.deregister();
 const config = { tools: [], capabilities: ["stream"], claudeProjection: 1 };
 const stream = (type, extra) => ({ type: "stream_event", event: { type, ...extra } });
@@ -143,8 +143,8 @@ test("Claude abort targets its own message, leaving other active text intact", a
 });
 
 test("SDK scalar plans ignore unlisted fields, malformed identities and duplicate acceptance", async () => {
-  const { settlement } = await import("../bridges/sdk-node/bridge-channel.mjs");
-  const { decide } = await import("../bindings/host/rust-policy.mjs");
+  const { settlement } = await import("../bridges/sdk-node/dist/bridge-channel.mjs");
+  const { decide } = await import("../bindings/host/dist/rust-policy.mjs");
   const plan = decide("routing", "sdk.claude");
   const seen = [];
   const turn = settlement({

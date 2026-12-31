@@ -6,7 +6,7 @@ import {
   createCanonicalEventLog,
   createDriverRegistry,
   createHarnessRegistry,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const source = {
   sessionId: "session-1",
@@ -152,7 +152,7 @@ test("a failed native result cannot become a success, and closed approvals are n
 });
 
 test("generated policy data cannot be mutated by other clients in the same process", async () => {
-  const rules = await import("../bindings/node/protocol.generated.mjs");
+  const rules = await import("../bindings/node/dist/protocol.generated.mjs");
   assert.equal(builtinDrivers, rules.drivers);
   assert.throws(() => rules.drivers[0].capabilities.push("unsafe"), TypeError);
   assert.throws(() => { rules.serverLimits.maxWorkers.max = 9999; }, TypeError);

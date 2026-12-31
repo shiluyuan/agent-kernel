@@ -1,5 +1,5 @@
 export * from "./core.mjs";
-export { openSqliteStore, openPostgresStore } from "./store.mjs";
+export { openSqliteStore, openPostgresStore } from "./storage/store.mjs";
 export {
   extensionCapabilities,
   requireCapabilities,

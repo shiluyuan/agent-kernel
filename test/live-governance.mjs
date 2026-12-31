@@ -6,11 +6,11 @@ import { resolve } from "node:path";
 import {
   createCanonicalEventLog, createKernelServer, createProviderCircuit,
   createWorkflow, assertEvidenceGate,
-} from "../bindings/node/index.mjs";
-import { createToolHandler } from "../bindings/host/core.mjs";
-import { openSqliteStore } from "../bindings/host/store.mjs";
-import { recallRanker } from "../bindings/host/recall.mjs";
-import { buildTaskContext } from "../bindings/node/task-context/index.mjs";
+} from "../bindings/node/dist/index.mjs";
+import { createToolHandler } from "../bindings/host/dist/core.mjs";
+import { openSqliteStore } from "../bindings/host/dist/storage/store.mjs";
+import { recallRanker } from "../bindings/host/dist/recall.mjs";
+import { buildTaskContext } from "../bindings/node/dist/task-context/index.mjs";
 
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;
 assert.ok(config && model, "Set KERNEL_LIVE_CONFIG and KERNEL_MODEL");

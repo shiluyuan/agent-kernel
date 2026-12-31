@@ -2,7 +2,7 @@ import { mkdir, writeFile, rm } from "node:fs/promises";
 import { privateDir } from "./temp-dir.mjs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../../bindings/node/index.mjs";
+import { createKernelClient } from "../../bindings/node/dist/index.mjs";
 import { endpoint } from "../fixtures/model-endpoint.mjs";
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 const binary = resolve(
@@ -30,7 +30,7 @@ export async function setup(t, verdict = "allow") {
   await mkdir(home);
   const base = {
     command: process.execPath,
-    args: [join(root, "bridges/sdk-node/bridge.mjs")],
+    args: [join(root, "bridges/sdk-node/dist/bridge.mjs")],
     env: {
       HOME: home,
       PATH: dirname(process.execPath) + ":/usr/bin:/bin",

@@ -5,12 +5,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import {
   installPromptInjection,
   installSteering,
-} from "../bridges/sdk-node/dsh-host-plugin.mjs";
-import { openHost } from "../bridges/sdk-node/dsh-host.mjs";
+} from "../bridges/sdk-node/dist/dsh/dsh-host-plugin.mjs";
+import { openHost } from "../bridges/sdk-node/dist/dsh/dsh-host.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 
 
@@ -208,7 +208,7 @@ test(
         backends: {
           dsh: {
             command: process.execPath,
-            args: [join(root, "bridges/sdk-node/bridge.mjs")],
+            args: [join(root, "bridges/sdk-node/dist/bridge.mjs")],
             env: {
               HOME: dir,
               DSH_HOME: join(dir, "dsh"),

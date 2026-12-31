@@ -14,14 +14,14 @@
 
 | 需求 | 目录或文件 | 入口 |
 | --- | --- | --- |
-| 多会话进程调度、原生会话绑定 | `crates/agent-kernel-host/src/runtime_service.rs`、`crates/agent-kernel-host/src/runtime_stdio.rs`、`bindings/node/runtime-supervisor.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md)；`runtime-pool.mjs` 只做参数校验和 Rust Host facade |
-| 对话、控制、工具回调 | `bindings/node/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
-| 多步骤编排 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
-| 动态追加任务 | `bindings/node/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
-| 公开摘要与模型故障 | `bindings/node/public-summary.mjs`、`provider.mjs` | [产品接入与投影](product-quickstart.md#选择展示内容) · [Node 客户端](../bindings/node/README.md) |
-| 会话分支、任务上下文和历史回忆 | `bindings/node/context.mjs`、`bindings/node/task-context/` | [上下文管理](context.md) |
-| 本地只读 MCP 会话 | `bindings/node/local-mcp/` | [扩展与授权边界](extensions.md) |
-| 用量、耗时与成本估算 | `bindings/node/telemetry.mjs` | [运行指标](telemetry.md) |
+| 多会话进程调度、原生会话绑定 | `crates/agent-kernel-host/src/runtime_service.rs`、`crates/agent-kernel-host/src/runtime_stdio.rs`、`bindings/node/dist/runtime/runtime-supervisor.mjs` | [进程复用](runtime-pool.md)、[取消恢复](host-native-resume.md)；`runtime-pool.mjs` 只做参数校验和 Rust Host facade |
+| 对话、控制、工具回调 | `bindings/node/dist/index.mjs`、`worker-frames.mjs`、`event-scope.mjs`、`host-tool.mjs`、`index.d.ts` | [Node 客户端](../bindings/node/README.md)、[最小宿主](integration.md) |
+| 多步骤编排 | `bindings/node/dist/workflow.mjs`、`workflow-plan.mjs` | [工作流](workflows.md)、[并发与汇总示例](../examples/workflow.mjs) |
+| 动态追加任务 | `bindings/node/dist/workflow.mjs`、`workflow-plan.mjs` | [动态工作流](dynamic-workflows.md) |
+| 公开摘要与模型故障 | `bindings/node/dist/public-summary.mjs`、`provider.mjs` | [产品接入与投影](product-quickstart.md#选择展示内容) · [Node 客户端](../bindings/node/README.md) |
+| 会话分支、任务上下文和历史回忆 | `bindings/node/dist/context.mjs`、`bindings/node/dist/task-context/` | [上下文管理](context.md) |
+| 本地只读 MCP 会话 | `bindings/node/dist/local-mcp/` | [扩展与授权边界](extensions.md) |
+| 用量、耗时与成本估算 | `bindings/node/dist/telemetry.mjs` | [运行指标](telemetry.md) |
 | 事件协议与样本 | `docs/contracts/`、`docs/examples/` | [事件字段](runtime-events.md)、[传输样本](examples/host-trace.jsonl) |
 | 生产部署自查 | `examples/probe-codex.mjs`、`examples/verify-deployment.mjs` | [Codex 探针](deployment-probe.md)、[网关验收](verify-deployment.md) |
 
@@ -32,7 +32,7 @@
 | 决策 | Rust 入口 | 宿主职责与回归 |
 | --- | --- | --- |
 | 并发、会话亲和、排队和回收 | `src/policy/pool/state.rs`、`crates/agent-kernel-host/src/runtime_service.rs` | Rust Host 统一负责进程生命周期，Node 只做协议和回调适配。见 `src/server/scheduler/tests.rs` 与 [压力测试](runtime-pool.md) |
-| 队列顺序、取消、插入回执 | `src/policy/queue.rs` | `bindings/host/operations-queue.mjs` 与 `operations-injections.mjs` 在持久化事务中应用决策。见 `test/queue-operations.test.mjs` |
+| 队列顺序、取消、插入回执 | `src/policy/queue.rs` | `bindings/host/dist/operations-queue.mjs` 与 `operations-injections.mjs` 在持久化事务中应用决策。见 `test/queue-operations.test.mjs` |
 | 工具去重、结算与只读重试 | `src/policy/tool.rs` | DSH 保存进程内回执，Host 绑定租约、请求摘要和下游凭证。见 `test/contract-parity.test.mjs` 与 `test/receipt-recovery.test.mjs` |
 | 工作区、会话与队列 | `src/decisions/storage.rs`、`src/decisions/storage/`、`src/decisions/workspace/` | Rust 根据数据库类型和已核准的查询形状生成参数化语句。宿主负责业务身份和事务。见 [Host 存储](host-store.md)及 `test/workspace-store.test.mjs` |
 | 兼容客户端和 SDK | `src/decisions/node/`、`src/decisions/routing/sdk.rs`、`src/decisions/ledger/observer.rs` | Rust 管理输入边界、回执和事件投影。Node 对接进程、厂商 SDK 和业务回调。见 [迁移验收](compat/coverage.md) |
@@ -56,13 +56,13 @@
 | 责任 | 实现 | 回归入口 |
 | --- | --- | --- |
 | CLI、配置与可用能力 | `src/main.rs`、`src/config.rs`、`src/catalog.rs` | `test/worker.test.mjs` |
-| 多路连接、原生引擎与回收 | `src/host/pooled.rs`、`src/runtime/`、`bridges/sdk-node/pool.mjs` | `test/runtime-pool.test.mjs`、`test/runtime-pool-native.mjs`、`test/sdk-pool.test.mjs` |
+| 多路连接、原生引擎与回收 | `src/host/pooled.rs`、`src/runtime/`、`bridges/sdk-node/dist/pool.mjs` | `test/runtime-pool.test.mjs`、`test/runtime-pool-native.mjs`、`test/sdk-pool.test.mjs` |
 | 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mjs`、`test/client-scope.test.mjs`、`test/worker-frames.test.mjs` |
 | 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs`、`src/prompt_injection.rs` | `test/deadlines.test.mjs`、`test/native-cancellation.mjs`、`test/worker.test.mjs` |
 | Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mjs`、`test/native-worktree.mjs` |
-| SDK 进程与自定义 bridge | `src/bridge.rs`、`src/bridge/tools.rs`、`bridges/sdk-node/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
-| DSH 配置、工具和执行中补充 | `src/bridge/dsh.rs`、`bridges/sdk-node/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |
-| Claude 会话、消息、审批和事件映射 | `bridges/sdk-node/claude.mjs`、`src/bridge/claude.rs` | `test/claude-native.mjs`、`test/results-bridge.test.mjs` |
+| SDK 进程与自定义 bridge | `src/bridge.rs`、`src/bridge/tools.rs`、`bridges/sdk-node/dist/bridge.mjs` | `test/sdk.test.mjs`、[回显程序](../examples/echo-bridge.mjs) |
+| DSH 配置、工具和执行中补充 | `src/bridge/dsh.rs`、`bridges/sdk-node/dist/dsh/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mjs`、`test/dsh-steering.test.mjs` |
+| Claude 会话、消息、审批和事件映射 | `bridges/sdk-node/dist/claude.mjs`、`src/bridge/claude.rs` | `test/claude-native.mjs`、`test/results-bridge.test.mjs` |
 | Codex 和 ACP 计划快照及结束状态 | `src/plan.rs` | `test/codex.test.mjs`、`test/acp-replay.test.mjs` |
 | 兼容 ACP 的外部进程 | `src/acp.rs`、`src/acp_*.rs`、`src/acp2.rs` | `test/acp.test.mjs`、`test/acp-handshake.test.mjs` |
 | 工具授权、MCP 配置与转发 | `src/mcp.rs`、`src/relay.rs` | `test/mcp-registry.test.mjs`、`test/mcp-transports.test.mjs` |

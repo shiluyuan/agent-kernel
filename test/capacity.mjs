@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");
 const dir = await mkdtemp(join(tmpdir(), "kernel-capacity-"));

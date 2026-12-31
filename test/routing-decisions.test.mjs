@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtimeBinding as clientBinding } from "../bindings/node/runtime-binding.mjs";
-import { runtimeBinding as hostBinding } from "../bindings/host/runtime-binding.generated.mjs";
-import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
-import { levels } from "../bindings/gateway/levels.mjs";
+import { runtimeBinding as clientBinding } from "../bindings/node/dist/runtime/runtime-binding.mjs";
+import { runtimeBinding as hostBinding } from "../bindings/host/dist/runtime-binding.generated.mjs";
+import { createRuntimeProfile } from "../bindings/node/dist/runtime/runtime-profile.mjs";
+import { levels } from "../bindings/gateway/dist/levels.mjs";
 
 const route = {
   ownerId: "owner",
@@ -78,7 +78,7 @@ test("profile admission follows the gateway's effort levels and rejects missing 
 });
 
 test("a trapped or unusually large shared scratch heap cannot poison the next decision", async (t) => {
-  const { policy, decide, createDecider } = await import("../bindings/node/rust-policy.mjs?fault");
+  const { policy, decide, createDecider } = await import("../bindings/node/dist/rust-policy.mjs?fault");
   const isolated = createDecider("settlement");
   isolated("dsh.delta", { attemptId: "a", text: "pending" });
   const Real = WebAssembly.Instance;

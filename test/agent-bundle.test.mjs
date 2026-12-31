@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assembleReview, reviewBundle } from "../examples/agent-bundle.mjs";
-import { drivers } from "../bindings/node/protocol.generated.mjs";
+import { drivers } from "../bindings/node/dist/protocol.generated.mjs";
 import {
   exportAgentBundle,
   hashAgentBundle,
   previewAgentBundle,
   resolveAgentBundle,
   validateAgentBundle,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const bundle = {
   kind: "agent-kernel.agent-bundle",

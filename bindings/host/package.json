@@ -6,47 +6,47 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./index.mjs"
+      "import": "./dist/index.mjs"
     },
     "./core": {
       "types": "./core.d.ts",
-      "import": "./core.mjs"
+      "import": "./dist/core.mjs"
     },
     "./store": {
       "types": "./store.d.ts",
-      "import": "./store.mjs"
+      "import": "./dist/storage/store.mjs"
     },
     "./recall": {
       "types": "./recall.d.ts",
-      "import": "./recall.mjs"
+      "import": "./dist/recall.mjs"
     },
     "./go-session": {
       "types": "./go-session.d.ts",
-      "import": "./go-session.mjs"
+      "import": "./dist/go-session.mjs"
     },
     "./agent-turns": {
       "types": "./agent-turns.d.ts",
-      "import": "./agent-turns.mjs"
+      "import": "./dist/agent-turns.mjs"
     },
     "./memory-bank": {
       "types": "./memory-bank.d.ts",
-      "import": "./memory.mjs"
+      "import": "./dist/memory.mjs"
     },
     "./preferences": {
       "types": "./preferences.d.ts",
-      "import": "./preferences.mjs"
+      "import": "./dist/preferences.mjs"
     },
     "./single-agent": {
       "types": "./single-agent.d.ts",
-      "import": "./single-agent.mjs"
+      "import": "./dist/single-agent.mjs"
     },
     "./supervisor": {
       "types": "./supervisor.d.ts",
-      "import": "./supervisor.mjs"
+      "import": "./dist/supervisor.mjs"
     },
     "./workspace-context": {
       "types": "./workspace-context.d.ts",
-      "import": "./workspace-context.mjs"
+      "import": "./dist/workspace-context.mjs"
     }
   },
   "engines": {
@@ -56,13 +56,10 @@
     "@shiluyuan/agent-kernel-client": "0.8.0"
   },
   "files": [
-    "kernel-policy.wasm",
-    "memory-policy.wasm",
-    "*.mjs",
+    "dist",
     "*.d.ts",
     "README.md",
-    "dist",
-    "storage"
+    "LICENSE"
   ],
   "license": "MIT",
   "repository": {
@@ -71,8 +68,9 @@
     "directory": "bindings/host"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --noCheck && node copy-static.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json --noCheck && node dist/copy-static.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "npm run build && npm run typecheck"
-  }
+  },
+  "types": "./index.d.ts"
 }

@@ -6,8 +6,8 @@ import {
   routeIdentity,
   scenarioProfile,
 } from "./fixtures/runtime-manager-scenarios.mjs";
-import { runtimeProfileOptions } from "../bindings/node/runtime-profile.mjs";
-import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
+import { runtimeProfileOptions } from "../bindings/node/dist/runtime/runtime-profile.mjs";
+import { createRuntimeManager } from "../bindings/node/dist/runtime/runtime-manager.mjs";
 
 test("MRI, Loom and Ark profiles carry stable manager identities", () => {
   const identities = new Set();

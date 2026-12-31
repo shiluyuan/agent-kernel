@@ -6,7 +6,7 @@ import {
   createWorkspaceSupervisor,
   openPostgresStore,
   openSqliteStore,
-} from "../../bindings/host/index.mjs";
+} from "../../bindings/host/dist/index.mjs";
 
 const { schema, path, marker } = JSON.parse(process.argv[2]);
 let pool;

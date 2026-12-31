@@ -1,4 +1,4 @@
-import { controller, identifier } from "./runtime-connection.mjs";
+import { controller, identifier } from "./runtime/runtime-connection.mjs";
 import { hash } from "node:crypto";
 import { runtimeEventTypes } from "./process-recorder.mjs";
 import { validateSource } from "./event-scope.mjs";
@@ -7,8 +7,8 @@ import {
   harnesses as builtinHarnesses,
   closeOutcomes,
   cleanups,
-} from "../protocol.generated.mjs";
-import { assemble } from "./runtime-profile.mjs";
+} from "./protocol.generated.mjs";
+import { assemble } from "./runtime/runtime-profile.mjs";
 
 export const driverSpec = input => assemble("driver", input);
 

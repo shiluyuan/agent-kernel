@@ -1,7 +1,7 @@
 // Optional interoperability harness only. The Rust Host has no Node dependency.
 import assert from "node:assert/strict";
-import { openSqliteStore } from "../../../../bindings/host/store.mjs";
-import { createCanonicalEventLog } from "../../../../bindings/node/driver-spi.mjs";
+import { openSqliteStore } from "../../../../bindings/host/dist/storage/store.mjs";
+import { createCanonicalEventLog } from "../../../../bindings/node/dist/driver-spi.mjs";
 import { readFileSync } from "node:fs";
 
 const [, , mode, path] = process.argv;

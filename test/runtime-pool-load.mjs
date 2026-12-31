@@ -11,7 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   createKernelClient,
   createRuntimePool,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 // Hold every stream after its own first token. Gates let the test establish
 // overlap without relying on scheduler timing or long artificial sleeps.

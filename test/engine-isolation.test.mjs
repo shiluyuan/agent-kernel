@@ -18,6 +18,8 @@ import { selectEngines } from "../scripts/engine-selection.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const sdk = join(root, "bridges/sdk-node");
+const sdkBuild = join(sdk, "dist");
+const hostBuild = join(root, "bindings/host/dist");
 
 test("engine selection partitions the pinned SDK roots and preserves full installs", async () => {
   const pkg = JSON.parse(await readFile(join(sdk, "package.json")));
@@ -118,20 +120,22 @@ for (const [backend, pooled] of [
     async (t) => {
       const deployment = await isolated(t);
       const dir = join(deployment, "bridges/sdk-node");
-      const host = join(deployment, "bindings/host");
+      const host = join(deployment, "bindings/host/dist");
+      const build = join(dir, "dist");
       await mkdir(dir, { recursive: true });
       await mkdir(host, { recursive: true });
+      await mkdir(build, { recursive: true });
       // Install only the selected adapter and the shared decision runtime.
       // No sibling SDK, callback server, package resolver or source tree.
       for (const file of ["rust-policy.mjs", "kernel-policy.wasm"])
-        await copyFile(join(root, "bindings/host", file), join(host, file));
-      const files = ["bridge.mjs", "bridge-channel.mjs", "local-cli.mjs", backend + ".mjs"];
-      if (backend === "dsh") files.push("dsh-messages.mjs");
+        await copyFile(join(hostBuild, file), join(host, file));
+      const files = ["bridge.mjs", "bridge-channel.mjs", "local-cli.mjs"];
+      if (backend === "claude") files.push("claude.mjs");
       if (pooled) files.push("pool.mjs");
       for (const name of files)
-        await copyFile(join(sdk, name), join(dir, name));
+        await copyFile(join(sdkBuild, name), join(build, name));
       if (backend === "dsh")
-        await cp(join(sdk, "dsh"), join(dir, "dsh"), { recursive: true });
+        await cp(join(sdkBuild, "dsh"), join(build, "dsh"), { recursive: true });
       const fixture = join(
         import.meta.dirname,
         "fixtures",
@@ -139,7 +143,7 @@ for (const [backend, pooled] of [
       );
       const child = spawn(
         process.execPath,
-        ["--import", fixture, "bridge.mjs"],
+        ["--import", fixture, "dist/bridge.mjs"],
         {
           cwd: dir,
           env: pooled ? { AGENT_KERNEL_RUNTIME_POOL: "1" } : {},

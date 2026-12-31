@@ -5,9 +5,9 @@ import { randomBytes } from "node:crypto";
 import { privateDir } from "./support/temp-dir.mjs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../bindings/node/client.mjs";
-import { previewAgentBundle } from "../bindings/node/agent-bundle.mjs";
-import { createKernelTelemetry } from "../bindings/node/telemetry.mjs";
+import { createKernelClient } from "../bindings/node/dist/client.mjs";
+import { previewAgentBundle } from "../bindings/node/dist/agent-bundle.mjs";
+import { createKernelTelemetry } from "../bindings/node/dist/telemetry.mjs";
 const backend = process.argv[2],
   kind = process.argv[3] ?? "tool";
 assert.ok(

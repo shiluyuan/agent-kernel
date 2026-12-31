@@ -1,7 +1,7 @@
 import { bindSource, eventFacts, toolFacts, validateSource } from "./event-scope.mjs";
 import { publicFragment } from "./public-summary.mjs";
 import { createDecider } from "./rust-policy.mjs";
-import { events } from "../protocol.generated.mjs";
+import { events } from "./protocol.generated.mjs";
 
 export const runtimeEventTypes = events;
 

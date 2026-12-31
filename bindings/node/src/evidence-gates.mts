@@ -1,6 +1,6 @@
-import { plainRecord, checked } from "./runtime-connection.mjs";
+import { plainRecord, checked } from "./runtime/runtime-connection.mjs";
 import { policy } from "./rust-policy.mjs";
-import { evidence } from "../protocol.generated.mjs";
+import { evidence } from "./protocol.generated.mjs";
 
 const { schemaVersion, kinds, codes, maxRequirements } = evidence;
 const fields = ["schemaVersion", "id", "kind", "status", "summary", "source", "recordedAtMs", "digest", "details"];

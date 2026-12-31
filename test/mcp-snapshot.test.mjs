@@ -4,7 +4,7 @@ import {
   createMcpCapabilitySnapshot,
   hashMcpCapabilitySnapshot,
   validateMcpCapabilitySnapshot,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const server = { id: "mri", name: "MRI Data", transport: "http", version: "2026-01" };
 const tool = {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { connectMcp } from "../bridges/sdk-node/dsh-mcp.mjs";
+import { connectMcp } from "../bridges/sdk-node/dist/dsh/dsh-mcp.mjs";
 
 for (const type of ["http", "sse"]) {
   test(

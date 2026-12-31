@@ -4,7 +4,7 @@ import {
   createKernelTelemetry,
   createPublicSummaryReader,
   createProcessRecorder,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const source = { sessionId: "session", runId: "run", executionId: "execution", epoch: "1" };
 const event = (n, type, data) => ({

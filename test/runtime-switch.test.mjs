@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRouteMultiplexer, createRuntimeProfile } from "../bindings/node/index.mjs";
+import { createRouteMultiplexer, createRuntimeProfile } from "../bindings/node/dist/index.mjs";
 
 function profile({ backend = "dsh", model = "deepseek-chat", reasoningEffort = "medium", revision = "r1" } = {}) {
   return createRuntimeProfile({

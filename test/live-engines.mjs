@@ -5,23 +5,28 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
-import { goRelay, model } from "./support/go-relay.mjs";
+import { goRelay, liveRelay, model as goModel } from "./support/go-relay.mjs";
 
-const key = process.env.KERNEL_GO_KEY;
+const provider = process.env.KERNEL_LIVE_PROVIDER ?? "opencode-go";
+const key = provider === "luna" ? process.env.KERNEL_LUNA_KEY : process.env.KERNEL_GO_KEY;
+const model = process.env.KERNEL_LIVE_MODEL ?? (provider === "luna" ? "gpt-5.6-luna" : goModel);
+const baseUrl = process.env.KERNEL_LUNA_BASE_URL;
 delete process.env.KERNEL_GO_KEY;
+delete process.env.KERNEL_LUNA_KEY;
 const engines = ["dsh", "claude", "codex"];
 const selected =
   process.argv.length > 2 ? [...new Set(process.argv.slice(2))] : engines;
-if (!key || selected.some((e) => !engines.includes(e)))
-  throw Error("Set KERNEL_GO_KEY and select dsh, claude or codex");
+if (!["opencode-go", "luna"].includes(provider) || !key ||
+    selected.some((e) => !engines.includes(e)) || (provider === "luna" && !baseUrl))
+  throw Error("Set the selected provider credentials and choose dsh, claude or codex");
 const kernel = fileURLToPath(new URL("../", import.meta.url));
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(kernel, "target/release/agent-kernel"),
 );
 const bridge = resolve(
-  process.env.KERNEL_BRIDGE ?? join(kernel, "bridges/sdk-node/bridge.mjs"),
+  process.env.KERNEL_BRIDGE ?? join(kernel, "bridges/sdk-node/dist/bridge.mjs"),
 );
 const lookup = "mcp__receipts__lookup";
 const args = { word: "orchid" };
@@ -98,7 +103,9 @@ async function configure(backend, root, relay, receipt) {
 
 async function check(backend, result) {
   const root = await mkdtemp(join(tmpdir(), "kernel-live-"));
-  const relay = await goRelay(backend, key, result.receipts);
+  const relay = provider === "luna"
+    ? await liveRelay({ backend, baseUrl, key, receipts: result.receipts, model })
+    : await goRelay(backend, key, result.receipts);
   try {
     const receipt = "R-" + randomUUID().slice(0, 12);
     const config = await configure(backend, root, relay, receipt);

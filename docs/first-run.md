@@ -128,7 +128,7 @@ node --input-type=module -e 'import { createKernelClient } from "@shiluyuan/agen
 ```sh
 unset KERNEL_MODEL KERNEL_RESUME
 mkdir -p "$DEMO_DIR/workspace"
-sed 's|\.\./bindings/node/index\.mjs|@shiluyuan/agent-kernel-client|' \
+sed 's|\.\./bindings/node/dist/index\.mjs|@shiluyuan/agent-kernel-client|' \
   "$KERNEL_DIR/examples/run.mjs" > run.mjs
 node --input-type=module <<'JS'
 import { writeFileSync } from "node:fs";
@@ -194,7 +194,7 @@ import { join } from "node:path";
 const { ENGINE: name, KERNEL_DIR: root, DEMO_DIR: demo } = process.env;
 const bridge = {
   command: process.execPath,
-  args: [join(root, "bridges/sdk-node/bridge.mjs")]
+  args: [join(root, "bridges/sdk-node/dist/bridge.mjs")]
 };
 const programs = {
   codex: {

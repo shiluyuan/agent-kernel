@@ -1,6 +1,6 @@
 // Use a client connected to the target deployment before acquiring a pool
 // route. Only the host supplies the identity and the per-turn request.
-import { createRuntimeProfile, resolveAgentBundle } from "../bindings/node/index.mjs";
+import { createRuntimeProfile, resolveAgentBundle } from "../bindings/node/dist/index.mjs";
 
 export const reviewBundle = {
   kind: "agent-kernel.agent-bundle",

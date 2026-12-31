@@ -1,4 +1,4 @@
-import { wire } from "./runtime-connection.mjs";
+import { wire } from "./runtime/runtime-connection.mjs";
 import { identifier, plan } from "./workflow-plan.mjs";
 
 const outcome = value => wire().workflow.outcomes.includes(value);

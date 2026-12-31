@@ -9,8 +9,8 @@ import {
   createAgentHost,
   createWorkspaceService,
   openSqliteStore,
-} from "../bindings/host/index.mjs";
-import { createKernelClient, createRuntimePool } from "../bindings/node/index.mjs";
+} from "../bindings/host/dist/index.mjs";
+import { createKernelClient, createRuntimePool } from "../bindings/node/dist/index.mjs";
 
 test("workspace cancellation removes a queued pool admission without stopping another session", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "host-admission-"));
@@ -105,6 +105,13 @@ test("workspace cancellation removes a queued pool admission without stopping an
   await until(() => runtimePool.stats().pending === 1);
   await cancel(b);
   await terminal("B");
+  // The terminal history event and the pool's release callback are delivered
+  // independently. Wait for the Rust-backed pool snapshot to observe the
+  // cancellation before asserting its counters.
+  await until(() => {
+    const stats = runtimePool.stats();
+    return stats.pending === 0 && stats.active === 1 && stats.launched === 1;
+  });
   assert.equal(runtimePool.stats().pending, 0);
   assert.equal(runtimePool.stats().active, 1);
   assert.equal(runtimePool.stats().launched, 1);

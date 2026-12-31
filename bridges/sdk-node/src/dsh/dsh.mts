@@ -4,7 +4,7 @@ import { createMessages } from "./dsh-messages.mjs";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { fileURLToPath } from "node:url";
 import { ask, field, promptContent, visibleText } from "../bridge-channel.mjs";
-import { decide } from "../../../bindings/host/rust-policy.mjs";
+import { decide } from "../../../bindings/host/dist/rust-policy.mjs";
 import { resolve } from "node:path";
 const patch = (name) => fileURLToPath(new URL(`./dsh-${name}.yml`, import.meta.url));
 const bounded = (value, limit = 65536) =>

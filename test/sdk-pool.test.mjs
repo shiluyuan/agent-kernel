@@ -17,7 +17,7 @@ async function bridge(t, backend, origin, dshHome) {
   await mkdir(cwd);
   const child = spawn(
     process.execPath,
-    [resolve(import.meta.dirname, "../bridges/sdk-node/bridge.mjs")],
+    [resolve(import.meta.dirname, "../bridges/sdk-node/dist/bridge.mjs")],
     {
       cwd,
       env: {
@@ -322,7 +322,7 @@ test(
 );
 
 test("DSH reports an interrupted ownership wait without retiring a healthy pool", { timeout: 30000 }, async (t) => {
-  const { createHandoff } = await import("../bridges/sdk-node/dsh-handoff.mjs");
+  const { createHandoff } = await import("../bridges/sdk-node/dist/dsh/dsh-handoff.mjs");
   const home = await privateDir("kernel-writer-");
   const model = await localModel(t);
   const open = await bridge(t, "dsh", model.origin, home);
@@ -350,7 +350,7 @@ test("DSH reports an interrupted ownership wait without retiring a healthy pool"
 });
 
 test("DSH release revokes old stream and callback keys even when the same session reopens", async (t) => {
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const events = [];
   const host = await openHost(
     {

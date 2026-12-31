@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { createAgentHost, openPostgresStore, openSqliteStore } from "../bindings/host/index.mjs";
+import { createAgentHost, openPostgresStore, openSqliteStore } from "../bindings/host/dist/index.mjs";
 
 const scope = { ownerId: "team", sessionId: "shared" };
 const input = () => ({ clientRequestId: randomUUID(), input: "continue" });

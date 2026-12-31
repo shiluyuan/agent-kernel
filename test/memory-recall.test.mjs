@@ -13,7 +13,7 @@ import {
   memoryBank,
   openAgentTurns,
   TurnConflict,
-} from "../bindings/host/index.mjs";
+} from "../bindings/host/dist/index.mjs";
 
 const row = (id, content, hints = []) => ({
   id,

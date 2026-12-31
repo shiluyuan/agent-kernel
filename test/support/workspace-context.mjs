@@ -4,14 +4,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { createSessionContext, createKernelClient } from "../../bindings/node/index.mjs";
+import { createSessionContext, createKernelClient } from "../../bindings/node/dist/index.mjs";
 import {
   createAgentHost,
   createWorkspaceService,
   createWorkspaceContext,
   openSqliteStore,
   openPostgresStore,
-} from "../../bindings/host/index.mjs";
+} from "../../bindings/host/dist/index.mjs";
 
 export const settings = {
   execution: {

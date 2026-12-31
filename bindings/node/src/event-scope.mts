@@ -1,4 +1,4 @@
-import { events, sourceError, toolStatuses } from "../protocol.generated.mjs";
+import { events, sourceError, toolStatuses } from "./protocol.generated.mjs";
 
 export function validateSource(event, binding) {
   switch (sourceError(event, binding)) {

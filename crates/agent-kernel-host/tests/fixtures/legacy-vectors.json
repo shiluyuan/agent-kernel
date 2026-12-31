@@ -1,5 +1,5 @@
 {
-  "source": "shiluyuan/agent-kernel@5d3962e78bea16a27ead0379f0617a16d6df226b/bindings/host/store-values.mjs",
+  "source": "shiluyuan/agent-kernel@5d3962e78bea16a27ead0379f0617a16d6df226b/bindings/host/dist/storage/store-values.mjs",
   "examples": [
     {
       "id": "unordered",

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { setup } from "./support/worker.mjs";
-import { createCanonicalEventLog } from "../bindings/node/index.mjs";
+import { createCanonicalEventLog } from "../bindings/node/dist/index.mjs";
 
 const spec = {
   backend: "codex",

@@ -1,16 +1,15 @@
 import type {
   Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
 } from "./protocol.generated.js";
+import type { RunRegistry, RunRegistryOptions, BotRuntime } from "./run-registry.d.ts";
 export type {
   Backend, Execution, DriverCapability, DriverSessionStrategy, DriverResumeMode, RunPreview, RunAccepted,
   ContextPlan, ContextReport, RuntimeEventType, HostToolReply,
 } from "./protocol.generated.js";
-export {
-  createRunRegistry,
-  createBotRuntime,
-  RunRegistryError,
-} from "./run-registry.mjs";
-export type { RunRegistry, RunRegistryOptions } from "./run-registry.mjs";
+export declare function createRunRegistry(options?: RunRegistryOptions): Promise<RunRegistry>;
+export declare function createBotRuntime(options?: RunRegistryOptions): Promise<BotRuntime>;
+export declare const RunRegistryError: typeof import("./run-registry.d.ts").RunRegistryError;
+export type { RunRegistry, RunRegistryOptions, BotRuntime };
 export interface RuntimeEvent {
   eventVersion: 1;
   executionId: string;

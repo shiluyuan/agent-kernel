@@ -5,7 +5,7 @@ import {
   isContextCorrection,
   summarizeUserContext,
   userContextChanges,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const user = (id, text) => ({ kind: "user", id, text });
 

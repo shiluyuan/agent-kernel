@@ -9,7 +9,7 @@ const GEWU: &str = include_str!("../../../examples/apps/gewu/agent.yaml");
 
 #[test]
 fn node_bundle_v1_golden_exports_and_hashes() -> Result<()> {
-    // Generated independently by bindings/node/agent-bundle.mjs.
+    // Generated independently by bindings/node/src/agent-bundle.mts.
     let mut b: Value = serde_json::from_str(include_str!("fixtures/current-bundle.json"))?;
     let compare = |v: &Value, expected: &str, compact: &str, pretty: &str| -> Result<()> {
         assert_eq!(hash_agent_bundle(v)?, expected);

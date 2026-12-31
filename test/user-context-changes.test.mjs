@@ -4,7 +4,7 @@ import {
   extractContextHighlights,
   summarizeUserContext,
   userContextChanges,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const user = (id, text) => ({ id, kind: "user", text });
 

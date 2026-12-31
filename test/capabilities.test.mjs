@@ -4,7 +4,7 @@ import {
   extensionCapabilities,
   requireCapabilities,
   resolveCapabilities,
-} from "../bindings/host/index.mjs";
+} from "../bindings/host/dist/index.mjs";
 
 const scope = { botId: "bot:测试/一", conversationId: "room/1", mode: "chat" };
 const version = "private-policy-" + "v".repeat(512);
@@ -321,7 +321,7 @@ test(
 );
 
 test("managed selection authorizes the complete dependency set in catalog order", async () => {
-  const { managedRegistry } = await import("../bindings/host/supervisor-capabilities.mjs");
+  const { managedRegistry } = await import("../bindings/host/dist/supervisor-capabilities.mjs");
   const approved = [];
   const items = [
     ext("skill", "compose", { requiredTools: ["lookup", "lookup"] }),

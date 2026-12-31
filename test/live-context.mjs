@@ -4,7 +4,7 @@ import { verifyJournalRestart } from "./support/journal-restart.mjs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { createKernelServer, createCanonicalEventLog } from "../bindings/node/index.mjs";
+import { createKernelServer, createCanonicalEventLog } from "../bindings/node/dist/index.mjs";
 
 const {
   KERNEL_LIVE_CONFIG: config,

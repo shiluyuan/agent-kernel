@@ -1,8 +1,8 @@
 # TypeScript 重写收尾（2026-12-31）
 
-本轮将可编辑的 Node Client、Rust Host 适配层和 SDK Bridge 运行时统一迁移到 TypeScript ESM 源码。当前 `src/` 下共有 124 个 `.mts` 文件、12,434 行，其中 103 个是实现文件，21 个是保留 npm 子路径的显式兼容 facade。Node Client 50 个文件/4,955 行，Host 54 个文件/5,759 行，SDK Bridge 20 个文件/1,720 行。实现按 `node/src/runtime`、`host/src/storage` 和 `sdk-node/src/dsh` 等模块目录归类。facade 只转发到对应模块，不包含第二份业务逻辑。仓库根部保留的 `.mjs` 以及分组目录中的 `.mjs` 是构建产物，用于兼容既有 npm 导出和直接文件入口，构建时由 `src/` 重新生成，不再作为第二份可编辑实现。分组生成文件随仓库提交，保证干净检出可以直接导入，`npm run check:generated` 会校验它们与构建输出一致。构建产物按发布需要写入 `dist/`，未把凭据或临时运行文件纳入仓库。
+本轮将可编辑的 Node Client、Rust Host 适配层和 SDK Bridge 运行时统一迁移到 TypeScript ESM 源码。当前四个绑定的 `src/` 目录共有 111 个 `.mts` 文件、13,321 行，按 `node/src/runtime`、`host/src/storage`、`sdk-node/src/dsh` 和 `gateway/src` 等模块目录归类。旧的根级运行入口和纯转发 facade 已删除，npm exports 直接指向构建输出。构建输出写入各包的 `dist/`，由 `src/` 重新生成，不作为第二份可编辑实现，也不把凭据或临时运行文件纳入仓库。
 
-按 `scripts/check-layout.py --worktree --runtime` 的既有口径，当前可发布运行时产物为 128 个 `.mjs` 文件、569,631 字节、12,721 行，相对固定基线 `24af9f4` 的 99 个文件、590,852 字节、16,325 行，减少 21,221 字节和 3,604 行。该统计包含根兼容入口和已提交的 `runtime`、`storage`、`dsh` 分组生成物，不把 TypeScript 源码、声明、测试和脚本重复计入。Rust 侧的 Runtime Manager、Queue、Workflow、Storage 和恢复决策继续作为通用核心，宿主只保留连接、真实进程/网络、凭据、业务授权和厂商 SDK 回调。
+按 `scripts/check-layout.py --worktree --runtime` 的既有口径，当前构建输出中计入实现的 `.mjs` 为 109 个、569,344 字节、12,694 行，相对固定基线 `24af9f4` 的 99 个文件、590,852 字节、16,325 行，减少 21,508 字节和 3,631 行。另有 5 个生成协议文件不计入实现统计。该统计不把 TypeScript 源码、声明、测试和脚本重复计入。Rust 侧的 Runtime Manager、Queue、Workflow、Storage 和恢复决策继续作为通用核心，宿主只保留连接、真实进程/网络、凭据、业务授权和厂商 SDK 回调。
 
 本轮收尾命令包括 `npm run check`、`npm run check:generated` 和 `git diff --check`。CI 也会先构建 TypeScript 适配层，再运行 Node 测试，确保分组后的 `runtime`、`storage` 和 `dsh` 兼容入口不会依赖开发机残留。确定性回归、Rust 测试/Clippy/fmt、Python 绑定和多 Harness Bridge 回归均在本轮工作树运行。真实模型验收使用 OpenCode Go 的 `deepseek-v4.1-flash` 路由，并覆盖 DSH、Claude、Codex 的多轮对话、工具/MCP、审批、取消、恢复和流式拼接；凭据只存在于测试进程环境。
 
@@ -10,7 +10,7 @@
 
 ## TS 重写工程化收口（2026-12-31）
 
-本轮按下一步计划补齐了发布门禁。Linux staging 现在包含 `bindings/node/runtime` 和 `bindings/host/storage`，并在 staging 与归档检查阶段断言 Runtime Supervisor、Runtime Pool、Storage Store 和 SQL Store 均存在。`scripts/check-release.mjs` 只把 exports、bin 和归档内相对 import 闭包作为运行时完整性依据，不再把构建辅助 `.mjs` 自动当成发布文件。
+本轮按下一步计划补齐了发布门禁。Linux staging 现在包含 `bindings/node/dist/runtime` 和 `bindings/host/dist/storage`，并在 staging 与归档检查阶段断言 Runtime Supervisor、Runtime Pool、Storage Store 和 SQL Store 均存在。`scripts/check-release.mjs` 只把 exports、bin 和归档内相对 import 闭包作为运行时完整性依据，不再把构建辅助 `.mjs` 自动当成发布文件。
 
 新增 `npm run typecheck:strict` 作为分阶段门禁。Node 当前覆盖 `runtime-profile`、其连接与 Rust policy 依赖，Host 覆盖 `storage/store-values`，Bridge 使用现有全量 strict 配置。Node、Host 的其余源码仍需继续补齐隐式类型和外部 SDK 边界，不能把分阶段门禁写成全量 strict 已完成。
 

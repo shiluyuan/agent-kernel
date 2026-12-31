@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createKernelClient, createRuntimePool } from "../bindings/node/index.mjs";
+import { createKernelClient, createRuntimePool } from "../bindings/node/dist/index.mjs";
 
 async function setup(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "kernel-rust-policy-"));

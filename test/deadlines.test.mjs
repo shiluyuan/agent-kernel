@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setup, until } from "./support/worker.mjs";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const callback = { backend: "codex", tools: [{ name: "lookup", transport: "callback" }] };
 

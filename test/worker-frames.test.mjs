@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FRAME_LIMIT, readWorkerFrames } from "../bindings/node/worker-frames.mjs";
+import { FRAME_LIMIT, readWorkerFrames } from "../bindings/node/dist/worker-frames.mjs";
 
 test("stdio reads split UTF-8, adjacent frames and a separately delivered LF", async () => {
   const frame = Buffer.from('{"text":"工具🧭"}\n');

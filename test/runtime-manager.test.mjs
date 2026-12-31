@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRuntimeManager } from "../bindings/node/runtime-manager.mjs";
-import { createRuntimeProfile } from "../bindings/node/runtime-profile.mjs";
-import { portableTranscriptToHistory } from "../bindings/node/portable-transcript.mjs";
+import { createRuntimeManager } from "../bindings/node/dist/runtime/runtime-manager.mjs";
+import { createRuntimeProfile } from "../bindings/node/dist/runtime/runtime-profile.mjs";
+import { portableTranscriptToHistory } from "../bindings/node/dist/portable-transcript.mjs";
 
 function profile(
   sessionId,

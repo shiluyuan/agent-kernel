@@ -1,4 +1,4 @@
-import { sourceError } from "../contracts.generated.mjs";
+import { sourceError } from "./contracts.generated.mjs";
 import { fail, id, json } from "./storage/store-values.mjs";
 import { accessPolicy, allowed } from "./workspace-validation.mjs";
 import { recovery } from "./supervisor-recovery.mjs";

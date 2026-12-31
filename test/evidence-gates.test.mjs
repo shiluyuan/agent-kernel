@@ -4,7 +4,7 @@ import {
   assertEvidenceGate,
   evaluateEvidenceGate,
   normalizeEvidence,
-} from "../bindings/node/evidence-gates.mjs";
+} from "../bindings/node/dist/evidence-gates.mjs";
 
 const evidence = (id, status) => ({
   schemaVersion: 1,

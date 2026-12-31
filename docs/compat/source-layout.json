@@ -19,47 +19,47 @@
       "exports": {
         ".": {
           "types": "./index.d.ts",
-          "import": "./index.mjs"
+          "import": "./dist/index.mjs"
         },
         "./core": {
           "types": "./core.d.ts",
-          "import": "./core.mjs"
+          "import": "./dist/core.mjs"
         },
         "./store": {
           "types": "./store.d.ts",
-          "import": "./store.mjs"
+          "import": "./dist/storage/store.mjs"
         },
         "./recall": {
           "types": "./recall.d.ts",
-          "import": "./recall.mjs"
+          "import": "./dist/recall.mjs"
         },
         "./go-session": {
           "types": "./go-session.d.ts",
-          "import": "./go-session.mjs"
+          "import": "./dist/go-session.mjs"
         },
         "./agent-turns": {
           "types": "./agent-turns.d.ts",
-          "import": "./agent-turns.mjs"
+          "import": "./dist/agent-turns.mjs"
         },
         "./memory-bank": {
           "types": "./memory-bank.d.ts",
-          "import": "./memory.mjs"
+          "import": "./dist/memory.mjs"
         },
         "./preferences": {
           "types": "./preferences.d.ts",
-          "import": "./preferences.mjs"
+          "import": "./dist/preferences.mjs"
         },
         "./single-agent": {
           "types": "./single-agent.d.ts",
-          "import": "./single-agent.mjs"
+          "import": "./dist/single-agent.mjs"
         },
         "./supervisor": {
           "types": "./supervisor.d.ts",
-          "import": "./supervisor.mjs"
+          "import": "./dist/supervisor.mjs"
         },
         "./workspace-context": {
           "types": "./workspace-context.d.ts",
-          "import": "./workspace-context.mjs"
+          "import": "./dist/workspace-context.mjs"
         }
       }
     },
@@ -68,51 +68,67 @@
       "exports": {
         ".": {
           "types": "./index.d.ts",
-          "import": "./index.mjs"
+          "import": "./dist/index.mjs"
         },
         "./client": {
           "types": "./client.d.ts",
-          "import": "./client.mjs"
+          "import": "./dist/client.mjs"
+        },
+        "./core": {
+          "types": "./core.d.ts",
+          "import": "./dist/core.mjs"
         },
         "./server": {
           "types": "./server.d.ts",
-          "import": "./server.mjs"
+          "import": "./dist/server.mjs"
+        },
+        "./runtime-supervisor": {
+          "types": "./server.d.ts",
+          "import": "./dist/runtime/runtime-supervisor.mjs"
         },
         "./provider": {
           "types": "./provider.d.ts",
-          "import": "./provider.mjs"
+          "import": "./dist/provider.mjs"
         },
         "./workflow": {
           "types": "./workflow.d.ts",
-          "import": "./workflow.mjs"
+          "import": "./dist/workflow.mjs"
         },
         "./telemetry": {
           "types": "./telemetry.d.ts",
-          "import": "./telemetry.mjs"
+          "import": "./dist/telemetry.mjs"
         },
         "./context": {
           "types": "./context.d.ts",
-          "import": "./context.mjs"
+          "import": "./dist/context.mjs"
         },
         "./local-mcp": {
           "types": "./local-mcp/index.d.ts",
-          "import": "./local-mcp/index.mjs"
+          "import": "./dist/local-mcp/index.mjs"
         },
         "./task-context": {
           "types": "./task-context/index.d.ts",
-          "import": "./task-context/index.mjs"
+          "import": "./dist/task-context/index.mjs"
         },
         "./evidence-gates": {
           "types": "./evidence-gates.d.ts",
-          "import": "./evidence-gates.mjs"
+          "import": "./dist/evidence-gates.mjs"
         },
         "./public-summary": {
           "types": "./public-summary.d.ts",
-          "import": "./public-summary.mjs"
+          "import": "./dist/public-summary.mjs"
+        },
+        "./managed": {
+          "types": "./managed/index.d.ts",
+          "import": "./dist/managed/index.mjs"
+        },
+        "./run-registry": {
+          "types": "./run-registry.d.ts",
+          "import": "./dist/run-registry.mjs"
         },
         "./process-recorder": {
           "types": "./process-recorder.d.ts",
-          "import": "./process-recorder.mjs"
+          "import": "./dist/process-recorder.mjs"
         }
       }
     },
@@ -121,11 +137,11 @@
       "exports": {
         ".": {
           "types": "./index.d.ts",
-          "import": "./index.mjs"
+          "import": "./dist/index.mjs"
         },
         "./levels": {
           "types": "./levels.d.ts",
-          "import": "./levels.mjs"
+          "import": "./dist/levels.mjs"
         }
       }
     }
@@ -236,7 +252,7 @@
       "crates/agent-kernel-host/tests/delegation.rs"
     ],
     "D05": [
-      "bindings/node/managed/",
+      "bindings/node/dist/managed/",
       "bindings/python/pyproject.toml",
       "bindings/python/src/agent_kernel/",
       "bindings/python/tests/",
@@ -422,43 +438,43 @@
       "action": "keep"
     },
     {
-      "source": "bindings/gateway/exchange.mjs",
+      "source": "bindings/gateway/dist/exchange.mjs",
       "blob": "c638afb4301ded3eaa0c63da1ac75d677301b767",
-      "layoutPath": "bindings/gateway/exchange.mjs",
+      "layoutPath": "bindings/gateway/dist/exchange.mjs",
       "area": "模型网关绑定",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/gateway/"
     },
     {
-      "source": "bindings/gateway/index.d.ts",
+      "source": "bindings/gateway/dist/index.d.ts",
       "blob": "497d14384bcea53a2bd6e70bb6de3be7fbbb2611",
-      "layoutPath": "bindings/gateway/index.d.ts",
+      "layoutPath": "bindings/gateway/dist/index.d.ts",
       "area": "模型网关绑定",
       "action": "keep"
     },
     {
-      "source": "bindings/gateway/index.mjs",
+      "source": "bindings/gateway/dist/index.mjs",
       "blob": "1808bdcca38bab3c630f33b81a28a3fd4c931bb6",
-      "layoutPath": "bindings/gateway/index.mjs",
+      "layoutPath": "bindings/gateway/dist/index.mjs",
       "area": "模型网关绑定",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/gateway/"
     },
     {
-      "source": "bindings/gateway/levels.d.ts",
+      "source": "bindings/gateway/dist/levels.d.ts",
       "blob": "91ba51b343c7ee021a06f52330bc47022135d466",
-      "layoutPath": "bindings/gateway/levels.d.ts",
+      "layoutPath": "bindings/gateway/dist/levels.d.ts",
       "area": "模型网关绑定",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/build-gateway.mjs"
     },
     {
-      "source": "bindings/gateway/levels.mjs",
+      "source": "bindings/gateway/dist/levels.mjs",
       "blob": "4ba8eafa0697d8503dbd7cccdc3fa1c67785d0d0",
-      "layoutPath": "bindings/gateway/levels.mjs",
+      "layoutPath": "bindings/gateway/dist/levels.mjs",
       "area": "模型网关绑定",
       "action": "generate",
       "task": "K00",
@@ -500,219 +516,219 @@
       "action": "keep"
     },
     {
-      "source": "bindings/host/agent-turns.d.ts",
+      "source": "bindings/host/dist/agent-turns.d.ts",
       "blob": "89b8894c70d99f230e3fe903ca4bd14410a3a91c",
-      "layoutPath": "bindings/host/agent-turns.d.ts",
+      "layoutPath": "bindings/host/dist/agent-turns.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/agent-turns.mjs",
+      "source": "bindings/host/dist/agent-turns.mjs",
       "blob": "6ed2612f1f95ee2e70097857c98530ec6f4e97d9",
-      "layoutPath": "bindings/host/agent-turns.mjs",
+      "layoutPath": "bindings/host/dist/agent-turns.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/answer-versions.mjs",
+      "source": "bindings/host/dist/answer-versions.mjs",
       "blob": "a797956994780525d3b66308af2810f112e97c6b",
-      "layoutPath": "bindings/host/answer-versions.mjs",
+      "layoutPath": "bindings/host/dist/answer-versions.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/capabilities.d.ts",
+      "source": "bindings/host/dist/capabilities.d.ts",
       "blob": "e2aa53706c74b3c7e0eada6e2b16d42840936b8c",
-      "layoutPath": "bindings/host/capabilities.d.ts",
+      "layoutPath": "bindings/host/dist/capabilities.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/capabilities.mjs",
+      "source": "bindings/host/dist/capabilities.mjs",
       "blob": "4697719a11c76d9f8f6e78cf32c0ae8c75f65d90",
-      "layoutPath": "bindings/host/capabilities.mjs",
+      "layoutPath": "bindings/host/dist/capabilities.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/capabilities.rs"
     },
     {
-      "source": "bindings/host/contracts.generated.mjs",
+      "source": "bindings/host/dist/contracts.generated.mjs",
       "blob": "72f5884aaf0966df9729a1d90ca0e76eccbb15d0",
-      "layoutPath": "bindings/host/contracts.generated.mjs",
+      "layoutPath": "bindings/host/dist/contracts.generated.mjs",
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/host/core.d.ts",
+      "source": "bindings/host/dist/core.d.ts",
       "blob": "26d0d4302bf87d63b349c16db45e94fd77715e86",
-      "layoutPath": "bindings/host/core.d.ts",
+      "layoutPath": "bindings/host/dist/core.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/core.mjs",
+      "source": "bindings/host/dist/core.mjs",
       "blob": "1557f69febe4703a675563f7a921f895e026519c",
-      "layoutPath": "bindings/host/core.mjs",
+      "layoutPath": "bindings/host/dist/core.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/decisions.mjs",
+      "source": "bindings/host/dist/decisions.mjs",
       "blob": "6b6d590db958958611c40e6f30f98554ffbe767a",
-      "layoutPath": "bindings/host/decisions.mjs",
+      "layoutPath": "bindings/host/dist/decisions.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/exchange.generated.mjs",
+      "source": "bindings/host/dist/exchange.generated.mjs",
       "blob": "7dc893e5626c07eff5ce96c1a036f825f31faeb2",
-      "layoutPath": "bindings/host/exchange.generated.mjs",
+      "layoutPath": "bindings/host/dist/exchange.generated.mjs",
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/host/go-session.d.ts",
+      "source": "bindings/host/dist/go-session.d.ts",
       "blob": "596a5a2b93fe5b8f2e0b0239ef0d24485371e987",
-      "layoutPath": "bindings/host/go-session.d.ts",
+      "layoutPath": "bindings/host/dist/go-session.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/go-session.mjs",
+      "source": "bindings/host/dist/go-session.mjs",
       "blob": "5e29cb83d774179a0984f37cbbfc776013f7ed77",
-      "layoutPath": "bindings/host/go-session.mjs",
+      "layoutPath": "bindings/host/dist/go-session.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K13",
       "responsibilityTarget": "src/gateway/"
     },
     {
-      "source": "bindings/host/http.mjs",
+      "source": "bindings/host/dist/http.mjs",
       "blob": "b7cf292f9fd66beb846880b01e3d61563ba8ada8",
-      "layoutPath": "bindings/host/http.mjs",
+      "layoutPath": "bindings/host/dist/http.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/index.d.ts",
+      "source": "bindings/host/dist/index.d.ts",
       "blob": "57dd3674e9c892bd9854854033b1f3ad77c70c83",
-      "layoutPath": "bindings/host/index.d.ts",
+      "layoutPath": "bindings/host/dist/index.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/index.mjs",
+      "source": "bindings/host/dist/index.mjs",
       "blob": "2faa1523eb862c5f9186eaa6c45113228d0a07ca",
-      "layoutPath": "bindings/host/index.mjs",
+      "layoutPath": "bindings/host/dist/index.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/host/long-context.mjs",
+      "source": "bindings/host/dist/long-context.mjs",
       "blob": "5c34700fe24758e4cc62fd2268ed0e504ff40175",
-      "layoutPath": "bindings/host/long-context.mjs",
+      "layoutPath": "bindings/host/dist/long-context.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
     },
     {
-      "source": "bindings/host/memory-bank.d.ts",
+      "source": "bindings/host/dist/memory-bank.d.ts",
       "blob": "53252a7adbdfcc1c1c0d02cecb66a682ea6eed60",
-      "layoutPath": "bindings/host/memory-bank.d.ts",
+      "layoutPath": "bindings/host/dist/memory-bank.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/memory-bank.mjs",
+      "source": "bindings/host/dist/memory-bank.mjs",
       "blob": "94774bbd2a000218b6f694d16afecc72e04dfe7e",
-      "layoutPath": "bindings/host/memory-bank.mjs",
+      "layoutPath": "bindings/host/dist/memory-bank.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/host/memory.mjs",
+      "source": "bindings/host/dist/memory.mjs",
       "blob": "8c59f3801dd3d9a20650fb1af9561d06e378bd7d",
-      "layoutPath": "bindings/host/memory.mjs",
+      "layoutPath": "bindings/host/dist/memory.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/model-step.d.ts",
+      "source": "bindings/host/dist/model-step.d.ts",
       "blob": "be660dcefc5abc585d81d23d291eb7f22be2fb87",
-      "layoutPath": "bindings/host/model-step.d.ts",
+      "layoutPath": "bindings/host/dist/model-step.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/model-step.mjs",
+      "source": "bindings/host/dist/model-step.mjs",
       "blob": "43d29c3c81a8552b4cededb9b4c3eb72ec67f3ae",
-      "layoutPath": "bindings/host/model-step.mjs",
+      "layoutPath": "bindings/host/dist/model-step.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/native-resume.mjs",
+      "source": "bindings/host/dist/native-resume.mjs",
       "blob": "f22038924d0bacbc36eb0304902c6e01b51099d5",
-      "layoutPath": "bindings/host/native-resume.mjs",
+      "layoutPath": "bindings/host/dist/native-resume.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
     },
     {
-      "source": "bindings/host/operations-injections.mjs",
+      "source": "bindings/host/dist/operations-injections.mjs",
       "blob": "de3fa01bbdfd14480ceffb4ac1dc67718be24e6e",
-      "layoutPath": "bindings/host/operations-injections.mjs",
+      "layoutPath": "bindings/host/dist/operations-injections.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K10",
       "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
     },
     {
-      "source": "bindings/host/operations-queue.mjs",
+      "source": "bindings/host/dist/operations-queue.mjs",
       "blob": "06fe9acae6ddc40a1e98ac4471869e5facb4ec0e",
-      "layoutPath": "bindings/host/operations-queue.mjs",
+      "layoutPath": "bindings/host/dist/operations-queue.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K10",
       "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
     },
     {
-      "source": "bindings/host/operations-record.mjs",
+      "source": "bindings/host/dist/operations-record.mjs",
       "blob": "3738bba7671a9af50055796a9490777e376627cc",
-      "layoutPath": "bindings/host/operations-record.mjs",
+      "layoutPath": "bindings/host/dist/operations-record.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K10",
       "responsibilityTarget": "crates/agent-kernel-host/src/queue/"
     },
     {
-      "source": "bindings/host/operations.mjs",
+      "source": "bindings/host/dist/operations.mjs",
       "blob": "4cdea28dc6301ac06dee6b6630780cbbe18dd7d4",
-      "layoutPath": "bindings/host/operations.mjs",
+      "layoutPath": "bindings/host/dist/operations.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K10",
@@ -726,342 +742,342 @@
       "action": "keep"
     },
     {
-      "source": "bindings/host/preferences.d.ts",
+      "source": "bindings/host/dist/preferences.d.ts",
       "blob": "189c7df6eb9433d7547623ac2e069ef17ae936ab",
-      "layoutPath": "bindings/host/preferences.d.ts",
+      "layoutPath": "bindings/host/dist/preferences.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/preferences.mjs",
+      "source": "bindings/host/dist/preferences.mjs",
       "blob": "886657ab85ec2140b4508565379464567d321c64",
-      "layoutPath": "bindings/host/preferences.mjs",
+      "layoutPath": "bindings/host/dist/preferences.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/recall-terms.mjs",
+      "source": "bindings/host/dist/recall-terms.mjs",
       "blob": "b15dddb591aef27f58dcef8c040c6118e705c3e0",
-      "layoutPath": "bindings/host/recall-terms.mjs",
+      "layoutPath": "bindings/host/dist/recall-terms.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/host/recall.d.ts",
+      "source": "bindings/host/dist/recall.d.ts",
       "blob": "bf446437e8a1343d276c1accf2663408c6f0ed2c",
-      "layoutPath": "bindings/host/recall.d.ts",
+      "layoutPath": "bindings/host/dist/recall.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/recall.mjs",
+      "source": "bindings/host/dist/recall.mjs",
       "blob": "5ce9f1d7c350a55cecbe89a48d678c73184d920d",
-      "layoutPath": "bindings/host/recall.mjs",
+      "layoutPath": "bindings/host/dist/recall.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/host/receipt-lookup.mjs",
+      "source": "bindings/host/dist/receipt-lookup.mjs",
       "blob": "10c7b7fe617d1f343288d6c954d22f935256ba9f",
-      "layoutPath": "bindings/host/receipt-lookup.mjs",
+      "layoutPath": "bindings/host/dist/receipt-lookup.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/receipt-policy.mjs",
+      "source": "bindings/host/dist/receipt-policy.mjs",
       "blob": "b407944ba6d7d29e14896d5c5d749924c82d6f90",
-      "layoutPath": "bindings/host/receipt-policy.mjs",
+      "layoutPath": "bindings/host/dist/receipt-policy.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/results-data.mjs",
+      "source": "bindings/host/dist/results-data.mjs",
       "blob": "08364b515d22749a7ec07c10ea9a9997a7c8d95d",
-      "layoutPath": "bindings/host/results-data.mjs",
+      "layoutPath": "bindings/host/dist/results-data.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/results-shares.mjs",
+      "source": "bindings/host/dist/results-shares.mjs",
       "blob": "9225c4d801ace1326176a439492f6f44d95ae40b",
-      "layoutPath": "bindings/host/results-shares.mjs",
+      "layoutPath": "bindings/host/dist/results-shares.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/results-tasks.mjs",
+      "source": "bindings/host/dist/results-tasks.mjs",
       "blob": "a370a1360ed87d4f4ddf2bd9f5729e03bf500da3",
-      "layoutPath": "bindings/host/results-tasks.mjs",
+      "layoutPath": "bindings/host/dist/results-tasks.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/results.d.ts",
+      "source": "bindings/host/dist/results.d.ts",
       "blob": "9e5bcf3a2c8e42ae928682ce290d45497692aa93",
-      "layoutPath": "bindings/host/results.d.ts",
+      "layoutPath": "bindings/host/dist/results.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/results.mjs",
+      "source": "bindings/host/dist/results.mjs",
       "blob": "bf56f8850db4312dcda8d7ef327d5e419670235a",
-      "layoutPath": "bindings/host/results.mjs",
+      "layoutPath": "bindings/host/dist/results.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/runtime-binding.generated.mjs",
+      "source": "bindings/host/dist/runtime-binding.generated.mjs",
       "blob": "bfd7ca0d92891f868559193477137f0ffe616f0f",
-      "layoutPath": "bindings/host/runtime-binding.generated.mjs",
+      "layoutPath": "bindings/host/dist/runtime-binding.generated.mjs",
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/host/rust-policy.mjs",
+      "source": "bindings/host/dist/rust-policy.mjs",
       "blob": "0354958c5e2a362a0e6de05a2fe1c779897d2b8e",
-      "layoutPath": "bindings/host/rust-policy.mjs",
+      "layoutPath": "bindings/host/dist/rust-policy.mjs",
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/host/single-agent.d.ts",
+      "source": "bindings/host/dist/single-agent.d.ts",
       "blob": "50e6cd6b8cf23fb5c38686dfb9a53d00d76bd9fb",
-      "layoutPath": "bindings/host/single-agent.d.ts",
+      "layoutPath": "bindings/host/dist/single-agent.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/single-agent.mjs",
+      "source": "bindings/host/dist/single-agent.mjs",
       "blob": "dab76e1199021f9a057b63c17e6e22415e83c29d",
-      "layoutPath": "bindings/host/single-agent.mjs",
+      "layoutPath": "bindings/host/dist/single-agent.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/store-memories.mjs",
+      "source": "bindings/host/dist/storage/store-memories.mjs",
       "blob": "a6b7c4d4747aec7799b35afec762125329ec73dd",
-      "layoutPath": "bindings/host/store-memories.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-memories.mjs",
       "area": "Node Host 兼容层",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/host/store-sql.mjs",
+      "source": "bindings/host/dist/storage/store-sql.mjs",
       "blob": "79be5d5d2557474e0796ea04045583495e95eb80",
-      "layoutPath": "bindings/host/store-sql.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-sql.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K04",
       "responsibilityTarget": "crates/agent-kernel-host/src/store/"
     },
     {
-      "source": "bindings/host/store-tools.mjs",
+      "source": "bindings/host/dist/storage/store-tools.mjs",
       "blob": "d5cc252d800906dc1a698317d70ff8ddd97b594e",
-      "layoutPath": "bindings/host/store-tools.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-tools.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/store-values.mjs",
+      "source": "bindings/host/dist/storage/store-values.mjs",
       "blob": "aa797019154e5db964f821c3177660bc6229042e",
-      "layoutPath": "bindings/host/store-values.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-values.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K04",
       "responsibilityTarget": "crates/agent-kernel-host/src/store/"
     },
     {
-      "source": "bindings/host/store-workspace-directory.mjs",
+      "source": "bindings/host/dist/storage/store-workspace-directory.mjs",
       "blob": "f3a551935b45e1aeb2296c81dd73ce128745a1f9",
-      "layoutPath": "bindings/host/store-workspace-directory.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-workspace-directory.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/store-workspace-index.mjs",
+      "source": "bindings/host/dist/storage/store-workspace-index.mjs",
       "blob": "5c869b09d4f09b79379dcd5dd41898217fced3fc",
-      "layoutPath": "bindings/host/store-workspace-index.mjs",
+      "layoutPath": "bindings/host/dist/storage/store-workspace-index.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/store.d.ts",
+      "source": "bindings/host/dist/store.d.ts",
       "blob": "c27c96a916b726f27136a5ae937ef567d5252b05",
-      "layoutPath": "bindings/host/store.d.ts",
+      "layoutPath": "bindings/host/dist/store.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/store.mjs",
+      "source": "bindings/host/dist/storage/store.mjs",
       "blob": "35e95dcd7bea68ecc8c7d67a0533d48788b52864",
-      "layoutPath": "bindings/host/store.mjs",
+      "layoutPath": "bindings/host/dist/storage/store.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K04",
       "responsibilityTarget": "crates/agent-kernel-host/src/store/"
     },
     {
-      "source": "bindings/host/supervisor-capabilities.mjs",
+      "source": "bindings/host/dist/supervisor-capabilities.mjs",
       "blob": "aef615c1679a3e5af71de62fa93d3a7eb0b59808",
-      "layoutPath": "bindings/host/supervisor-capabilities.mjs",
+      "layoutPath": "bindings/host/dist/supervisor-capabilities.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/supervisor-checks.mjs",
+      "source": "bindings/host/dist/supervisor-checks.mjs",
       "blob": "868e588d7b63c84a4b3172fd1a7eb79b42d0bff7",
-      "layoutPath": "bindings/host/supervisor-checks.mjs",
+      "layoutPath": "bindings/host/dist/supervisor-checks.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/supervisor-recovery.mjs",
+      "source": "bindings/host/dist/supervisor-recovery.mjs",
       "blob": "54212dc6219f504300e57557710c04a8959eb6c3",
-      "layoutPath": "bindings/host/supervisor-recovery.mjs",
+      "layoutPath": "bindings/host/dist/supervisor-recovery.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/supervisor-store.mjs",
+      "source": "bindings/host/dist/supervisor-store.mjs",
       "blob": "f8dd8199a71655b3608c8aab16538a6eee3dfd2d",
-      "layoutPath": "bindings/host/supervisor-store.mjs",
+      "layoutPath": "bindings/host/dist/supervisor-store.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/supervisor.d.ts",
+      "source": "bindings/host/dist/supervisor.d.ts",
       "blob": "609ec770f9385e0baadb64dfcc643565a7ff441e",
-      "layoutPath": "bindings/host/supervisor.d.ts",
+      "layoutPath": "bindings/host/dist/supervisor.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/supervisor.mjs",
+      "source": "bindings/host/dist/supervisor.mjs",
       "blob": "d2bc44486eab06fed9badfc12bda45df58b3ed1f",
-      "layoutPath": "bindings/host/supervisor.mjs",
+      "layoutPath": "bindings/host/dist/supervisor.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K13",
       "responsibilityTarget": "crates/agent-kernel-host/src/turn.rs"
     },
     {
-      "source": "bindings/host/tool-policy.mjs",
+      "source": "bindings/host/dist/tool-policy.mjs",
       "blob": "67aa863aefa1d7d259dc70f1ec4822d2927ffd5b",
-      "layoutPath": "bindings/host/tool-policy.mjs",
+      "layoutPath": "bindings/host/dist/tool-policy.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/tools.mjs",
+      "source": "bindings/host/dist/tools.mjs",
       "blob": "e154fadc6addb8defb89e0761c107d70e999b049",
-      "layoutPath": "bindings/host/tools.mjs",
+      "layoutPath": "bindings/host/dist/tools.mjs",
       "area": "Node Host 兼容层",
       "action": "delegate",
       "task": "K05",
       "responsibilityTarget": "crates/agent-kernel-host/src/receipts/"
     },
     {
-      "source": "bindings/host/workspace-access.mjs",
+      "source": "bindings/host/dist/workspace-access.mjs",
       "blob": "ddf14bc1adb6eb98aa18b72c8d3cfde1b0306fa7",
-      "layoutPath": "bindings/host/workspace-access.mjs",
+      "layoutPath": "bindings/host/dist/workspace-access.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/workspace-context.d.ts",
+      "source": "bindings/host/dist/workspace-context.d.ts",
       "blob": "72cc99eb07baac9a324113ad61f35fbf47056a87",
-      "layoutPath": "bindings/host/workspace-context.d.ts",
+      "layoutPath": "bindings/host/dist/workspace-context.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/workspace-context.mjs",
+      "source": "bindings/host/dist/workspace-context.mjs",
       "blob": "4c7300b2d3aecbe4e3e97297bf3b7d9707c10fa9",
-      "layoutPath": "bindings/host/workspace-context.mjs",
+      "layoutPath": "bindings/host/dist/workspace-context.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/workspace-service.d.ts",
+      "source": "bindings/host/dist/workspace-service.d.ts",
       "blob": "34aebe76cb334f51905fe140afac45ccbb5c3b5b",
-      "layoutPath": "bindings/host/workspace-service.d.ts",
+      "layoutPath": "bindings/host/dist/workspace-service.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/workspace-service.mjs",
+      "source": "bindings/host/dist/workspace-service.mjs",
       "blob": "e5fc1b93dd764e9cd511f747632e65d037ba504c",
-      "layoutPath": "bindings/host/workspace-service.mjs",
+      "layoutPath": "bindings/host/dist/workspace-service.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/workspace-store.d.ts",
+      "source": "bindings/host/dist/workspace-store.d.ts",
       "blob": "4308b75c9f592e423fcec8253cf7f5ebea59dfca",
-      "layoutPath": "bindings/host/workspace-store.d.ts",
+      "layoutPath": "bindings/host/dist/workspace-store.d.ts",
       "area": "Node Host 兼容层",
       "action": "keep"
     },
     {
-      "source": "bindings/host/workspace-store.mjs",
+      "source": "bindings/host/dist/workspace-store.mjs",
       "blob": "c316823a8a2e576b7a049d9b1179904a67f8f32f",
-      "layoutPath": "bindings/host/workspace-store.mjs",
+      "layoutPath": "bindings/host/dist/workspace-store.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
       "responsibilityTarget": "bindings/host/"
     },
     {
-      "source": "bindings/host/workspace-validation.mjs",
+      "source": "bindings/host/dist/workspace-validation.mjs",
       "blob": "83e3846ff18cc582a635b6a32968e03c23ab457a",
-      "layoutPath": "bindings/host/workspace-validation.mjs",
+      "layoutPath": "bindings/host/dist/workspace-validation.mjs",
       "area": "Node Host 兼容层",
       "action": "product",
       "task": "K16",
@@ -1082,184 +1098,184 @@
       "action": "keep"
     },
     {
-      "source": "bindings/node/agent-bundle.mjs",
+      "source": "bindings/node/dist/agent-bundle.mjs",
       "blob": "7d59106c62b57a326f14829fc243a3fa98aa4103",
-      "layoutPath": "bindings/node/agent-bundle.mjs",
+      "layoutPath": "bindings/node/dist/agent-bundle.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "crates/agent-kernel-host/src/profile.rs"
     },
     {
-      "source": "bindings/node/canonical-json.mjs",
+      "source": "bindings/node/dist/canonical-json.mjs",
       "blob": "eefd8f0da935b56f2d4cf47b67f258b5c3789c16",
-      "layoutPath": "bindings/node/canonical-json.mjs",
+      "layoutPath": "bindings/node/dist/canonical-json.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/node/capability-registry.mjs",
+      "source": "bindings/node/dist/capability-registry.mjs",
       "blob": "176b15a3899bcbc00f8823669fc8cf69e4609723",
-      "layoutPath": "bindings/node/capability-registry.mjs",
+      "layoutPath": "bindings/node/dist/capability-registry.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "src/decisions/capabilities.rs"
     },
     {
-      "source": "bindings/node/client.d.ts",
+      "source": "bindings/node/dist/client.d.ts",
       "blob": "eafce472fce48c01ce36007aa4803c3ebee8ac1b",
-      "layoutPath": "bindings/node/client.d.ts",
+      "layoutPath": "bindings/node/dist/client.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/client.mjs",
+      "source": "bindings/node/dist/client.mjs",
       "blob": "409d37f83e07a13bde7c7c01d31344fc83db3dc2",
-      "layoutPath": "bindings/node/client.mjs",
+      "layoutPath": "bindings/node/dist/client.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/context-store.mjs",
+      "source": "bindings/node/dist/context-store.mjs",
       "blob": "f427fd63a355987443cf394084bd72226b788caf",
-      "layoutPath": "bindings/node/context-store.mjs",
+      "layoutPath": "bindings/node/dist/context-store.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "crates/agent-kernel-host/src/store/"
     },
     {
-      "source": "bindings/node/context.d.ts",
+      "source": "bindings/node/dist/context.d.ts",
       "blob": "cf484acb49ef540047a57e251584698e42b5c9ef",
-      "layoutPath": "bindings/node/context.d.ts",
+      "layoutPath": "bindings/node/dist/context.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/context.mjs",
+      "source": "bindings/node/dist/context.mjs",
       "blob": "7f5fab6c6df815160874018c520d07ed5dcee10f",
-      "layoutPath": "bindings/node/context.mjs",
+      "layoutPath": "bindings/node/dist/context.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "src/context.rs"
     },
     {
-      "source": "bindings/node/driver-spi.mjs",
+      "source": "bindings/node/dist/driver-spi.mjs",
       "blob": "bc7e338075c43ce428598cdf282b95ee84640639",
-      "layoutPath": "bindings/node/driver-spi.mjs",
+      "layoutPath": "bindings/node/dist/driver-spi.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K01",
       "responsibilityTarget": "src/policy/contracts.rs"
     },
     {
-      "source": "bindings/node/event-scope.mjs",
+      "source": "bindings/node/dist/event-scope.mjs",
       "blob": "7b3b964721ab9f671005aa7dccfa679618f07fa8",
-      "layoutPath": "bindings/node/event-scope.mjs",
+      "layoutPath": "bindings/node/dist/event-scope.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K01",
       "responsibilityTarget": "src/policy/contracts.rs"
     },
     {
-      "source": "bindings/node/evidence-gates.d.ts",
+      "source": "bindings/node/dist/evidence-gates.d.ts",
       "blob": "091b6b2f8702a18ea128770eaa75e42a8d426cf5",
-      "layoutPath": "bindings/node/evidence-gates.d.ts",
+      "layoutPath": "bindings/node/dist/evidence-gates.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/evidence-gates.mjs",
+      "source": "bindings/node/dist/evidence-gates.mjs",
       "blob": "4e707af6d6b38fee4828ff82813397fabf84f683",
-      "layoutPath": "bindings/node/evidence-gates.mjs",
+      "layoutPath": "bindings/node/dist/evidence-gates.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "src/evidence.rs"
     },
     {
-      "source": "bindings/node/history-text.mjs",
+      "source": "bindings/node/dist/history-text.mjs",
       "blob": "b2a98a7968209251687735e8c9a437ddcee4a8b0",
-      "layoutPath": "bindings/node/history-text.mjs",
+      "layoutPath": "bindings/node/dist/history-text.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/node/host-callback.mjs",
+      "source": "bindings/node/dist/host-callback.mjs",
       "blob": "c0e257db4d9f98388bb668672892d4385d652c70",
-      "layoutPath": "bindings/node/host-callback.mjs",
+      "layoutPath": "bindings/node/dist/host-callback.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/host-tool.mjs",
+      "source": "bindings/node/dist/host-tool.mjs",
       "blob": "ea4093d9827bed1d137879a77da5e03122d219e9",
-      "layoutPath": "bindings/node/host-tool.mjs",
+      "layoutPath": "bindings/node/dist/host-tool.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/index.d.ts",
+      "source": "bindings/node/dist/index.d.ts",
       "blob": "ef1947f7211a5f825781fa40b302508b7c0cc9ef",
-      "layoutPath": "bindings/node/index.d.ts",
+      "layoutPath": "bindings/node/dist/index.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/index.mjs",
+      "source": "bindings/node/dist/index.mjs",
       "blob": "29cc5b5bc2e939c4d26e731bed319722debcb209",
-      "layoutPath": "bindings/node/index.mjs",
+      "layoutPath": "bindings/node/dist/index.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/node/kernel-server.mjs",
+      "source": "bindings/node/dist/kernel-server.mjs",
       "blob": "74b1b14bace9570bf719581b80192688d3499b1e",
-      "layoutPath": "bindings/node/kernel-server.mjs",
+      "layoutPath": "bindings/node/dist/kernel-server.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/local-mcp/index.d.ts",
+      "source": "bindings/node/dist/local-mcp/index.d.ts",
       "blob": "002a304a6e65d3b1f2aff993f07721cd3363b06b",
-      "layoutPath": "bindings/node/local-mcp/index.d.ts",
+      "layoutPath": "bindings/node/dist/local-mcp/index.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/local-mcp/index.mjs",
+      "source": "bindings/node/dist/local-mcp/index.mjs",
       "blob": "c28b736370d05ef592dbeceb72f07c877dff1971",
-      "layoutPath": "bindings/node/local-mcp/index.mjs",
+      "layoutPath": "bindings/node/dist/local-mcp/index.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/node/local-mcp/policy.mjs",
+      "source": "bindings/node/dist/local-mcp/policy.mjs",
       "blob": "483b4472f6385199dc8d5227c538b42ba9d1976e",
-      "layoutPath": "bindings/node/local-mcp/policy.mjs",
+      "layoutPath": "bindings/node/dist/local-mcp/policy.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "src/policy/inventory.rs"
     },
     {
-      "source": "bindings/node/mcp-snapshot.mjs",
+      "source": "bindings/node/dist/mcp-snapshot.mjs",
       "blob": "ba0c663486f6b251b1ff7b15caac7e96bb925ef2",
-      "layoutPath": "bindings/node/mcp-snapshot.mjs",
+      "layoutPath": "bindings/node/dist/mcp-snapshot.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
@@ -1273,264 +1289,264 @@
       "action": "keep"
     },
     {
-      "source": "bindings/node/portable-transcript.mjs",
+      "source": "bindings/node/dist/portable-transcript.mjs",
       "blob": "db8a58f28a14fd70891444ec3dc4435d01144c5e",
-      "layoutPath": "bindings/node/portable-transcript.mjs",
+      "layoutPath": "bindings/node/dist/portable-transcript.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "crates/agent-kernel-host/src/continuation.rs"
     },
     {
-      "source": "bindings/node/process-recorder.d.ts",
+      "source": "bindings/node/dist/process-recorder.d.ts",
       "blob": "3bf05ff1de9adcb24d046cd25047316195ca3d7d",
-      "layoutPath": "bindings/node/process-recorder.d.ts",
+      "layoutPath": "bindings/node/dist/process-recorder.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/process-recorder.mjs",
+      "source": "bindings/node/dist/process-recorder.mjs",
       "blob": "8966b4500b55c5910d6a03f434fd9ab5ec75a5b8",
-      "layoutPath": "bindings/node/process-recorder.mjs",
+      "layoutPath": "bindings/node/dist/process-recorder.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/decisions/telemetry/"
     },
     {
-      "source": "bindings/node/protocol.generated.d.ts",
+      "source": "bindings/node/dist/protocol.generated.d.ts",
       "blob": "d829a4cd2fb4310d6ea0321c5e32c024fd3b60c6",
-      "layoutPath": "bindings/node/protocol.generated.d.ts",
+      "layoutPath": "bindings/node/dist/protocol.generated.d.ts",
       "area": "Node Client",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/node/protocol.generated.mjs",
+      "source": "bindings/node/dist/protocol.generated.mjs",
       "blob": "95517f782d38a271b14a151d3cf67e8f19cf26da",
-      "layoutPath": "bindings/node/protocol.generated.mjs",
+      "layoutPath": "bindings/node/dist/protocol.generated.mjs",
       "area": "Node Client",
       "action": "generate",
       "task": "K00",
       "responsibilityTarget": "scripts/generate-protocol.mjs"
     },
     {
-      "source": "bindings/node/provider.d.ts",
+      "source": "bindings/node/dist/provider.d.ts",
       "blob": "888de724eead7780b9776c4fa97557678532f674",
-      "layoutPath": "bindings/node/provider.d.ts",
+      "layoutPath": "bindings/node/dist/provider.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/provider.mjs",
+      "source": "bindings/node/dist/provider.mjs",
       "blob": "169969d4ee252d503c558e8764435310edac31f5",
-      "layoutPath": "bindings/node/provider.mjs",
+      "layoutPath": "bindings/node/dist/provider.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/policy/provider.rs"
     },
     {
-      "source": "bindings/node/public-summary.d.ts",
+      "source": "bindings/node/dist/public-summary.d.ts",
       "blob": "330cc1ff44547f25b30ba4a1d8cd3f8c1e3b71ec",
-      "layoutPath": "bindings/node/public-summary.d.ts",
+      "layoutPath": "bindings/node/dist/public-summary.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/public-summary.mjs",
+      "source": "bindings/node/dist/public-summary.mjs",
       "blob": "058a57a2cb862defb4e44bf79e5ac9a1ffb9352d",
-      "layoutPath": "bindings/node/public-summary.mjs",
+      "layoutPath": "bindings/node/dist/public-summary.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/decisions/telemetry/"
     },
     {
-      "source": "bindings/node/resource-manager.mjs",
+      "source": "bindings/node/dist/resource-manager.mjs",
       "blob": "cbbfb5534489160dcb1835fabc52df76427b85bc",
-      "layoutPath": "bindings/node/resource-manager.mjs",
+      "layoutPath": "bindings/node/dist/resource-manager.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K11",
       "responsibilityTarget": "crates/agent-kernel-host/src/profile.rs"
     },
     {
-      "source": "bindings/node/runtime-binding.mjs",
+      "source": "bindings/node/dist/runtime/runtime-binding.mjs",
       "blob": "bfe5c9b5779e0787f2f969765a86e46a32f8ed2d",
-      "layoutPath": "bindings/node/runtime-binding.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-binding.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K06",
       "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
     },
     {
-      "source": "bindings/node/runtime-connection.mjs",
+      "source": "bindings/node/dist/runtime/runtime-connection.mjs",
       "blob": "15a426918175ec5adbf0fb439be076bc0fec441d",
-      "layoutPath": "bindings/node/runtime-connection.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-connection.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/runtime-manager.mjs",
+      "source": "bindings/node/dist/runtime/runtime-manager.mjs",
       "blob": "8db5c5f5ffe49d4686c50d823211ffcd4c68c3c2",
-      "layoutPath": "bindings/node/runtime-manager.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-manager.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K06",
       "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
     },
     {
-      "source": "bindings/node/runtime-pool.mjs",
+      "source": "bindings/node/dist/runtime/runtime-pool.mjs",
       "blob": "62301c537146da47aa62a8ceb66d4bea17d68a0b",
-      "layoutPath": "bindings/node/runtime-pool.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-pool.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K06",
       "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
     },
     {
-      "source": "bindings/node/runtime-profile.mjs",
+      "source": "bindings/node/dist/runtime/runtime-profile.mjs",
       "blob": "048ace2a765158d940c348f1c6dd452791d39715",
-      "layoutPath": "bindings/node/runtime-profile.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-profile.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K06",
       "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
     },
     {
-      "source": "bindings/node/runtime-route.mjs",
+      "source": "bindings/node/dist/runtime/runtime-route.mjs",
       "blob": "aff4276123a71a2b983594460afdb12c7374d30e",
-      "layoutPath": "bindings/node/runtime-route.mjs",
+      "layoutPath": "bindings/node/dist/runtime/runtime-route.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K06",
       "responsibilityTarget": "crates/agent-kernel-host/src/manager/"
     },
     {
-      "source": "bindings/node/rust-policy.mjs",
+      "source": "bindings/node/dist/rust-policy.mjs",
       "blob": "eda992d3fe2e839c313bb3c96755d8fc42a27899",
-      "layoutPath": "bindings/node/rust-policy.mjs",
+      "layoutPath": "bindings/node/dist/rust-policy.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16"
     },
     {
-      "source": "bindings/node/server.d.ts",
+      "source": "bindings/node/dist/server.d.ts",
       "blob": "84fc75f249dc7bce9b45700cedd7fbab431ebe8d",
-      "layoutPath": "bindings/node/server.d.ts",
+      "layoutPath": "bindings/node/dist/server.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/server.mjs",
+      "source": "bindings/node/dist/server.mjs",
       "blob": "0854caa8679430190a142cc700a8edab392b5577",
-      "layoutPath": "bindings/node/server.mjs",
+      "layoutPath": "bindings/node/dist/server.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/task-context/digest.mjs",
+      "source": "bindings/node/dist/task-context/digest.mjs",
       "blob": "1b6b625c2611db0f803ff6786e432493ab9f17cd",
-      "layoutPath": "bindings/node/task-context/digest.mjs",
+      "layoutPath": "bindings/node/dist/task-context/digest.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/node/task-context/index.d.ts",
+      "source": "bindings/node/dist/task-context/index.d.ts",
       "blob": "3935c2c69060436ffa3a7d2285441c0ebc11b348",
-      "layoutPath": "bindings/node/task-context/index.d.ts",
+      "layoutPath": "bindings/node/dist/task-context/index.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/task-context/index.mjs",
+      "source": "bindings/node/dist/task-context/index.mjs",
       "blob": "cddc99ca81453dc1b171cb2cde3988d7fa36f904",
-      "layoutPath": "bindings/node/task-context/index.mjs",
+      "layoutPath": "bindings/node/dist/task-context/index.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/node/task-context/policy.mjs",
+      "source": "bindings/node/dist/task-context/policy.mjs",
       "blob": "8d2f3b19342c649b5d7e8e1025e54e220c10454d",
-      "layoutPath": "bindings/node/task-context/policy.mjs",
+      "layoutPath": "bindings/node/dist/task-context/policy.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/node/task-context/recall.mjs",
+      "source": "bindings/node/dist/task-context/recall.mjs",
       "blob": "2d1fe2ef98c08a9af50fc942699923e8060d3d6c",
-      "layoutPath": "bindings/node/task-context/recall.mjs",
+      "layoutPath": "bindings/node/dist/task-context/recall.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/node/task-context/statements.mjs",
+      "source": "bindings/node/dist/task-context/statements.mjs",
       "blob": "6268663296295abe504eefc983cd260e55b77661",
-      "layoutPath": "bindings/node/task-context/statements.mjs",
+      "layoutPath": "bindings/node/dist/task-context/statements.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K11",
       "responsibilityTarget": "src/decisions/recall/"
     },
     {
-      "source": "bindings/node/telemetry.d.ts",
+      "source": "bindings/node/dist/telemetry.d.ts",
       "blob": "2f665d199aa7b350df100094c66cf10a63226109",
-      "layoutPath": "bindings/node/telemetry.d.ts",
+      "layoutPath": "bindings/node/dist/telemetry.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/telemetry.mjs",
+      "source": "bindings/node/dist/telemetry.mjs",
       "blob": "a2cdc31f6808ff0c8020f0654180221580604600",
-      "layoutPath": "bindings/node/telemetry.mjs",
+      "layoutPath": "bindings/node/dist/telemetry.mjs",
       "area": "Node Client",
       "action": "thin",
       "task": "K16",
       "responsibilityTarget": "src/decisions/telemetry/"
     },
     {
-      "source": "bindings/node/worker-frames.mjs",
+      "source": "bindings/node/dist/worker-frames.mjs",
       "blob": "3daba8e13e18433835849005b7ba79a31ce0aade",
-      "layoutPath": "bindings/node/worker-frames.mjs",
+      "layoutPath": "bindings/node/dist/worker-frames.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K02A",
       "responsibilityTarget": "crates/agent-kernel-host/src/client/"
     },
     {
-      "source": "bindings/node/workflow-plan.mjs",
+      "source": "bindings/node/dist/workflow-plan.mjs",
       "blob": "c875e1ab560a3601901b5d9a874a35dd28b65533",
-      "layoutPath": "bindings/node/workflow-plan.mjs",
+      "layoutPath": "bindings/node/dist/workflow-plan.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K12",
       "responsibilityTarget": "crates/agent-kernel-host/src/workflow/"
     },
     {
-      "source": "bindings/node/workflow.d.ts",
+      "source": "bindings/node/dist/workflow.d.ts",
       "blob": "6bb0d1943802a97b6c5afde3d8da934a34156a85",
-      "layoutPath": "bindings/node/workflow.d.ts",
+      "layoutPath": "bindings/node/dist/workflow.d.ts",
       "area": "Node Client",
       "action": "keep"
     },
     {
-      "source": "bindings/node/workflow.mjs",
+      "source": "bindings/node/dist/workflow.mjs",
       "blob": "9b6f0f7fd77a0d471c136aa2c555f7bebfa0b066",
-      "layoutPath": "bindings/node/workflow.mjs",
+      "layoutPath": "bindings/node/dist/workflow.mjs",
       "area": "Node Client",
       "action": "delegate",
       "task": "K12",
@@ -1551,27 +1567,27 @@
       "action": "keep"
     },
     {
-      "source": "bridges/sdk-node/bridge-channel.mjs",
+      "source": "bridges/sdk-node/dist/bridge-channel.mjs",
       "blob": "2b7c87c8ca84e4ffcff46d1df1c68ffc513dfa3b",
-      "layoutPath": "bridges/sdk-node/bridge-channel.mjs",
+      "layoutPath": "bridges/sdk-node/dist/bridge-channel.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/bridge.mjs",
+      "source": "bridges/sdk-node/dist/bridge.mjs",
       "blob": "a6f5a0e9e872fd0df5cae3c67ed0bb29bee66849",
-      "layoutPath": "bridges/sdk-node/bridge.mjs",
+      "layoutPath": "bridges/sdk-node/dist/bridge.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/claude.mjs",
+      "source": "bridges/sdk-node/dist/claude.mjs",
       "blob": "8bcc0d78c6c9b2f408c4a61cb702234cea53e34a",
-      "layoutPath": "bridges/sdk-node/claude.mjs",
+      "layoutPath": "bridges/sdk-node/dist/claude.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
@@ -1585,27 +1601,27 @@
       "action": "keep"
     },
     {
-      "source": "bridges/sdk-node/dsh-handoff.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-handoff.mjs",
       "blob": "1cadd17f330affd65416af1b2acf83ffac4abfac",
-      "layoutPath": "bridges/sdk-node/dsh-handoff.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-handoff.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/dsh-host-plugin.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-host-plugin.mjs",
       "blob": "25964d6193ff21b45398f1ee6ef607359bf1d746",
-      "layoutPath": "bridges/sdk-node/dsh-host-plugin.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-host-plugin.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/dsh-host.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-host.mjs",
       "blob": "ac30d08052424e363b9086312863aa80a9f333c1",
-      "layoutPath": "bridges/sdk-node/dsh-host.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-host.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
@@ -1619,18 +1635,18 @@
       "action": "keep"
     },
     {
-      "source": "bridges/sdk-node/dsh-mcp.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-mcp.mjs",
       "blob": "b0d8c6d76d02f0e469b681cc17f7e6bf55af83ee",
-      "layoutPath": "bridges/sdk-node/dsh-mcp.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-mcp.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/dsh-messages.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-messages.mjs",
       "blob": "7f0ae65dec6b937aba9621c95efdaf0b5207ff10",
-      "layoutPath": "bridges/sdk-node/dsh-messages.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-messages.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
@@ -1665,27 +1681,27 @@
       "action": "keep"
     },
     {
-      "source": "bridges/sdk-node/dsh-tools.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh-tools.mjs",
       "blob": "a9ba9e2436c3666a2e047b0067e461c9a29145eb",
-      "layoutPath": "bridges/sdk-node/dsh-tools.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh-tools.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/dsh.mjs",
+      "source": "bridges/sdk-node/dist/dsh/dsh.mjs",
       "blob": "aabaf10e9e205b208c8d0629587b8690eecaee20",
-      "layoutPath": "bridges/sdk-node/dsh.mjs",
+      "layoutPath": "bridges/sdk-node/dist/dsh/dsh.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
       "responsibilityTarget": "src/driver/bridge/"
     },
     {
-      "source": "bridges/sdk-node/local-cli.mjs",
+      "source": "bridges/sdk-node/dist/local-cli.mjs",
       "blob": "bdcccec7f9fe67825dfe93dae6475596a548c689",
-      "layoutPath": "bridges/sdk-node/local-cli.mjs",
+      "layoutPath": "bridges/sdk-node/dist/local-cli.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",
@@ -1706,9 +1722,9 @@
       "action": "keep"
     },
     {
-      "source": "bridges/sdk-node/pool.mjs",
+      "source": "bridges/sdk-node/dist/pool.mjs",
       "blob": "dce924a4ff7fae595f82fba34281374cf9e6075b",
-      "layoutPath": "bridges/sdk-node/pool.mjs",
+      "layoutPath": "bridges/sdk-node/dist/pool.mjs",
       "area": "外部 SDK 进程桥",
       "action": "bridge",
       "task": "K18",

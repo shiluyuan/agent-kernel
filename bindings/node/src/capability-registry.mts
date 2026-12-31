@@ -1,4 +1,4 @@
-import { freezeDeep as freeze } from "./runtime-connection.mjs";
+import { freezeDeep as freeze } from "./runtime/runtime-connection.mjs";
 import { decide } from "./rust-policy.mjs";
 
 /** Build a product-neutral inventory without launching a process or tool. */

@@ -7,10 +7,10 @@
     "noImplicitAny": false
   },
   "include": [
-    "src/runtime-connection.mts",
-    "src/runtime-profile.mts",
-    "src/runtime-route.mts",
-    "src/runtime-pool.mts",
-    "src/runtime-supervisor.mts"
+    "src/runtime/runtime-connection.mts",
+    "src/runtime/runtime-profile.mts",
+    "src/runtime/runtime-route.mts",
+    "src/runtime/runtime-pool.mts",
+    "src/runtime/runtime-supervisor.mts"
   ]
 }

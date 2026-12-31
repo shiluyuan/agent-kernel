@@ -1,7 +1,7 @@
 import { isRecord, identifier, checked, controller, wire } from "./runtime-connection.mjs";
 import { historyText } from "../history-text.mjs";
 import { interruptible } from "../host-callback.mjs";
-import { historyLimits } from "../../protocol.generated.mjs";
+import { historyLimits } from "../protocol.generated.mjs";
 import { hashCanonical } from "../canonical-json.mjs";
 import { randomUUID } from "node:crypto";
 import { createRuntimePool, error as managerError } from "./runtime-pool.mjs";

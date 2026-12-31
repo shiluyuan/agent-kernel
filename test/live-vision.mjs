@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { resolve } from "node:path";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const backend = process.argv[2],
   { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;

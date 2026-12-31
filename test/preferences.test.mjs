@@ -7,7 +7,7 @@ import {
   openPreferenceStore,
   createPreferenceHandler,
   PreferenceConflict,
-} from "../bindings/host/preferences.mjs";
+} from "../bindings/host/dist/preferences.mjs";
 test("separate connections, restart, stale writes, validation, history and tenant isolation", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pref-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

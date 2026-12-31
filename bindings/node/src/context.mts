@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
-import { checked } from "./runtime-connection.mjs";
+import { checked } from "./runtime/runtime-connection.mjs";
 import { historyText as text } from "./history-text.mjs";
-import { historyLimits } from "../protocol.generated.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
 import { interruptible } from "./host-callback.mjs";
 import { openContextStore } from "./context-store.mjs";
 

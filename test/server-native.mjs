@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import {
   createKernelClient,
   createKernelServer,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
 
@@ -197,7 +197,7 @@ async function exercise(backend) {
       backend,
       dir,
       { origin, token, model },
-      join(root, "bridges/sdk-node/bridge.mjs"),
+      join(root, "bridges/sdk-node/dist/bridge.mjs"),
       process.env.KERNEL_CODEX_BIN ??
         join(root, "bridges/codex-cli/node_modules/.bin/codex"),
     );

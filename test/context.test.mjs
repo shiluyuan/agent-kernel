@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import {
   createSessionContext,
   createContextStore,
-} from "../bindings/node/context.mjs";
+} from "../bindings/node/dist/context.mjs";
 import { setup } from "./support/worker.mjs";
 
 const scope = {

@@ -13,8 +13,8 @@ import {
   createToolHandler,
   openSqliteStore,
   openPostgresStore,
-} from "../bindings/host/index.mjs";
-import { createKernelClient, createKernelTelemetry } from "../bindings/node/index.mjs";
+} from "../bindings/host/dist/index.mjs";
+import { createKernelClient, createKernelTelemetry } from "../bindings/node/dist/index.mjs";
 import { setup, scope as registry, tool } from "./support/extensions.mjs";
 const user = { ownerId: "org", actorId: "writer", sessionId: "session" };
 const reviewer = { ...user, actorId: "reviewer" };

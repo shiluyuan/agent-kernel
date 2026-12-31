@@ -3,7 +3,7 @@ import { mkdir, writeFile, rm } from "node:fs/promises";
 import { privateDir } from "./temp-dir.mjs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../../bindings/node/index.mjs";
+import { createKernelClient } from "../../bindings/node/dist/index.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url)),
   binary = process.env.KERNEL_BIN ?? join(root, "target/debug/agent-kernel");
 export async function setup(t, opts = {}) {

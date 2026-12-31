@@ -7,7 +7,7 @@
   "properties": {
     "method": {
       "type": "string",
-      "enum": ["context.snapshot.create", "context.snapshot.fork", "context.snapshot.merge", "context.snapshot.reconcile", "workspace.lease.acquire", "workspace.lease.release", "run.create", "run.spawn", "run.admit", "run.start", "run.recover", "run.cancel", "run.pause", "run.resume", "run.close", "run.get", "run.list", "run.bind_lane", "run.event.append", "run.event.next", "run.event.ack", "run.lane.close", "run.join"]
+      "enum": ["context.snapshot.create", "context.snapshot.fork", "context.snapshot.merge", "context.snapshot.reconcile", "workspace.lease.acquire", "workspace.lease.release", "run.create", "run.spawn", "run.admit", "run.start", "run.heartbeat", "run.finish", "run.recover", "run.cancel", "run.pause", "run.resume", "run.close", "run.get", "run.list", "run.bind_lane", "run.event.append", "run.event.next", "run.event.ack", "run.lane.close", "run.join"]
     },
     "params": { "type": "object" }
   },
@@ -36,6 +36,16 @@
     "transition": {
       "type": "object", "required": ["runId"],
       "properties": { "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "reason": { "type": "string", "maxLength": 2048 } },
+      "additionalProperties": false
+    },
+    "heartbeat": {
+      "type": "object", "required": ["runId", "runtimeRevision"],
+      "properties": { "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" } },
+      "additionalProperties": false
+    },
+    "finish": {
+      "type": "object", "required": ["runId", "runtimeRevision", "status"],
+      "properties": { "runId": { "$ref": "#/$defs/id" }, "runtimeRevision": { "$ref": "#/$defs/revision" }, "status": { "enum": ["succeeded", "completed", "failed", "cancelled", "canceled", "interrupted"] }, "reason": { "type": "string", "maxLength": 2048 } },
       "additionalProperties": false
     },
     "laneBind": {
@@ -107,6 +117,8 @@
   "allOf": [
     { "if": { "properties": { "method": { "enum": ["run.create", "run.spawn"] } } }, "then": { "properties": { "params": { "$ref": "#/$defs/identity" } } } },
     { "if": { "properties": { "method": { "enum": ["run.admit", "run.start", "run.recover", "run.cancel", "run.pause", "run.resume", "run.close"] } } }, "then": { "properties": { "params": { "$ref": "#/$defs/transition" } } } },
+    { "if": { "properties": { "method": { "const": "run.heartbeat" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/heartbeat" } } } },
+    { "if": { "properties": { "method": { "const": "run.finish" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/finish" } } } },
     { "if": { "properties": { "method": { "const": "run.get" } } }, "then": { "properties": { "params": { "type": "object", "required": ["runId"], "properties": { "runId": { "$ref": "#/$defs/id" } }, "additionalProperties": false } } } },
     { "if": { "properties": { "method": { "const": "run.list" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/list" } } } },
     { "if": { "properties": { "method": { "const": "run.join" } } }, "then": { "properties": { "params": { "$ref": "#/$defs/join" } } } },

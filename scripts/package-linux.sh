@@ -30,21 +30,22 @@ client_sha=$(sha256sum bindings/node/package.json | cut -d' ' -f1)
 printf '{"worker":"%s","clientManifestSha256":"%s"}\n' "$version" "$client_sha" > "$base/scripts/components.json"
 cp docs/*.md "$base/docs/"
 cp -R docs/contracts docs/examples docs/releases "$base/docs/"
-cp bridges/sdk-node/*.mjs bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
+cp -R bridges/sdk-node/dist "$base/bridges/sdk-node/"
+cp bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node/"
 cp bridges/codex-cli/package*.json "$base/bridges/codex-cli/"
-cp bindings/node/*.mjs bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
-cp -R bindings/node/task-context bindings/node/local-mcp bindings/node/managed bindings/node/runtime "$base/bindings/node/"
+cp -R bindings/node/dist "$base/bindings/node/"
+cp bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
 mkdir -p "$base/bindings/host"
-cp bindings/host/*.mjs bindings/host/*.d.ts bindings/host/package.json bindings/host/README.md bindings/host/LICENSE "$base/bindings/host/"
-cp -R bindings/host/storage "$base/bindings/host/"
+cp -R bindings/host/dist "$base/bindings/host/"
+cp bindings/host/*.d.ts bindings/host/package.json bindings/host/README.md bindings/host/LICENSE "$base/bindings/host/"
 # Fail while staging if a generated runtime group was omitted. The release
 # checker repeats these assertions against the final archive.
 for required in \
-  "$base/bindings/node/runtime/runtime-connection.mjs" \
-  "$base/bindings/node/runtime/runtime-pool.mjs" \
-  "$base/bindings/node/runtime/runtime-supervisor.mjs" \
-  "$base/bindings/host/storage/store.mjs" \
-  "$base/bindings/host/storage/store-sql.mjs"; do
+  "$base/bindings/node/dist/runtime/runtime-connection.mjs" \
+  "$base/bindings/node/dist/runtime/runtime-pool.mjs" \
+  "$base/bindings/node/dist/runtime/runtime-supervisor.mjs" \
+  "$base/bindings/host/dist/storage/store.mjs" \
+  "$base/bindings/host/dist/storage/store-sql.mjs"; do
   test -f "$required"
 done
 # Avoid shipping stale optional modules left by an earlier build.
@@ -53,7 +54,7 @@ import { copyFileSync } from "node:fs";
 import { policyLayout } from "./scripts/policy-layout.mjs";
 for (const [binding, modules] of Object.entries(policyLayout)) {
   for (const feature of Object.keys(modules)) {
-    const file = "bindings/" + binding + "/" + feature + "-policy.wasm";
+    const file = "bindings/" + binding + "/dist/" + feature + "-policy.wasm";
     copyFileSync(file, process.argv[2] + "/" + file);
   }
 }

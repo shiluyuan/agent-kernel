@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openGoChat } from "../bindings/host/go-session.mjs";
+import { openGoChat } from "../bindings/host/dist/go-session.mjs";
 import {
   classifyProviderFailure as classify,
   createProviderCircuit,
-} from "../bindings/node/provider.mjs";
-import { providerFailure } from "../bindings/gateway/index.mjs";
+} from "../bindings/node/dist/provider.mjs";
+import { providerFailure } from "../bindings/gateway/dist/index.mjs";
 
 const model = "local-fixture";
 const event = (value) => "data: " + JSON.stringify(value) + "\r\n\r\n";

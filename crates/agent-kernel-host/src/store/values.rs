@@ -1,4 +1,4 @@
-//! JSON.stringify with the ordering used by bindings/host/store-values.mjs.
+//! JSON.stringify-compatible ordering used by the Rust Host storage contract.
 //! ECMAScript enumerates array indices first even after Object.keys(...).sort().
 use anyhow::{Result, ensure};
 use serde_json::Value;

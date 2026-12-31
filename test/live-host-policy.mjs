@@ -6,12 +6,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createAgentHost } from "../bindings/host/core.mjs";
-import { openSqliteStore } from "../bindings/host/store.mjs";
-import { createKernelClient } from "../bindings/node/client.mjs";
-import { createRuntimeManager, createRuntimePool, createRuntimeProfile } from "../bindings/node/server.mjs";
+import { createAgentHost } from "../bindings/host/dist/core.mjs";
+import { openSqliteStore } from "../bindings/host/dist/storage/store.mjs";
+import { createKernelClient } from "../bindings/node/dist/client.mjs";
+import { createRuntimeManager, createRuntimePool, createRuntimeProfile } from "../bindings/node/dist/server.mjs";
 import { DatabaseSync } from "node:sqlite";
-import { createContextStore, createSessionContext } from "../bindings/node/context.mjs";
+import { createContextStore, createSessionContext } from "../bindings/node/dist/context.mjs";
 
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;
 assert.ok(config && model, "Set KERNEL_LIVE_CONFIG and KERNEL_MODEL");

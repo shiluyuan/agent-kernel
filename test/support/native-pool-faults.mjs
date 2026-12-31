@@ -12,7 +12,7 @@ import {
   createKernelClient,
   createRuntimePool,
   KernelCloseTimeoutError,
-} from "../../bindings/node/index.mjs";
+} from "../../bindings/node/dist/index.mjs";
 import { goRuntime } from "./go-runtime.mjs";
 import { sendTextResponse } from "../fixtures/responses-stream.mjs";
 

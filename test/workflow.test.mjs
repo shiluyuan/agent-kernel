@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { createWorkflow, runWorkflowWorker } from "../bindings/node/workflow.mjs";
+import { createWorkflow, runWorkflowWorker } from "../bindings/node/dist/workflow.mjs";
 import { setup, until } from "./support/worker.mjs";
 
 const ok = { status: "succeeded" };

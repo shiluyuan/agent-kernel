@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSessionResourceManager } from "../bindings/node/index.mjs";
+import { createSessionResourceManager } from "../bindings/node/dist/index.mjs";
 
 test("resource manager pins an immutable snapshot per session", () => {
   const manager = createSessionResourceManager({

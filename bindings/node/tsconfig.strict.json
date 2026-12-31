@@ -22,6 +22,9 @@
   },
   "include": [
     "src/runtime/runtime-profile.mts",
-    "src/rust-policy.mts"
+    "src/rust-policy.mts",
+    "src/canonical-json.mts",
+    "src/host-callback.mts",
+    "src/runtime/runtime-route.mts"
   ]
 }

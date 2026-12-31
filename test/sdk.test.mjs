@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url)),
   binary = resolve(
     process.env.KERNEL_BIN ?? join(root, "target/debug/agent-kernel"),
@@ -67,7 +67,7 @@ for (const mode of [
               "--profile",
               "acp",
             ]
-          : [join(root, "bridges/sdk-node/bridge.mjs")],
+          : [join(root, "bridges/sdk-node/dist/bridge.mjs")],
         env: {
           HOME: home,
           DSH_HOME: dshHome,

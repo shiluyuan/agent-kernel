@@ -1,4 +1,4 @@
-import { historyLimits } from "../protocol.generated.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
 import { decide } from "./rust-policy.mjs";
 
 export const portableTranscriptLimits = Object.freeze({

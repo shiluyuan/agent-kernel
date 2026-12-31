@@ -12,7 +12,7 @@ import {
   createWorkspaceSupervisor,
   openPostgresStore,
   openSqliteStore,
-} from "../bindings/host/index.mjs";
+} from "../bindings/host/dist/index.mjs";
 
 const target = { ownerId: "team", sessionId: "shared", actorId: "operator" };
 function start(n) {

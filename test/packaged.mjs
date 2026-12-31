@@ -12,11 +12,11 @@ const root = resolve(process.argv[2]),
 const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
 try {
   for (const required of [
-    "bindings/node/runtime/runtime-connection.mjs",
-    "bindings/node/runtime/runtime-pool.mjs",
-    "bindings/node/runtime/runtime-supervisor.mjs",
-    "bindings/host/storage/store.mjs",
-    "bindings/host/storage/store-sql.mjs",
+    "bindings/node/dist/runtime/runtime-connection.mjs",
+    "bindings/node/dist/runtime/runtime-pool.mjs",
+    "bindings/node/dist/runtime/runtime-supervisor.mjs",
+    "bindings/host/dist/storage/store.mjs",
+    "bindings/host/dist/storage/store-sql.mjs",
   ]) {
     await readFile(join(root, required));
   }
@@ -28,7 +28,7 @@ try {
     await checker.verifyComponents(root, worker),
     await verifyComponents(fileURLToPath(new URL("../", import.meta.url)), worker),
   );
-  const api = await import(pathToFileURL(join(root, "bindings/node/index.mjs")));
+  const api = await import(pathToFileURL(join(root, "bindings/node/dist/index.mjs")));
   const sources = [
     { id: "first", kind: "user", text: "Use CSV only.", required: true, whole: true },
   ];

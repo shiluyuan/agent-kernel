@@ -8,7 +8,7 @@ import {
   runReadOnlyMcp,
   openReadOnlyMcp,
   localMcpInputSchema,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const sdkDirectory = fileURLToPath(
   new URL("../bridges/sdk-node/", import.meta.url),
@@ -292,7 +292,7 @@ test("managed sessions detect changed exports and close during a pending authori
 });
 
 test("MCP returns the validated JSON snapshot and ignores unselected blocks", async () => {
-  const { dataOnly } = await import("../bindings/node/local-mcp/policy.mjs");
+  const { dataOnly } = await import("../bindings/node/dist/local-mcp/policy.mjs");
   const content = [{ get type() { throw Error("unselected content"); } }];
   const structuredContent = { rows: [{ word: "报告" }] };
   const result = dataOnly({ structuredContent, content });

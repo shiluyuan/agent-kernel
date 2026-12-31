@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorkflow } from "../bindings/node/index.mjs";
+import { createWorkflow } from "../bindings/node/dist/index.mjs";
 
 const ok = { status: "succeeded" };
 const first = { id: "route", cost: 1 };

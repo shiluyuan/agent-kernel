@@ -31,7 +31,7 @@ test("DSH loads MCP only for selected server tools", async (t) => {
     },
   });
   t.after(() => hooks.deregister());
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const local = await openHost(
     { capabilities: ["stream"], callbackTools: [{ name: "echo" }], tools: [] },
     { ask: (_, data) => ({ status: "succeeded", output: data.input.word }) },
@@ -71,7 +71,7 @@ test("DSH loads MCP only for selected server tools", async (t) => {
 
 
 test("DSH host exposes the real callback span", async (t) => {
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const events = [];
   const host = await openHost(
     { capabilities: ["stream"], callbackTools: [{ name: "echo" }], tools: [] },
@@ -94,7 +94,7 @@ test("DSH host exposes the real callback span", async (t) => {
 });
 
 test("DSH host closes a failed callback span exactly once", async (t) => {
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const events = [];
   const host = await openHost(
     { capabilities: ["stream"], callbackTools: [{ name: "echo" }], tools: [] },
@@ -117,7 +117,7 @@ test("DSH host closes a failed callback span exactly once", async (t) => {
 });
 
 test("DSH claims a call before dispatch, shares matching requests and fences conflicts", async (t) => {
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const started = Promise.withResolvers();
   const result = Promise.withResolvers();
   const events = [];
@@ -156,7 +156,7 @@ test("DSH claims a call before dispatch, shares matching requests and fences con
 });
 
 test("DSH duplicate MCP traffic reaches the actual stdio server only once", async (t) => {
-  const { openHost } = await import("../bridges/sdk-node/dsh-host.mjs");
+  const { openHost } = await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
   const cwd = await mkdtemp(join(tmpdir(), "dsh-replay-"));
   const trace = join(cwd, "calls");
   const host = await openHost({
@@ -185,7 +185,7 @@ test("DSH duplicate MCP traffic reaches the actual stdio server only once", asyn
 });
 
 test("lost MCP replies and unknown dispositions cannot trigger a blind retry", async () => {
-  const { createToolDispatch } = await import("../bridges/sdk-node/dsh-tools.mjs");
+  const { createToolDispatch } = await import("../bridges/sdk-node/dist/dsh/dsh-tools.mjs");
   const events = [];
   let attempts = 0;
   const dispatch = createToolDispatch(
@@ -211,7 +211,7 @@ test("lost MCP replies and unknown dispositions cannot trigger a blind retry", a
 });
 
 test("oversized DSH replies retain a disposition through cancellation without retrying", async () => {
-  const { createToolDispatch } = await import("../bridges/sdk-node/dsh-tools.mjs");
+  const { createToolDispatch } = await import("../bridges/sdk-node/dist/dsh/dsh-tools.mjs");
   let count = 0;
   const dispatch = createToolDispatch({
     ask() {

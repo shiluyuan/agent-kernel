@@ -148,6 +148,32 @@ pub struct RunTransition {
     pub reason: Option<String>,
 }
 
+/// Refresh the lease of an admitted Run without changing its state.
+///
+/// Heartbeats are deliberately separate from `run.start` and terminal
+/// transitions. A product host can keep a long-running model call alive while
+/// the Rust registry remains the only writer of the lifecycle timestamp and
+/// revision fence.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunHeartbeat {
+    pub run_id: String,
+    pub runtime_revision: String,
+}
+
+/// Complete a Run with a validated terminal status. The status vocabulary is
+/// intentionally small so product adapters cannot invent a second state
+/// machine in JavaScript.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunFinish {
+    pub run_id: String,
+    pub runtime_revision: String,
+    pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunList {
@@ -579,6 +605,75 @@ impl RunRegistry {
             db.execute("UPDATE ak_kernel_v1_runs SET state=?,reason=?,updated_ms=? WHERE run_id=? AND runtime_revision=?", params![target.as_str(), input.reason, now, input.run_id, current.runtime_revision])?;
             Ok(db.query_row("SELECT * FROM ak_kernel_v1_runs WHERE run_id=?", [&current.run_id], decode_row)? )
         }).await
+    }
+
+    /// Refresh a live Run's durable timestamp while enforcing its immutable
+    /// runtime revision. Heartbeats are accepted during admission, startup,
+    /// active execution and the two wait states. Terminal and merely-created
+    /// Runs are rejected so a late timer cannot resurrect a finished Run.
+    pub async fn heartbeat(&self, input: RunHeartbeat) -> Result<RunRecord> {
+        id(&input.run_id, true)?;
+        id(&input.runtime_revision, true)?;
+        let now = now_ms();
+        self.store
+            .write(true, move |db, _| {
+                let current = db
+                    .query_row(
+                        "SELECT * FROM ak_kernel_v1_runs WHERE run_id=?",
+                        [&input.run_id],
+                        decode_row,
+                    )
+                    .optional()?
+                    .context("RUN_NOT_FOUND")?;
+                ensure!(
+                    current.runtime_revision == input.runtime_revision,
+                    "RUNTIME_REVISION_CHANGED"
+                );
+                ensure!(
+                    matches!(
+                        current.state,
+                        RunState::Admitted
+                            | RunState::Starting
+                            | RunState::Active
+                            | RunState::Waiting
+                            | RunState::Paused
+                    ),
+                    "RUN_NOT_LIVE"
+                );
+                db.execute(
+                    "UPDATE ak_kernel_v1_runs SET updated_ms=? WHERE run_id=? AND runtime_revision=?",
+                    params![now, input.run_id, input.runtime_revision],
+                )?;
+                db.query_row(
+                    "SELECT * FROM ak_kernel_v1_runs WHERE run_id=?",
+                    [&current.run_id],
+                    decode_row,
+                )
+                .map_err(Into::into)
+            })
+            .await
+    }
+
+    /// Apply a terminal lifecycle result with revision fencing. Replaying the
+    /// same terminal result is idempotent through `transition`, while a late
+    /// result for a different terminal state is rejected.
+    pub async fn finish(&self, input: RunFinish) -> Result<RunRecord> {
+        let target = match input.status.trim().to_ascii_lowercase().as_str() {
+            "succeeded" | "completed" => RunState::Completed,
+            "failed" => RunState::Failed,
+            "cancelled" | "canceled" => RunState::Cancelled,
+            "interrupted" => RunState::Interrupted,
+            _ => anyhow::bail!("INVALID_RUN_STATUS"),
+        };
+        self.transition(
+            RunTransition {
+                run_id: input.run_id,
+                runtime_revision: Some(input.runtime_revision),
+                reason: input.reason,
+            },
+            target,
+        )
+        .await
     }
 
     /// Apply the single-host admission policy before a run becomes visible to
@@ -1572,6 +1667,85 @@ mod tests {
             closed.state,
             RunState::Completed | RunState::Failed | RunState::Cancelled | RunState::Interrupted
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn heartbeat_and_finish_are_revision_fenced_and_idempotent() -> Result<()> {
+        let registry = RunRegistry::open(SqliteStore::open(":memory:").await?).await?;
+        registry.create(create()).await?;
+        registry
+            .admit(RunTransition {
+                run_id: "run-1".into(),
+                runtime_revision: Some("runtime-1".into()),
+                reason: None,
+            })
+            .await?;
+        registry
+            .start(RunTransition {
+                run_id: "run-1".into(),
+                runtime_revision: Some("runtime-1".into()),
+                reason: None,
+            })
+            .await?;
+
+        let heartbeat = registry
+            .heartbeat(RunHeartbeat {
+                run_id: "run-1".into(),
+                runtime_revision: "runtime-1".into(),
+            })
+            .await?;
+        assert_eq!(heartbeat.state, RunState::Active);
+        assert!(
+            registry
+                .heartbeat(RunHeartbeat {
+                    run_id: "run-1".into(),
+                    runtime_revision: "stale".into(),
+                })
+                .await
+                .is_err()
+        );
+
+        let finished = registry
+            .finish(RunFinish {
+                run_id: "run-1".into(),
+                runtime_revision: "runtime-1".into(),
+                status: "succeeded".into(),
+                reason: Some("model-complete".into()),
+            })
+            .await?;
+        assert_eq!(finished.state, RunState::Completed);
+        // A duplicate terminal callback is safe and returns the same state.
+        let replay = registry
+            .finish(RunFinish {
+                run_id: "run-1".into(),
+                runtime_revision: "runtime-1".into(),
+                status: "completed".into(),
+                reason: Some("late-replay".into()),
+            })
+            .await?;
+        assert_eq!(replay.state, RunState::Completed);
+        assert_eq!(replay.reason.as_deref(), Some("model-complete"));
+        assert!(
+            registry
+                .heartbeat(RunHeartbeat {
+                    run_id: "run-1".into(),
+                    runtime_revision: "runtime-1".into(),
+                })
+                .await
+                .is_err()
+        );
+        assert!(
+            registry
+                .finish(RunFinish {
+                    run_id: "run-1".into(),
+                    runtime_revision: "runtime-1".into(),
+                    status: "unknown".into(),
+                    reason: None,
+                })
+                .await
+                .is_err()
+        );
         Ok(())
     }
 

@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -46,10 +47,10 @@ try {
   const sdk = join(stage, "bridges/sdk-node");
   const source = join(root, "bridges/sdk-node");
   await mkdir(sdk, { recursive: true });
-  for (const file of await readdir(source)) {
-    if (/\.(mjs|yml)$|^package(-lock)?\.json$/.test(file))
+  await cp(join(source, "dist"), join(sdk, "dist"), { recursive: true });
+  for (const file of await readdir(source))
+    if (/\.yml$|^package(-lock)?\.json$/.test(file))
       await copyFile(join(source, file), join(sdk, file));
-  }
   const read = async (file) => JSON.parse(await readFile(file, "utf8"));
   const hostBindings = resolve(
     process.env.KERNEL_HOST_DIR || join(root, "bindings/host"),
@@ -63,14 +64,9 @@ try {
     throw Error("KERNEL_HOST_DIR must match the Kernel host package");
   const hostDir = join(stage, "bindings/host");
   await mkdir(hostDir, { recursive: true });
-  for (const name of [
-    "kernel-policy.wasm",
-    "rust-policy.mjs",
-    "tool-policy.mjs",
-    "store-values.mjs",
-  ])
-    await copyFile(join(hostBindings, name), join(hostDir, name));
-  verifySdkPolicy(await import(pathToFileURL(join(hostDir, "rust-policy.mjs"))), { claude: true, dsh: true });
+  await cp(join(hostBindings, "dist"), join(hostDir, "dist"), { recursive: true });
+  await cp(join(hostBindings, "package.json"), join(hostDir, "package.json"));
+  verifySdkPolicy(await import(pathToFileURL(join(hostDir, "dist/rust-policy.mjs"))), { claude: true, dsh: true });
   const versions = (await read(join(sdk, "package.json"))).dependencies;
   const codexVersion = (
     await read(join(root, "bridges/codex-cli/package.json"))
@@ -141,8 +137,8 @@ try {
       "--input-type=module",
       "-e",
       [
-        'import "./bridges/sdk-node/dsh.mjs";',
-        'import "./bridges/sdk-node/claude.mjs";',
+        'import "./bridges/sdk-node/dist/dsh/dsh.mjs";',
+        'import "./bridges/sdk-node/dist/claude.mjs";',
       ].join("\n"),
     ],
     { cwd: stage, stdio: "inherit" },

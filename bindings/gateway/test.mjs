@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -40,9 +40,12 @@ test("an external application can load the declared runtime files alone", async 
   const manifest = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8"));
   const install = join(root, "node_modules", manifest.name);
   mkdirSync(install, { recursive: true });
-  const runtime = manifest.files.filter((name) => /\.(mjs|wasm)$/.test(name));
-  for (const name of ["package.json", ...runtime]) {
-    copyFileSync(new URL(name, import.meta.url), join(install, name));
+  for (const name of ["package.json", ...manifest.files]) {
+    const source = new URL(name + (name === "dist" ? "/" : ""), import.meta.url);
+    const destination = join(install, name);
+    if (name === "dist") cpSync(source, destination, { recursive: true });
+    else if (name === "package.json" || /\.(mjs|wasm|d\.ts)$/.test(name))
+      copyFileSync(source, destination);
   }
   const entry = join(root, "app.mjs");
   writeFileSync(

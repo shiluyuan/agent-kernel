@@ -1,4 +1,4 @@
-import { validToolReply, toolReplyStatuses } from "../contracts.generated.mjs";
+import { validToolReply, toolReplyStatuses } from "./contracts.generated.mjs";
 import { interruptible } from "./receipt-policy.mjs";
 import { toolPayload } from "./results-data.mjs";
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { createKernelClient, createRuntimePool } from "../bindings/node/index.mjs";
+import { createKernelClient, createRuntimePool } from "../bindings/node/dist/index.mjs";
 
 async function fixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "kernel-rust-timeout-"));

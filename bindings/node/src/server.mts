@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import { preflight } from "./runtime-connection.mjs";
+import { preflight } from "./runtime/runtime-connection.mjs";
 import { createKernelClient } from "./client.mjs";
 import { kernelServer } from "./kernel-server.mjs";
-import { createRuntimeManager as createRuntimeManagerImpl } from "./runtime-manager.mjs";
-export { createRuntimeProfile, runtimeProfileOptions } from "./runtime-profile.mjs";
-export { createRuntimePool } from "./runtime-pool.mjs";
-export { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
+import { createRuntimeManager as createRuntimeManagerImpl } from "./runtime/runtime-manager.mjs";
+export { createRuntimeProfile, runtimeProfileOptions } from "./runtime/runtime-profile.mjs";
+export { createRuntimePool } from "./runtime/runtime-pool.mjs";
+export { createRuntimeSupervisorPool } from "./runtime/runtime-supervisor.mjs";
 
 /** One Rust scheduler per immutable owner, route and credential revision. */
 export function createKernelServer(options) {

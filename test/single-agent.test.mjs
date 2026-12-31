@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openSingleAgent, recallRanker } from "../bindings/host/index.mjs";
-import { createSessionContext } from "../bindings/node/index.mjs";
+import { openSingleAgent, recallRanker } from "../bindings/host/dist/index.mjs";
+import { createSessionContext } from "../bindings/node/dist/index.mjs";
 
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), "one-"));
@@ -144,11 +144,11 @@ import {
   openGoChat,
   sessionHeaders,
   isMemoryCandidate,
-} from "../bindings/host/index.mjs";
+} from "../bindings/host/dist/index.mjs";
 import {
   createProviderCircuit,
   classifyProviderFailure,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 test("Go session routing, one request per turn, bounded service errors and persisted cooldown", async (t) => {
   const { agent, open } = setup(t);
   const baseUrl = "https://opencode.ai/inference/go/openai/v1";

@@ -2,10 +2,14 @@ import { addAbortListener } from "node:events";
 
 // Do not enter a queued callback after revocation. Promise.race also observes
 // a rejection that arrives after cancellation, even if the callback ignores it.
-export async function interruptible(signal, invoke, reason = () => signal.reason) {
+export async function interruptible<T>(
+  signal: AbortSignal | undefined | null,
+  invoke: () => T | PromiseLike<T>,
+  reason: () => unknown = () => signal?.reason,
+): Promise<T> {
   if (!signal) return invoke();
   if (signal.aborted) throw reason();
-  const cancelled = Promise.withResolvers();
+  const cancelled = Promise.withResolvers<never>();
   const listener = addAbortListener(signal, () => cancelled.reject(reason()));
   try {
     const pending = Promise.resolve().then(() => {

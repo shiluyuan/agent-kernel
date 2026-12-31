@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createKernelTelemetry } from "../bindings/node/index.mjs";
+import { createKernelTelemetry } from "../bindings/node/dist/index.mjs";
 import { setup, until } from "./support/worker.mjs";
 
 const start = (toolCallId, data = {}) => ({

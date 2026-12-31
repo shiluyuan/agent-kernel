@@ -11,12 +11,12 @@ import {
   createKernelClient,
   createKernelServer,
   createRuntimePool,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 import {
   executionTimeoutSeconds,
   serverChannelReserve,
   serverLimits,
-} from "../bindings/node/protocol.generated.mjs";
+} from "../bindings/node/dist/protocol.generated.mjs";
 
 
 const binary = resolve(process.env.KERNEL_BIN ?? "target/release/agent-kernel");

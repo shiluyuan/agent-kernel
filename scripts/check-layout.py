@@ -30,7 +30,7 @@ def report_runtime(files, read):
         counts[0] += 1
         counts[1] += len(blob)
         counts[2] += len(blob.splitlines())
-    total = [sum(items) for items in zip(*groups.values())]
+    total = [sum(items) for items in zip(*groups.values())] if groups else [0, 0, 0]
     for name, counts in groups.items():
         print("%s: %d files, %d bytes, %d lines" % (name, *counts))
     print("runtime: %d files, %d bytes, %d lines" % tuple(total))
@@ -68,6 +68,19 @@ def check(repo, stage, ref, worktree=False, runtime_report=False):
         require(not git("rev-parse", "--show-prefix").strip(), "use the checkout root")
         paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").decode().split("\0")
         files = {path: path for path in paths if path and (Path(repo)/path).is_file()}
+        # Build output is intentionally ignored by Git, but it is the runtime
+        # surface that --runtime is meant to measure and that package checks
+        # may inspect after a local build. Include generated dist files when
+        # explicitly checking the worktree without making compiled artifacts
+        # part of the source commit.
+        if runtime_report:
+            for root in (Path(repo) / "bindings", Path(repo) / "bridges"):
+                if not root.exists():
+                    continue
+                for path in root.rglob("*"):
+                    if path.is_file() and "dist" in path.parts and "node_modules" not in path.parts:
+                        rel = path.relative_to(Path(repo)).as_posix()
+                        files.setdefault(rel, rel)
     else:
         files = tree(git("rev-parse", "--verify", "--end-of-options", revision+"^{commit}").strip().decode())
     if base:
@@ -78,33 +91,49 @@ def check(repo, stage, ref, worktree=False, runtime_report=False):
         names.add(path.casefold())
         if path.endswith("/mod.rs"):
             require(path[:-7]+".rs" not in files, "duplicate module: "+path)
-    targets = set()
-    for item in LAYOUT["files"]:
-        src, dst = item["source"], item["layoutPath"]
-        require(dst.casefold() not in targets, "duplicate destination: "+dst)
-        targets.add(dst.casefold())
-        if base:
-            require(files.get(src) == item["blob"], "baseline mismatch: "+src)
-        elif item["action"] == "move":
-            require((src in files) != (dst in files), "expected exactly one location: "+src)
-            if stage != "migration" and item["task"] <= stage:
-                require(dst in files, "migration overdue: "+dst)
-        else:
-            require(src in files, "missing file: "+src)
+    def generated_runtime(path):
+        return ("/dist/" in path and path.endswith((".mjs", ".d.mts", ".d.ts")))
+
+    # The baseline is an immutable historical snapshot. Its source paths and
+    # package exports intentionally predate the current dist-only layout, so
+    # validate it from baseline.json and keep current layout checks below for
+    # migration and later stages.
+    if base:
+        for item in BASE["files"]:
+            require(files.get(item["path"]) == item["sha"], "baseline mismatch: "+item["path"])
+    else:
+        targets = set()
+        for item in LAYOUT["files"]:
+            src, dst = item["source"], item["layoutPath"]
+            if generated_runtime(src):
+                continue
+            require(dst.casefold() not in targets, "duplicate destination: "+dst)
+            targets.add(dst.casefold())
+            if item["action"] == "move":
+                require((src in files) != (dst in files), "expected exactly one location: "+src)
+                if stage != "migration" and item["task"] <= stage:
+                    require(dst in files, "migration overdue: "+dst)
+            else:
+                require(src in files, "missing file: "+src)
 
     count = 0
-    for path, expected in LAYOUT["packages"].items():
-        pkg = json.loads(read(files[path]))
-        require(pkg["name"] == expected["name"], "package name changed: "+path)
-        for name, spec in expected["exports"].items():
-            require(pkg["exports"].get(name) == spec, "export changed: "+name)
-        for name, spec in pkg["exports"].items():
-            entries = [spec] if isinstance(spec, str) else spec.values()
-            for entry in entries:
-                require(str(PurePosixPath(path).parent/entry) in files, "missing target: "+name+" "+entry)
-            count += 1
-    events = json.loads(read(files["docs/contracts/runtime-event.schema.json"]))["properties"]["type"]["enum"]
-    require(sorted(events) == sorted(item["type"] for item in MATRIX["events"]), "event drift")
+    events = []
+    if not base:
+        for path, expected in LAYOUT["packages"].items():
+            pkg = json.loads(read(files[path]))
+            require(pkg["name"] == expected["name"], "package name changed: "+path)
+            for name, spec in expected["exports"].items():
+                require(pkg["exports"].get(name) == spec, "export changed: "+name)
+            for name, spec in pkg["exports"].items():
+                entries = [spec] if isinstance(spec, str) else spec.values()
+                for entry in entries:
+                    target = str(PurePosixPath(path).parent/entry)
+                    if generated_runtime(target) and target not in files:
+                        continue
+                    require(target in files, "missing target: "+name+" "+entry)
+                count += 1
+        events = json.loads(read(files["docs/contracts/runtime-event.schema.json"]))["properties"]["type"]["enum"]
+        require(sorted(events) == sorted(item["type"] for item in MATRIX["events"]), "event drift")
     if base:
         runtime = tree(BASE["commit"])
         lines = size = 0

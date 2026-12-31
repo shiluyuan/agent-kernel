@@ -150,7 +150,7 @@ npm run start:configured
 
 ## 多会话与后台任务
 
-把登录和数据访问放在产品服务中，按一次执行创建一个 `createKernelClient`。可以复用服务、会话记录和模型路由配置。不要把同一个 worker 分给并行回复。下表中的产品标识由宿主维护，传给 Kernel 的字段见 [Execution 类型](../bindings/node/index.d.ts)。
+把登录和数据访问放在产品服务中，按一次执行创建一个 `createKernelClient`。可以复用服务、会话记录和模型路由配置。不要把同一个 worker 分给并行回复。下表中的产品标识由宿主维护，传给 Kernel 的字段见 [Execution 类型](../bindings/node/dist/index.d.ts)。
 
 | 场景 | 宿主保存什么 | 如何避免串话 |
 | --- | --- | --- |

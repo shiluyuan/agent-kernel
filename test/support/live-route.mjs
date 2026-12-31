@@ -122,7 +122,7 @@ export async function liveRuntime(
       backend,
       root,
       { token: relay.token, origin, model },
-      join(repo, "bridges/sdk-node/bridge.mjs"),
+      join(repo, "bridges/sdk-node/dist/bridge.mjs"),
       cli,
     );
     return { program, cwd, origin, converted, close };

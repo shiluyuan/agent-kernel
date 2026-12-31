@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { questionKinds } from "../contracts.generated.mjs";
+import { questionKinds } from "./contracts.generated.mjs";
 import { decide, policy } from "./rust-policy.mjs";
 import { fail } from "./storage/store-values.mjs";
 

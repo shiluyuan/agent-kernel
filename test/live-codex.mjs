@@ -1,5 +1,5 @@
 // Explicit opt-in. Each scenario starts a real model request against the configured Codex account.
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";

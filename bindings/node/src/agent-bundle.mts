@@ -1,7 +1,7 @@
-import { checked, freezeDeep, wire } from "./runtime-connection.mjs";
+import { checked, freezeDeep, wire } from "./runtime/runtime-connection.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
 import { checkResourceRefs, normalizeResources } from "./resource-manager.mjs";
-import { assemble, createRuntimeProfile } from "./runtime-profile.mjs";
+import { assemble, createRuntimeProfile } from "./runtime/runtime-profile.mjs";
 
 export function validateAgentBundle(bundle) {
   const normalized = assemble("bundle", bundle);

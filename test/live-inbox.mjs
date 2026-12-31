@@ -8,8 +8,8 @@ import {
   createAgentHost,
   createWorkspaceService,
   openSqliteStore,
-} from "../bindings/host/index.mjs";
-import { createKernelClient } from "../bindings/node/index.mjs";
+} from "../bindings/host/dist/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const { KERNEL_LIVE_CONFIG: config, KERNEL_MODEL: model } = process.env;
 const backend = process.argv[2] ?? "dsh";

@@ -12,8 +12,8 @@ import {
   openSqliteStore,
   createToolHandler,
   createHostApi,
-} from "../bindings/host/index.mjs";
-import { createKernelClient } from "../bindings/node/index.mjs";
+} from "../bindings/host/dist/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 const a = { ownerId: "one", sessionId: "room" };
 const b = { ownerId: "two", sessionId: "room" };

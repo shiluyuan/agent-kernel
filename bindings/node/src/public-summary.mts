@@ -1,5 +1,5 @@
 import { bindSource, dataString, eventFacts, validateSource } from "./event-scope.mjs";
-import { isRecord, wire } from "./runtime-connection.mjs";
+import { isRecord, wire } from "./runtime/runtime-connection.mjs";
 import { createDecider } from "./rust-policy.mjs";
 
 // Keep native thinking, tool arguments, accessors and extra payload keys

@@ -107,7 +107,7 @@ SDK 和 Codex CLI 分别使用 `bridges/sdk-node`、`bridges/codex-cli` 的 npm 
 ## 配置约定
 
 - 为每个账号分配独立、可写的引擎目录。Codex 使用 `CODEX_HOME`，DSH 使用 `DSH_HOME`，Claude 使用专用 `HOME` 或 `CLAUDE_CONFIG_DIR`。宿主关联工作区、引擎、账号和原生 session ID 后允许续接。
-- DSH、Claude 后端的 `command` 是 Node 的绝对路径，`args` 为仓库中 `bridges/sdk-node/bridge.mjs` 的绝对路径。通过 `inheritEnv` 显式传递 PATH、HOME 和需要的变量。针对特定凭据可用顶级 `credentials` 表、策略允许的名字及请求中的 `credentialRef`。DSH 的 `DSH_BASE_URL` 与 Claude 的 `ANTHROPIC_BASE_URL` 均由部署者配置。
+- DSH、Claude 后端的 `command` 是 Node 的绝对路径，`args` 为仓库中 `bridges/sdk-node/dist/bridge.mjs` 的绝对路径。通过 `inheritEnv` 显式传递 PATH、HOME 和需要的变量。针对特定凭据可用顶级 `credentials` 表、策略允许的名字及请求中的 `credentialRef`。DSH 的 `DSH_BASE_URL` 与 Claude 的 `ANTHROPIC_BASE_URL` 均由部署者配置。
 - MCP 描述使用 stdio 的 `command,args,env` 或 HTTP/SSE 的 `url,headers`。服务器按名写入策略的 `mcpServers`，工具定义声明 `mcpServer`。Kernel 将描述转换为引擎所需字段。ACP 交付完整服务器，必须为该服务器配置经管理员核实的 `exportedTools`；本次允许的工具集合须完全一致。需要细粒度授权时由宿主管理的 MCP 服务验证每次调用。
 - 生产宿主在同一事务内写入事实、投影、回执和游标，再 ACK。进程内保留最近 2048 个事件和约 8 MiB 重放窗口。若历史已被清除，宿主从持久库恢复。遇到无法核实的外部副作用记录为 unknown 并核对。
 - Linux worker 管理原生子进程组，收到 EOF、SIGTERM、取消或超时后执行终止与回收。对可能脱离进程组的第三方程序，部署者应使用独立容器或 cgroup 作为资源边界。机器掉电或 worker 被 SIGKILL 后，宿主按已确认的进程身份和原生会话核对，恢复结果保留 interrupted。

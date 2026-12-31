@@ -84,7 +84,7 @@ for (const [i, manifest] of packages.entries()) {
   const bundled = new Map();
   for (const feature of Object.keys(policyLayout[binding])) {
     const file = feature + "-policy.wasm";
-    const bytes = execFileSync("tar", ["-xOzf", path, "package/" + file], { maxBuffer: 16 << 20 });
+    const bytes = execFileSync("tar", ["-xOzf", path, "package/dist/" + file], { maxBuffer: 16 << 20 });
     const wasm = new WebAssembly.Module(bytes);
     assert.deepEqual(WebAssembly.Module.imports(wasm), []);
     checkPolicy(binding, feature, new WebAssembly.Instance(wasm).exports);
@@ -134,11 +134,11 @@ if (joint) {
     "Missing Rust runtime supervisor host",
   );
   for (const entry of [
-    "bindings/node/runtime/runtime-connection.mjs",
-    "bindings/node/runtime/runtime-pool.mjs",
-    "bindings/node/runtime/runtime-supervisor.mjs",
-    "bindings/host/storage/store.mjs",
-    "bindings/host/storage/store-sql.mjs",
+    "bindings/node/dist/runtime/runtime-connection.mjs",
+    "bindings/node/dist/runtime/runtime-pool.mjs",
+    "bindings/node/dist/runtime/runtime-supervisor.mjs",
+    "bindings/host/dist/storage/store.mjs",
+    "bindings/host/dist/storage/store-sql.mjs",
   ]) {
     assert(archiveEntries.has(prefix + "/" + entry), "Missing " + entry);
   }
@@ -147,7 +147,7 @@ if (joint) {
   assert.deepEqual(read("bindings/host/package.json"), packages[1]);
   for (const [i, dir] of directories.entries()) {
     for (const [file, expectedBytes] of policies[i]) {
-      const asset = prefix + "/" + dir + "/" + file;
+      const asset = prefix + "/" + dir + "/dist/" + file;
       const bytes = execFileSync("tar", ["-xOzf", path, asset], { maxBuffer: 16 << 20 });
       assert.ok(bytes.equals(expectedBytes), "Mismatched " + asset);
     }

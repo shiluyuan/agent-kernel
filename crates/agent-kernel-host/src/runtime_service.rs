@@ -17,7 +17,7 @@ use std::{
     path::Path,
     sync::{
         Arc, OnceLock, Weak,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -131,6 +131,11 @@ pub struct RuntimeService {
     profile_active: std::sync::Mutex<HashMap<String, usize>>,
     idle_after: Duration,
     idle_reaped: AtomicUsize,
+    queue_waited: AtomicUsize,
+    queue_total_wait_ms: AtomicU64,
+    queue_max_wait_ms: AtomicU64,
+    queue_timeouts: AtomicUsize,
+    queue_overflows: AtomicUsize,
     self_ref: OnceLock<Weak<RuntimeService>>,
 }
 
@@ -192,6 +197,11 @@ impl RuntimeService {
             profile_active: std::sync::Mutex::new(HashMap::new()),
             idle_after,
             idle_reaped: AtomicUsize::new(0),
+            queue_waited: AtomicUsize::new(0),
+            queue_total_wait_ms: AtomicU64::new(0),
+            queue_max_wait_ms: AtomicU64::new(0),
+            queue_timeouts: AtomicUsize::new(0),
+            queue_overflows: AtomicUsize::new(0),
             self_ref: OnceLock::new(),
         });
         // Keep the public API usable through either `Arc<RuntimeService>` or
@@ -612,8 +622,71 @@ impl RuntimeService {
                 "idleReaped".into(),
                 json!(self.idle_reaped.load(Ordering::Acquire)),
             );
+            object.insert(
+                "queue".into(),
+                json!({
+                    "waited": self.queue_waited.load(Ordering::Acquire),
+                    "totalWaitMs": self.queue_total_wait_ms.load(Ordering::Acquire),
+                    "maxWaitMs": self.queue_max_wait_ms.load(Ordering::Acquire),
+                    "timeouts": self.queue_timeouts.load(Ordering::Acquire),
+                    "overflows": self.queue_overflows.load(Ordering::Acquire),
+                }),
+            );
         }
         value
+    }
+
+    /// Record the terminal admission evidence emitted by a Worker.  Queue
+    /// metrics belong to the Host because this is the only process that sees
+    /// every multiplexed lane, including lanes that are denied before a
+    /// provider process starts.  The method is idempotent at the transport
+    /// layer because each lane emits at most one `run.closed` frame.
+    pub fn record_queue_event(&self, frame: &Value) {
+        let Some(event) = frame
+            .get("params")
+            .filter(|_| frame.get("method").and_then(Value::as_str) == Some("runtime.event"))
+        else {
+            return;
+        };
+        if event.get("type").and_then(Value::as_str) != Some("run.closed") {
+            return;
+        }
+        let Some(admission) = event
+            .get("data")
+            .and_then(|data| data.get("admission"))
+            .and_then(Value::as_object)
+        else {
+            return;
+        };
+        let wait_ms = admission
+            .get("waitMs")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if wait_ms > 0 {
+            self.queue_waited.fetch_add(1, Ordering::AcqRel);
+            self.queue_total_wait_ms.fetch_add(wait_ms, Ordering::AcqRel);
+            let mut current = self.queue_max_wait_ms.load(Ordering::Acquire);
+            while wait_ms > current {
+                match self.queue_max_wait_ms.compare_exchange_weak(
+                    current,
+                    wait_ms,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => break,
+                    Err(next) => current = next,
+                }
+            }
+        }
+        match admission.get("reason").and_then(Value::as_str) {
+            Some("timeout") => {
+                self.queue_timeouts.fetch_add(1, Ordering::AcqRel);
+            }
+            Some("overflow") => {
+                self.queue_overflows.fetch_add(1, Ordering::AcqRel);
+            }
+            _ => {}
+        }
     }
 
     pub async fn worker_stats(&self) -> Result<Option<Value>> {
@@ -805,6 +878,34 @@ mod tests {
         service.release_runtime(&next).await?;
         service.release_runtime(&other).await?;
         assert_eq!(service.stats()["activeSlots"], 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn queue_metrics_are_reduced_from_terminal_worker_evidence() -> Result<()> {
+        let service = RuntimeService::open(SqliteStore::open(":memory:").await?, 4, 1).await?;
+        service.record_queue_event(&json!({
+            "method": "runtime.event",
+            "params": {
+                "type": "run.closed",
+                "data": {"admission": {"reason": "timeout", "waitMs": 42}}
+            }
+        }));
+        service.record_queue_event(&json!({
+            "method": "runtime.event",
+            "params": {
+                "type": "run.closed",
+                "data": {"admission": {"reason": "overflow", "waitMs": 0}}
+            }
+        }));
+        // Non-terminal and malformed frames must not affect queue metrics.
+        service.record_queue_event(&json!({"method": "runtime.event", "params": {"type": "run.input_accepted"}}));
+        let stats = service.stats();
+        assert_eq!(stats["queue"]["waited"], 1);
+        assert_eq!(stats["queue"]["totalWaitMs"], 42);
+        assert_eq!(stats["queue"]["maxWaitMs"], 42);
+        assert_eq!(stats["queue"]["timeouts"], 1);
+        assert_eq!(stats["queue"]["overflows"], 1);
         Ok(())
     }
 }

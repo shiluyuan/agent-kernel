@@ -11,18 +11,16 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./index.mjs"
+      "import": "./dist/index.mjs"
     },
     "./levels": {
       "types": "./levels.d.ts",
-      "import": "./levels.mjs"
+      "import": "./dist/levels.mjs"
     }
   },
   "files": [
-    "index.mjs",
-    "exchange.mjs",
+    "dist",
     "index.d.ts",
-    "levels.mjs",
     "levels.d.ts",
     "gateway.wasm",
     "LICENSE",
@@ -30,7 +28,8 @@
   ],
   "scripts": {
     "prepack": "node -e \"require('node:fs').accessSync('gateway.wasm')\"",
-    "build": "node ../../scripts/build-gateway.mjs",
-    "test": "node --test test.mjs"
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json && node ../../scripts/build-gateway.mjs",
+    "test": "node --test test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   }
 }

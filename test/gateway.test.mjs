@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import test from "node:test";
-import { createGateway } from "../bindings/gateway/index.mjs";
+import { createGateway } from "../bindings/gateway/dist/index.mjs";
 
 const binary =
   process.env.KERNEL_BIN ?? resolve(import.meta.dirname, "../target/release/agent-kernel");

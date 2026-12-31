@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeUserContext } from "../bindings/node/index.mjs";
+import { summarizeUserContext } from "../bindings/node/dist/index.mjs";
 
 const user = (id, text) => ({ id, kind: "user", text });
 const update = (previous, ...sources) =>

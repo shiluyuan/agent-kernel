@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { builtinDrivers, createKernelClient } from "../bindings/node/index.mjs";
+import { builtinDrivers, createKernelClient } from "../bindings/node/dist/index.mjs";
 import { until } from "./support/worker.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));

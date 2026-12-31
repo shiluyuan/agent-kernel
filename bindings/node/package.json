@@ -12,131 +12,81 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./index.mjs"
+      "import": "./dist/index.mjs"
     },
     "./client": {
       "types": "./client.d.ts",
-      "import": "./client.mjs"
+      "import": "./dist/client.mjs"
     },
     "./core": {
       "types": "./core.d.ts",
-      "import": "./core.mjs"
+      "import": "./dist/core.mjs"
     },
     "./server": {
       "types": "./server.d.ts",
-      "import": "./server.mjs"
+      "import": "./dist/server.mjs"
     },
     "./runtime-supervisor": {
       "types": "./server.d.ts",
-      "import": "./runtime-supervisor.mjs"
+      "import": "./dist/runtime/runtime-supervisor.mjs"
     },
     "./provider": {
       "types": "./provider.d.ts",
-      "import": "./provider.mjs"
+      "import": "./dist/provider.mjs"
     },
     "./workflow": {
       "types": "./workflow.d.ts",
-      "import": "./workflow.mjs"
+      "import": "./dist/workflow.mjs"
     },
     "./telemetry": {
       "types": "./telemetry.d.ts",
-      "import": "./telemetry.mjs"
+      "import": "./dist/telemetry.mjs"
     },
     "./context": {
       "types": "./context.d.ts",
-      "import": "./context.mjs"
+      "import": "./dist/context.mjs"
     },
     "./local-mcp": {
       "types": "./local-mcp/index.d.ts",
-      "import": "./local-mcp/index.mjs"
+      "import": "./dist/local-mcp/index.mjs"
     },
     "./task-context": {
       "types": "./task-context/index.d.ts",
-      "import": "./task-context/index.mjs"
+      "import": "./dist/task-context/index.mjs"
     },
     "./evidence-gates": {
       "types": "./evidence-gates.d.ts",
-      "import": "./evidence-gates.mjs"
+      "import": "./dist/evidence-gates.mjs"
     },
     "./public-summary": {
       "types": "./public-summary.d.ts",
-      "import": "./public-summary.mjs"
+      "import": "./dist/public-summary.mjs"
     },
     "./managed": {
       "types": "./managed/index.d.ts",
-      "import": "./managed/index.mjs"
+      "import": "./dist/managed/index.mjs"
     },
     "./run-registry": {
       "types": "./run-registry.d.ts",
-      "import": "./run-registry.mjs"
+      "import": "./dist/run-registry.mjs"
     },
     "./process-recorder": {
       "types": "./process-recorder.d.ts",
-      "import": "./process-recorder.mjs"
+      "import": "./dist/process-recorder.mjs"
     }
   },
   "engines": {
     "node": ">=24.9.0"
   },
   "files": [
-    "index.mjs",
-    "core.mjs",
-    "core.d.ts",
-    "client.mjs",
-    "client.d.ts",
-    "server.mjs",
-    "server.d.ts",
-    "runtime-binding.mjs",
-    "runtime-connection.mjs",
-    "provider-policy.wasm",
-    "workflow-policy.wasm",
-    "rust-policy.mjs",
-    "host-callback.mjs",
-    "history-text.mjs",
-    "kernel-policy.wasm",
-    "event-scope.mjs",
-    "worker-frames.mjs",
-    "kernel-server.mjs",
-    "runtime-pool.mjs",
-    "runtime-supervisor.mjs",
-    "runtime-manager.mjs",
-    "runtime-profile.mjs",
-    "agent-bundle.mjs",
-    "canonical-json.mjs",
-    "capability-registry.mjs",
-    "resource-manager.mjs",
-    "driver-spi.mjs",
-    "protocol.generated.mjs",
-    "protocol.generated.d.ts",
-    "mcp-snapshot.mjs",
-    "runtime-route.mjs",
-    "host-tool.mjs",
-    "index.d.ts",
-    "workflow.mjs",
-    "workflow-plan.mjs",
-    "workflow.d.ts",
-    "context.mjs",
-    "context-store.mjs",
-    "context.d.ts",
-    "task-context",
+    "dist",
+    "*.d.ts",
     "local-mcp",
     "managed",
-    "runtime",
-    "run-registry.mjs",
-    "run-registry.d.ts",
-    "run-registry.d.mts",
-    "telemetry.mjs",
-    "process-recorder.mjs",
-    "portable-transcript.mjs",
-    "evidence-gates.mjs",
-    "evidence-gates.d.ts",
-    "process-recorder.d.ts",
-    "provider.mjs",
-    "public-summary.mjs",
-    "public-summary.d.ts",
-    "provider.d.ts",
-    "telemetry.d.ts",
-    "dist"
+    "task-context",
+    "protocol.generated.d.ts",
+    "README.md",
+    "LICENSE"
   ],
   "license": "MIT",
   "publishConfig": {
@@ -144,7 +94,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json --noCheck && node scripts_copy_dist_resources.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json --noCheck && node dist/scripts_copy_dist_resources.mjs && cd ../.. && node scripts/generate-protocol.mjs --node-only && python3 scripts/generate-managed-types.py",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:core": "tsc -p tsconfig.core.json",
     "check": "npm run build && npm run typecheck:core"

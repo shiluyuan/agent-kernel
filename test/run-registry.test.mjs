@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
-import { createRunRegistry } from "../bindings/node/run-registry.mjs";
+import { createRunRegistry } from "../bindings/node/dist/run-registry.mjs";
 
 const binary = process.env.AGENT_KERNEL_HOST || "agent-kernel-host";
 let available = Boolean(process.env.AGENT_KERNEL_HOST);

@@ -1,7 +1,7 @@
-import { controller } from "./runtime-connection.mjs";
+import { controller } from "./runtime/runtime-connection.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
 import { randomUUID } from "node:crypto";
-import { assemble } from "./runtime-profile.mjs";
+import { assemble } from "./runtime/runtime-profile.mjs";
 
 const secretPattern = /(?:api[_-]?key|authorization|credential|password|secret|token|sk-[a-z0-9])/i;
 

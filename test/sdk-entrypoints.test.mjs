@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 test("single-turn SDK and Host core do not evaluate optional subsystems", async () => {
@@ -12,11 +12,11 @@ test("single-turn SDK and Host core do not evaluate optional subsystems", async 
     },
   });
   try {
-    const client = await import("../bindings/node/client.mjs");
+    const client = await import("../bindings/node/dist/client.mjs");
     assert.equal(typeof client.createKernelClient, "function");
     assert.ok(loaded.length <= 8, loaded.join("\n"));
     loaded.length = 0;
-    const host = await import("../bindings/host/core.mjs");
+    const host = await import("../bindings/host/dist/core.mjs");
     assert.equal(typeof host.createAgentHost, "function");
     assert.ok(loaded.length <= 11, loaded.join("\n"));
     assert.ok(!loaded.some(path => /workspace-service|store-sql|memory-bank/.test(path)));
@@ -29,7 +29,7 @@ test("subpath imports and root exports share function identities", async () => {
   for (const binding of ["node", "host"]) {
     const dir = new URL("../bindings/" + binding + "/", import.meta.url);
     const pkg = JSON.parse(readFileSync(new URL("package.json", dir)));
-    const root = await import(new URL("index.mjs", dir));
+    const root = await import(new URL("dist/index.mjs", dir));
     for (const [key, entry] of Object.entries(pkg.exports)) {
       if (key === ".") continue;
       const mod = await import(new URL(entry.import, dir));
@@ -45,13 +45,15 @@ test("the publisher and the runtime agree on every required Wasm export", async 
   for (const [binding, variants] of Object.entries(policyLayout)) {
     const manifest = new URL("../bindings/" + binding + "/package.json", import.meta.url);
     const { files } = JSON.parse(readFileSync(manifest, "utf8"));
+    const runtimeFiles = readdirSync(new URL("dist/", manifest));
     assert.deepEqual(
-      files.filter(file => file.endsWith("-policy.wasm")).sort(),
+      runtimeFiles.filter(file => file.endsWith("-policy.wasm")).sort(),
       Object.keys(variants).map(name => name + "-policy.wasm").sort(),
       binding + " must ship exactly the active policies, even in a dirty build directory",
     );
+    assert.ok(files.includes("dist"), binding + " must publish its dist runtime");
     for (const [name, { required }] of Object.entries(variants)) {
-      const path = new URL("../bindings/" + binding + "/" + name + "-policy.wasm", import.meta.url);
+      const path = new URL("../bindings/" + binding + "/dist/" + name + "-policy.wasm", import.meta.url);
       const module = new WebAssembly.Module(readFileSync(path));
       assert.deepEqual(WebAssembly.Module.imports(module), []);
       const api = new WebAssembly.Instance(module).exports;
@@ -61,7 +63,7 @@ test("the publisher and the runtime agree on every required Wasm export", async 
 });
 
 test("the Host policy owns runtime admission without a Node adapter", async () => {
-  const { createDecider } = await import("../bindings/host/rust-policy.mjs");
+  const { createDecider } = await import("../bindings/host/dist/rust-policy.mjs");
   const manager = createDecider("manager");
   assert.equal(manager("init", 1), null);
   const lease = manager("open", [
@@ -77,7 +79,7 @@ test("the Host policy owns runtime admission without a Node adapter", async () =
 
 test("paired Wasm profiles reject mismatches, duplicated roles and stale bodies", async () => {
   const { checkPolicy, pairedPolicies } = await import("../scripts/policy-layout.mjs");
-  const load = role => readFileSync(new URL("../bindings/" + role + "/kernel-policy.wasm", import.meta.url));
+  const load = role => readFileSync(new URL("../bindings/" + role + "/dist/kernel-policy.wasm", import.meta.url));
   const node = load("node"), host = load("host");
   assert.ok(pairedPolicies(node, host));
   assert.ok(!pairedPolicies(host, node));
@@ -97,7 +99,7 @@ test("paired Wasm profiles reject mismatches, duplicated roles and stale bodies"
 
 test("SDK preflight rejects a same-version Host without the selected adapter policy", async () => {
   const { verifySdkPolicy } = await import("../scripts/component-versions.mjs");
-  const current = await import("../bindings/host/rust-policy.mjs");
+  const current = await import("../bindings/host/dist/rust-policy.mjs");
   verifySdkPolicy(current, { claude: true, dsh: true });
   const old = {
     ...current,

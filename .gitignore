@@ -21,3 +21,4 @@ node_modules/
 /bindings/*/*.d.mts
 /bindings/*/**/*.d.mts
 !/bindings/node/run-registry.d.mts
+/bridges/sdk-node/dist/

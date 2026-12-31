@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCapabilityRegistry } from "../bindings/node/index.mjs";
+import { createCapabilityRegistry } from "../bindings/node/dist/index.mjs";
 
 function client() {
   return {

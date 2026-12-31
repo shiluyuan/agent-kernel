@@ -1,5 +1,5 @@
 {
-  "source": "bindings/node/portable-transcript.mjs; first five segments from test/runtime-manager.test.mjs",
+  "source": "bindings/node/dist/portable-transcript.mjs; first five segments from test/runtime-manager.test.mjs",
   "transcript": [
     {
       "kind": "message",

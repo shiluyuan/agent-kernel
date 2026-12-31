@@ -52,7 +52,7 @@ The distribution includes a Node host that stores events in SQLite. Copy it into
 
 ```sh
 unset KERNEL_MODEL KERNEL_RESUME KERNEL_JOURNAL
-sed 's|\.\./bindings/node/index\.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
+sed 's|\.\./bindings/node/dist/index\.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
 mkdir -p workspace
 node --input-type=module <<'JS'
 import { writeFile } from "node:fs/promises";

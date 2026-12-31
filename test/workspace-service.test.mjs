@@ -13,8 +13,8 @@ import {
   createAgentHost,
   openPostgresStore,
   openSqliteStore,
-} from "../bindings/host/index.mjs";
-import { createKernelClient } from "../bindings/node/index.mjs";
+} from "../bindings/host/dist/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 const alice = { ownerId: "stable", actorId: "alice" },
   bob = { ...alice, actorId: "bob" };
 async function eventually(pred) {
@@ -335,7 +335,7 @@ test("HTTP accepts no browser identity, unknown fields or unsupported file snaps
 });
 
 test("Authorization is rechecked before publishing SSE data and when a session grant is lost", async (t) => {
-  const { createHostApi } = await import("../bindings/host/index.mjs");
+  const { createHostApi } = await import("../bindings/host/dist/index.mjs");
   let valid = true;
   const fake = {
     sessions: async () => [{ sessionId: "allowed" }, { sessionId: "denied" }],

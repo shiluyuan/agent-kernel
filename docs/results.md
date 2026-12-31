@@ -1,6 +1,6 @@
 # 交付确认、结果版本与单轮分享
 
-适用于 `openSqliteStore` 和 `openPostgresStore`。服务端用 `store.results` 记账，浏览器只调用宿主已经授权的工作区方法。工作区开放哪些读取、分享和撤销操作，由接入方的身份与权限服务决定。接口类型见 [results.d.ts](../bindings/host/results.d.ts)。
+适用于 `openSqliteStore` 和 `openPostgresStore`。服务端用 `store.results` 记账，浏览器只调用宿主已经授权的工作区方法。工作区开放哪些读取、分享和撤销操作，由接入方的身份与权限服务决定。接口类型见 [results.d.ts](../bindings/host/dist/results.d.ts)。
 
 ## 分清执行结果和交付状态
 

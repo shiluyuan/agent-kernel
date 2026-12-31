@@ -51,8 +51,8 @@ const manager = createRuntimeManager({
 应用仍需把产品任务、Bot、审批、工具和产物保留在 Host 或 Ark。Supervisor 不读取产品登录态，也不替代业务数据库。下面给出由 Rust Host 提供能力的 Node facade 服务端工厂。把它放在仓库根目录，应用启动时创建一次。接入安装包时，改用对应版本的包名导入。
 
 ```js
-import { createRuntimePool, createKernelClient } from "./bindings/node/index.mjs"
-import { createAgentHost, openSqliteStore } from "./bindings/host/index.mjs"
+import { createRuntimePool, createKernelClient } from "./bindings/node/dist/index.mjs"
+import { createAgentHost, openSqliteStore } from "./bindings/host/dist/index.mjs"
 
 export async function openService({ database, binary, authorizeRoute }) {
   const store = await openSqliteStore(database)
@@ -143,7 +143,7 @@ const client = await createKernelClient({
 
 ## 调度与进程边界
 
-Host 的原生续接和 Node 进程池共用[模型与网关解析](../bindings/node/runtime-binding.mjs)。`modelRef` 和旧版 `model` 都能选择模型配置，显式 `providerRef` 优先于模型的默认网关。若 DSH 的程序或选中网关通过 `env`、`inheritEnv` 或 `credentialRef` 提供转向授权，Rust [复用策略](../src/policy/pool/route.rs)会将本次请求限制为 `ephemeral`。未选中的网关不影响复用模式。转向授权随执行轮换，账号凭据仍受续接指纹保护。
+Host 的原生续接和 Node 进程池共用[模型与网关解析](../bindings/node/dist/runtime/runtime-binding.mjs)。`modelRef` 和旧版 `model` 都能选择模型配置，显式 `providerRef` 优先于模型的默认网关。若 DSH 的程序或选中网关通过 `env`、`inheritEnv` 或 `credentialRef` 提供转向授权，Rust [复用策略](../src/policy/pool/route.rs)会将本次请求限制为 `ephemeral`。未选中的网关不影响复用模式。转向授权随执行轮换，账号凭据仍受续接指纹保护。
 
 Rust 常驻服务和多账号进程池共用[调度状态机](../src/policy/pool/state.rs)，统一处理候选队列、超时、会话独占、租约归还、最大使用次数、空闲过期和进程退出。[选槽逻辑](../src/policy/pool.rs)优先匹配同一账号的会话，原进程退出前不迁移。没有匹配项时，优先复用相同配置的空闲通道，池满时仅淘汰最久闲置的进程。进程退出通知和通道关闭通知可以乱序到达。
 

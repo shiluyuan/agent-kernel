@@ -1,4 +1,4 @@
-import { historyLimits } from "../protocol.generated.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
 
 // RPC lengths count Unicode scalar values. Avoid expanding typical short strings.
 export function historyText(value, field, max = historyLimits.contentChars, allowEmpty = false) {

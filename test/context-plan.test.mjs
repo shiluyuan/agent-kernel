@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createKernelServer, createSessionContext } from "../bindings/node/index.mjs";
+import { createKernelServer, createSessionContext } from "../bindings/node/dist/index.mjs";
 
 test("Rust worker plans warm resume, route replay and edited branches before launch", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "kernel-context-"));

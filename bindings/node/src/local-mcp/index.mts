@@ -1,4 +1,4 @@
-import { wire } from "../runtime-connection.mjs";
+import { wire } from "../runtime/runtime-connection.mjs";
 import { interruptible } from "../host-callback.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { createSessionContext, createContextStore } from "../bindings/node/context.mjs";
+import { createSessionContext, createContextStore } from "../bindings/node/dist/context.mjs";
 
 const scope = { tenantId: "t", subjectId: "me", sessionId: "s", workspaceRef: "w", policyRef: "p" };
 const spec = { sessionId: "s", workspaceRef: "w", policyRef: "p" };

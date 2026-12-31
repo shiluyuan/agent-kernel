@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { createWorkflow } from "../bindings/node/workflow.mjs";
+import { createWorkflow } from "../bindings/node/dist/workflow.mjs";
 
 // Generated with the pre-migration JS scheduler at d905cc6. Preserve byte-for-
 // byte operation identities across unordered DAGs, repeats and manual approval.

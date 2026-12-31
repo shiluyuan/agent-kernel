@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createWorkflow } from "../bindings/node/workflow.mjs";
+import { createWorkflow } from "../bindings/node/dist/workflow.mjs";
 
 const crashCode = 86;
 const checkpoint = db => JSON.parse(db.prepare("SELECT body FROM snapshot").get().body);

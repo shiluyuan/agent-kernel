@@ -4,7 +4,7 @@ import { digest, fail, id, number, scope } from "./storage/store-values.mjs";
 import { deliveryPlan } from "./results-data.mjs";
 import { checkDelivery } from "./results-tasks.mjs";
 import { readAnswer } from "./workspace-store.mjs";
-import { limit, visibility } from "./store-workspace-directory.mjs";
+import { limit, visibility } from "./storage/store-workspace-directory.mjs";
 import { allowed } from "./workspace-validation.mjs";
 
 export function validateRevision(p) {

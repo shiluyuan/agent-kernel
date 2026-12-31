@@ -20,5 +20,5 @@ export {
   createHarnessRegistry,
 } from "./driver-spi.mjs";
 export { createCapabilityRegistry } from "./capability-registry.mjs";
-export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
+export { createRouteMultiplexer, RuntimeRouteError } from "./runtime/runtime-route.mjs";
 export { createMcpCapabilitySnapshot, validateMcpCapabilitySnapshot } from "./mcp-snapshot.mjs";

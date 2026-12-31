@@ -3,7 +3,7 @@
 import {
   createKernelServer,
   createCanonicalEventLog,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -8,7 +8,7 @@ import {
   openAgentTurns,
   TurnConflict,
   createAgentPipeline,
-} from "../bindings/host/agent-turns.mjs";
+} from "../bindings/host/dist/agent-turns.mjs";
 
 const scope = {
     ownerId: "user",

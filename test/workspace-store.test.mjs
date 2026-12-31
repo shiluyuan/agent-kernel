@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
-import { openPostgresStore, openSqliteStore } from "../bindings/host/store.mjs";
+import { openPostgresStore, openSqliteStore } from "../bindings/host/dist/storage/store.mjs";
 
 const me = { ownerId: "org", actorId: "alex" };
 const here = { ...me, sessionId: "s" };

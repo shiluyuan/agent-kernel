@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { decide, newPolicy } from "./rust-policy.mjs";
-import { frame, gateway } from "../exchange.generated.mjs";
+import { frame, gateway } from "./exchange.generated.mjs";
 import { boundedBody } from "./workspace-validation.mjs";
 
 let contract;

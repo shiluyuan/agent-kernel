@@ -1,6 +1,6 @@
 # 代码位置与兼容性边界
 
-从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。本轮保留旧目录和入口。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
+从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。运行时适配层的可编辑实现位于 TypeScript `src/`，npm 入口指向构建后的 `dist/`。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
 
 | 关注点 | 所在位置 | 约束 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 | 应用能力 | [definition](../crates/agent-kernel-host/src/definition)、[app](../crates/agent-kernel-host/src/app)、[delegation](../crates/agent-kernel-host/src/delegation) | 非受信清单与受信绑定分离。profile、capability 控制权限，hooks 控制回调 |
 | 接入 | [本机服务](../crates/agent-kernel-host/src/service)、[HTTP](../crates/agent-kernel-host/src/http)、[TypeScript](../bindings/node/managed)、[Python](../bindings/python) | 客户端只负责通信、调用业务函数和显示结果。写入权在 Rust |
 | 协议 | [contracts](contracts)、[样例](examples) | Worker v1、托管 Host v1、模型网关与外部引擎各自协商。修改托管协议后运行 scripts/generate-managed-types.py |
-| 打包 | [Worker](../scripts/package-linux.sh)、[托管 Host](../scripts/package-managed.sh) | 保留原 npm 入口，新增 ./managed。独立托管包另有平台、组件清单和摘要 |
+| 打包 | [Worker](../scripts/package-linux.sh)、[托管 Host](../scripts/package-managed.sh) | npm 入口直接指向各包的 `dist/` 构建输出，并保留 ./managed。独立托管包另有平台、组件清单和摘要 |
 
 ## 如何核对
 
@@ -25,7 +25,7 @@ node scripts/generate-protocol.mjs --check
 python3 scripts/generate-managed-types.py --check
 ~~~
 
-基线提交为 5d3962e，清点 539 个路径。运行时文件与 24af9f4 再核对。迁移检查允许新入口，旧入口的路径和声明必须都还存在。L01、L02、L03 仅在对应目录移动完成后使用。它们逐阶段收紧路径检查，禁止同时出现同名模块与目录。要检查另一版本可指定 `--repo /path/to/checkout --ref commit`。使用 --worktree 可在提交之前核对修改和未忽略的新文件，包括新增入口的类型文件与模块。实际加载和执行行为另由编译、真实导入和安装测试检查。
+基线提交为 5d3962e，清点 539 个路径。运行时文件与 24af9f4 再核对。迁移检查验证 TypeScript 源布局和 `dist/` exports，构建输出可以在提交后生成，不要求把编译产物加入 Git。L01、L02、L03 仅在对应目录移动完成后使用。它们逐阶段收紧路径检查，禁止同时出现同名模块与目录。要检查另一版本可指定 `--repo /path/to/checkout --ref commit`。使用 --worktree 可在提交之前核对修改和构建输出。实际加载和执行行为另由编译、真实导入和安装测试检查。
 
 ## 回滚
 

@@ -77,14 +77,48 @@ def runtime():
     return "\n".join(lines) + "\n"
 
 
+def source_runtime():
+    """Generate the TypeScript source consumed by the Node build.
+
+    The generated source carries both the wire types and the runtime enum
+    values.  Keeping it beside the handwritten .mts files means a standalone
+    `build:node` never compiles a placeholder module or depends on an already
+    built dist directory.
+    """
+    lines = ["// " + HEADER]
+    for name, values in ENUMS.items():
+        lines += ["", f"export type {name} ="]
+        lines.extend(f'  | "{value}"' for value in values)
+        lines[-1] += ";"
+        lines.append(
+            f"export const {RUNTIME[name]}: readonly {name}[] = "
+            f"Object.freeze({json.dumps(values, indent=2)});"
+        )
+    models = {name: DEFS[key] for key, name in NAMES.items()}
+    actions = {obj["properties"]["type"]["const"].title() + "Action": obj for obj in DEFS["action"]["oneOf"]}
+    for name, obj in (models | actions).items():
+        if set(obj["required"]) != set(obj["properties"]) or obj["additionalProperties"] is not False:
+            raise ValueError(f"{name} needs a new optional or open field mapping")
+        lines += ["", f"export interface {name} {{"]
+        for key, rule in obj["properties"].items():
+            if not key.isidentifier():
+                raise ValueError(f"invalid property {key}")
+            lines.append(f"  readonly {key}: {field_type(rule, False)};")
+        lines.append("}")
+    union = " | ".join(actions)
+    lines += ["", f"export type Action = {union};"]
+    return "\n".join(lines) + "\n"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     for path, source in {
         "bindings/python/agent_kernel/_wire.py": generate(True),
-        "bindings/node/managed/wire.generated.d.mts": generate(False),
-        "bindings/node/managed/wire.generated.mjs": runtime(),
+        "bindings/node/src/managed/wire.generated.mts": source_runtime(),
+        "bindings/node/dist/managed/wire.generated.d.mts": generate(False),
+        "bindings/node/dist/managed/wire.generated.mjs": runtime(),
     }.items():
         file = ROOT / path
         if args.check:

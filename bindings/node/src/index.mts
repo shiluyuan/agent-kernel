@@ -1,6 +1,6 @@
 export * from "./client.mjs";
 export * from "./server.mjs";
-export { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
+export { createRuntimeSupervisorPool } from "./runtime/runtime-supervisor.mjs";
 export { createRunRegistry, createBotRuntime, RunRegistryError } from "./run-registry.mjs";
 export {
   exportAgentBundle,
@@ -30,7 +30,7 @@ export {
   createDriverRegistry,
   createHarnessRegistry,
 } from "./driver-spi.mjs";
-export { createRouteMultiplexer, RuntimeRouteError } from "./runtime-route.mjs";
+export { createRouteMultiplexer, RuntimeRouteError } from "./runtime/runtime-route.mjs";
 export * from "./workflow.mjs";
 export * from "./context.mjs";
 export * from "./task-context/index.mjs";

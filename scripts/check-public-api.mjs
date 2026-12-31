@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packages = ["bindings/node", "bindings/host", "bridges/sdk-node"];
+const packages = ["bindings/node", "bindings/host", "bridges/sdk-node", "bindings/gateway"];
 const relativeImport = /(?:from\s+|import\s*(?:\(\s*)?|export\s+(?:type\s+)?\{[^}]*\}\s+from\s+)["'](\.[^"']+)["']/g;
 
 function typeCandidates(file, specifier) {

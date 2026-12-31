@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveDecision } from "../bindings/host/decisions.mjs";
-import { validateDecision, validateTurn } from "../bindings/host/workspace-validation.mjs";
+import { resolveDecision } from "../bindings/host/dist/decisions.mjs";
+import { validateDecision, validateTurn } from "../bindings/host/dist/workspace-validation.mjs";
 
 const input = { runId: "run", requestId: "request", optionId: "allow", clientRequestId: "client" };
 const approval = { type: "approval.requested", runId: "run",

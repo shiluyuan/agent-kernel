@@ -9,7 +9,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   createHandoff,
   HandoffInterrupted,
-} from "../bridges/sdk-node/dsh-handoff.mjs";
+} from "../bridges/sdk-node/dist/dsh/dsh-handoff.mjs";
 
 async function fixture(t) {
   const home = await mkdtemp(join(tmpdir(), "handoff-"));
@@ -85,7 +85,7 @@ test("cancelled handoff cannot take a live writer's lock or leave a stale reques
 
 test("kernel releases the DSH handoff lock on abrupt bridge exit", async (t) => {
   const { home, owner, pending } = await fixture(t);
-  const url = new URL("../bridges/sdk-node/dsh-handoff.mjs", import.meta.url);
+  const url = new URL("../bridges/sdk-node/dist/dsh/dsh-handoff.mjs", import.meta.url);
   const holder = spawn(
     process.execPath,
     [

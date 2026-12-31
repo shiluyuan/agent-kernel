@@ -45,7 +45,6 @@ class SupervisorTransport extends EventEmitter {
     this.lastStats = null;
     this.admitted = new Set();
     this.workerPids = new Set();
-    this.queueStats = { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
     this.admissionPending = 0;
     this.statsRefresh = null;
     this.sequence = 0;
@@ -117,26 +116,7 @@ class SupervisorTransport extends EventEmitter {
     if (event?.type === "run.input_accepted") this.admitted.add(frame.channel);
     if (event?.type === "runtime.process_bound" && event.data?.pid != null)
       this.workerPids.add(String(event.data.pid));
-    if (event?.type === "run.closed") {
-      const admission = event.data?.admission;
-      const wasActive = this.admitted.has(frame.channel);
-      if (admission && typeof admission === "object") {
-        const waitMs = Number(admission.waitMs ?? 0);
-        if (waitMs > 0) {
-          this.queueStats.waited++;
-          this.queueStats.totalWaitMs += waitMs;
-          this.queueStats.maxWaitMs = Math.max(this.queueStats.maxWaitMs, waitMs);
-        }
-        if (admission.reason === "timeout") this.queueStats.timeouts++;
-        if (admission.reason === "overflow") this.queueStats.overflows++;
-      } else if (!wasActive && event.data?.reason !== "backpressure") {
-        const waitMs = Math.max(0, Math.round(performance.now() - (channel.openedAt ?? performance.now())));
-        this.queueStats.waited++;
-        this.queueStats.totalWaitMs += waitMs;
-        this.queueStats.maxWaitMs = Math.max(this.queueStats.maxWaitMs, waitMs);
-      }
-      this.admitted.delete(frame.channel);
-    }
+    if (event?.type === "run.closed") this.admitted.delete(frame.channel);
     if (frame.closed) {
       // EOF is a terminal ownership signal from Rust. Remove the lane before
       // notifying the client so synchronous stats and a concurrent shutdown
@@ -486,7 +466,7 @@ class SupervisorTransport extends EventEmitter {
         retiring: 0,
         draining: true,
         closed: true,
-        queue: { ...this.queueStats },
+        queue: this.lastStats?.queue ?? { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 },
       };
     }
     // `RuntimeManager.stats()` is intentionally synchronous for the Node
@@ -533,14 +513,7 @@ class SupervisorTransport extends EventEmitter {
       snapshot.idle = Number(snapshot.idle ?? Math.max(0, snapshot.workers - snapshot.active));
       snapshot.retiring = Number(snapshot.retiring ?? 0);
       snapshot.draining = Boolean(snapshot.draining ?? false);
-      snapshot.queue = {
-        ...snapshot.queue,
-        waited: Math.max(Number(snapshot.queue.waited ?? 0), this.queueStats.waited),
-        totalWaitMs: Math.max(Number(snapshot.queue.totalWaitMs ?? 0), this.queueStats.totalWaitMs),
-        maxWaitMs: Math.max(Number(snapshot.queue.maxWaitMs ?? 0), this.queueStats.maxWaitMs),
-        timeouts: Math.max(Number(snapshot.queue.timeouts ?? 0), this.queueStats.timeouts),
-        overflows: Math.max(Number(snapshot.queue.overflows ?? 0), this.queueStats.overflows),
-      };
+      snapshot.queue ??= { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
       return snapshot;
     }
     snapshot.workers = server ? this.workerPids.size : this.workers.size;
@@ -556,7 +529,7 @@ class SupervisorTransport extends EventEmitter {
     if (server) {
       snapshot.activeSlots = snapshot.active;
       snapshot.pendingSlots = snapshot.pending;
-      snapshot.queue = { ...this.queueStats };
+      snapshot.queue ??= { waited: 0, totalWaitMs: 0, maxWaitMs: 0, timeouts: 0, overflows: 0 };
     }
     return snapshot;
   }

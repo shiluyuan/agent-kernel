@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   createContextStore, createKernelClient, createKernelTelemetry, createSessionContext,
   createWorkflow, runWorkflowWorker,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 const local = (file) => fileURLToPath(new URL(file, import.meta.url));
 const installed = local("../bin/agent-kernel");

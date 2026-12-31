@@ -1,5 +1,5 @@
 import { hash as digest } from "node:crypto";
-import { plainRecord, checked, wire, identifier as requireName } from "./runtime-connection.mjs";
+import { plainRecord, checked, wire, identifier as requireName } from "./runtime/runtime-connection.mjs";
 import { newPolicy } from "./rust-policy.mjs";
 
 // IDs and result references stay local. The standalone Rust engine receives

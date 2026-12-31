@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createKernelClient } from "../../bindings/node/index.mjs";
+import { createKernelClient } from "../../bindings/node/dist/index.mjs";
 
 export async function runProjection(t, input, backend, peer) {
   const root = await mkdtemp(join(tmpdir(), "kernel-projection-"));

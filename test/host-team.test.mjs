@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createAgentHost, openSqliteStore } from "../bindings/host/index.mjs";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createAgentHost, openSqliteStore } from "../bindings/host/dist/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 
 test("three members of one room isolate retries, approvals and cancellation even with the same clientRequestId", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "host-team-"));

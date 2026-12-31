@@ -4,9 +4,9 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { resolve } from "node:path";
-import { runStatuses, serviceErrorCodes } from "../../managed/wire.generated.mjs";
+import { runStatuses, serviceErrorCodes } from "./wire.generated.mjs";
 import { FRAME_LIMIT, stdioFrames } from "../worker-frames.mjs";
-import { isRecord } from "../runtime-connection.mjs";
+import { isRecord } from "../runtime/runtime-connection.mjs";
 import { decide } from "../rust-policy.mjs";
 
 export class HostError extends Error {

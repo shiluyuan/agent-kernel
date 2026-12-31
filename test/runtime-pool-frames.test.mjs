@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
-import { FRAME_LIMIT, frameTransport } from "../bindings/node/worker-frames.mjs";
+import { FRAME_LIMIT, frameTransport } from "../bindings/node/dist/worker-frames.mjs";
 
 test("object and tool writes count envelope bytes and exclude the LF", async () => {
   for (const channel of [undefined, "test-channel"]) {

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { createHostApi, createWorkspaceApi } from "../bindings/host/http.mjs";
-import { privateStore } from "../bindings/host/private-store.mjs";
-import { openSingleAgent } from "../bindings/host/single-agent.mjs";
-import { createPreferenceHandler, openPreferenceStore } from "../bindings/host/preferences.mjs";
-import { createWorkspaceService, workspaceAccess } from "../bindings/host/workspace-service.mjs";
+import { createHostApi, createWorkspaceApi } from "../bindings/host/dist/http.mjs";
+import { privateStore } from "../bindings/host/dist/private-store.mjs";
+import { openSingleAgent } from "../bindings/host/dist/single-agent.mjs";
+import { createPreferenceHandler, openPreferenceStore } from "../bindings/host/dist/preferences.mjs";
+import { createWorkspaceService, workspaceAccess } from "../bindings/host/dist/workspace-service.mjs";
 
 test("nested private writes roll back to their own savepoint and preserve the connection timeout", t => {
   const { db, atomic, commands } = privateStore(":memory:", "records", { timeout: 3000 });

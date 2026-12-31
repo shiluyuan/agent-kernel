@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPublicSummaryReader } from "../bindings/node/index.mjs";
+import { createPublicSummaryReader } from "../bindings/node/dist/index.mjs";
 
 const source = { executionId: "ex", epoch: "e", sessionId: "s", runId: "r" };
 function event(number, text, messageId = "m", type = "reasoning.delta") {

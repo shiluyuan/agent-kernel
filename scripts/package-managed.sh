@@ -49,7 +49,7 @@ node --input-type=module <<'JS'
 import { checkPolicy, policyLayout } from "./scripts/policy-layout.mjs";
 import { readFileSync } from "node:fs";
 for (const feature of Object.keys(policyLayout.node)) {
-  const file = "bindings/node/" + feature + "-policy.wasm";
+  const file = "bindings/node/dist/" + feature + "-policy.wasm";
   const module = new WebAssembly.Module(readFileSync(file));
   if (WebAssembly.Module.imports(module).length) throw Error("Unexpected imports in " + file);
   checkPolicy("node", feature, new WebAssembly.Instance(module).exports);
@@ -95,9 +95,10 @@ with zipfile.ZipFile(wheel) as archive:
         raise SystemExit("Incomplete Python SDK")
 with tarfile.open(client) as archive:
     manifest = json.load(archive.extractfile("package/package.json"))
-    required = {"package/managed/index.mjs","package/managed/index.d.ts","package/worker-frames.mjs",
-                "package/managed/wire.generated.d.mts", "package/managed/wire.generated.mjs"}
-    required.update("package/" + f for f in manifest["files"] if f.endswith("-policy.wasm"))
+    required = {"package/dist/managed/index.mjs", "package/dist/managed/wire.generated.d.mts",
+                "package/dist/managed/wire.generated.mjs", "package/dist/worker-frames.mjs",
+                "package/dist/kernel-policy.wasm", "package/dist/provider-policy.wasm",
+                "package/dist/workflow-policy.wasm"}
     if not required <= set(archive.getnames()) or "./managed" not in manifest["exports"]:
         raise SystemExit("Incomplete managed npm subpath")
 name = f"agent-kernel-managed-{version('agent-kernel-host')}-{system}-{arch}"

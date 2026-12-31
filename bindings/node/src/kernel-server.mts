@@ -6,10 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { wire } from "./runtime-connection.mjs";
-import { configuration, error, workerExecutionMs } from "./runtime-pool.mjs";
-import { createRuntimeSupervisorPool } from "./runtime-supervisor.mjs";
-import { serverChannelReserve, serverLimits } from "../protocol.generated.mjs";
+import { wire } from "./runtime/runtime-connection.mjs";
+import { configuration, error, workerExecutionMs } from "./runtime/runtime-pool.mjs";
+import { createRuntimeSupervisorPool } from "./runtime/runtime-supervisor.mjs";
+import { serverChannelReserve, serverLimits } from "./protocol.generated.mjs";
 
 function hostBinaryFor(binary, explicit) {
   const candidates = [

@@ -1,7 +1,7 @@
 import { hash, randomUUID } from "node:crypto";
 import { policy } from "./rust-policy.mjs";
-import { checked } from "./runtime-connection.mjs";
-import { historyLimits } from "../protocol.generated.mjs";
+import { checked } from "./runtime/runtime-connection.mjs";
+import { historyLimits } from "./protocol.generated.mjs";
 import { interruptible } from "./host-callback.mjs";
 
 const integer = n => n === undefined || Number.isSafeInteger(n) ? n : null;

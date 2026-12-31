@@ -48,7 +48,7 @@ try {
   );
   const versions = await verifyComponents(root, version(binary));
   if (engines.packages.length) {
-    verifySdkPolicy(await import("../bindings/host/rust-policy.mjs"), engines);
+    verifySdkPolicy(await import("../bindings/host/dist/rust-policy.mjs"), engines);
     const manifest = await pkg(sdk);
     for (const name of engines.packages) {
       versions[name] = (await pkg(join(modules, name))).version;
@@ -56,12 +56,12 @@ try {
     }
   }
   if (engines.dsh) {
-    await import("../bridges/sdk-node/dsh.mjs");
-    await import("../bridges/sdk-node/dsh-host.mjs");
-    await import("../bridges/sdk-node/dsh-mcp.mjs");
+    await import("../bridges/sdk-node/dist/dsh/dsh.mjs");
+    await import("../bridges/sdk-node/dist/dsh/dsh-host.mjs");
+    await import("../bridges/sdk-node/dist/dsh/dsh-mcp.mjs");
     // The native flock addon is lazy. Resolve it against a disposable home
     // so a missing platform package fails here, before a real session resumes.
-    const { createHandoff } = await import("../bridges/sdk-node/dsh-handoff.mjs");
+    const { createHandoff } = await import("../bridges/sdk-node/dist/dsh/dsh-handoff.mjs");
     const handoff = await createHandoff(home);
     try {
       await handoff.acquire("engine-check");
@@ -72,7 +72,7 @@ try {
     assert.equal(versions.dsh, versions["@deepseek-ai/dsh-sdk-client"]);
   }
   if (engines.claude) {
-    await import("../bridges/sdk-node/claude.mjs");
+    await import("../bridges/sdk-node/dist/claude.mjs");
     const native = join(modules, claudeNativePackage());
     const claude = versions["@anthropic-ai/claude-agent-sdk"];
     assert.equal((await pkg(native)).version, claude);

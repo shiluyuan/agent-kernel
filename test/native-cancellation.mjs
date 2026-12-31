@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createKernelClient } from "../bindings/node/index.mjs";
+import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -91,7 +91,7 @@ async function prepare(dir, origin, run) {
   };
   const program = {
     command: process.execPath,
-    args: [join(root, "bridges/sdk-node/bridge.mjs")],
+    args: [join(root, "bridges/sdk-node/dist/bridge.mjs")],
     env,
   };
   if (backend === "codex") {

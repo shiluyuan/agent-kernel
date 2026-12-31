@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { portableTranscriptToHistory as history } from "../bindings/node/portable-transcript.mjs";
+import { portableTranscriptToHistory as history } from "../bindings/node/dist/portable-transcript.mjs";
 
 test("native Host and Node render all v1 segment kinds from the same fixture", () => {
   const url = new URL("../crates/agent-kernel-host/tests/fixtures/portable-v1.json", import.meta.url);

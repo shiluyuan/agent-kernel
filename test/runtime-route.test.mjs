@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import {
   createRouteMultiplexer,
   createRuntimeProfile,
-} from "../bindings/node/index.mjs";
+} from "../bindings/node/dist/index.mjs";
 
 function profile(revision = "r1", sessionId = "a") {
   return createRuntimeProfile({

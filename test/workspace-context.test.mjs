@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { excerpts, fitTokens } from "../bindings/host/long-context.mjs";
+import { excerpts, fitTokens } from "../bindings/host/dist/long-context.mjs";
 import { settings, create, pair, databases, start } from "./support/workspace-context.mjs";
 
 const me = { ownerId: "workspace1", actorId: "alice", sessionId: "orders" };

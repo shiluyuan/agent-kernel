@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkspaceService, openSqliteStore } from "../bindings/host/index.mjs";
-import { workspaceAccess } from "../bindings/host/workspace-service.mjs";
+import { createWorkspaceService, openSqliteStore } from "../bindings/host/dist/index.mjs";
+import { workspaceAccess } from "../bindings/host/dist/workspace-service.mjs";
 
 const scope = { ownerId: "queue-owner", sessionId: "queue-session", actorId: "queue-user" };
 

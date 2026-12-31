@@ -7,7 +7,7 @@
 使用 Node.js 24.9+。在仓库根目录把下面的代码保存为 `workspace-demo.mjs`，执行 `node workspace-demo.mjs`。它在内存中创建一轮公开事件，不会调用模型。安装后把相对导入改为 `@shiluyuan/agent-host` 即可。
 
 ```js
-import { openSqliteStore } from "./bindings/host/index.mjs"
+import { openSqliteStore } from "./bindings/host/dist/index.mjs"
 
 const store = await openSqliteStore()
 const ws = store.workspace

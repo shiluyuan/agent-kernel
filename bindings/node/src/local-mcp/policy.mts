@@ -1,4 +1,4 @@
-import { plainRecord, checked, wire } from "../runtime-connection.mjs";
+import { plainRecord, checked, wire } from "../runtime/runtime-connection.mjs";
 import { isAbsolute } from "node:path";
 
 const identifier = value => typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/u.test(value);

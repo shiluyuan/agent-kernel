@@ -1,7 +1,7 @@
 import { logicalRef as checkRef } from "./resource-manager.mjs";
 import { hashCanonical } from "./canonical-json.mjs";
-import { isRecord, plainRecord, freezeDeep, wire } from "./runtime-connection.mjs";
-import { assemble } from "./runtime-profile.mjs";
+import { isRecord, plainRecord, freezeDeep, wire } from "./runtime/runtime-connection.mjs";
+import { assemble } from "./runtime/runtime-profile.mjs";
 
 const rules = () => wire().mcp.snapshot;
 const sensitiveValue = /(?:https?:\/\/|file:\/\/|(?:^|[^a-z])sk-[a-z0-9])/i;
