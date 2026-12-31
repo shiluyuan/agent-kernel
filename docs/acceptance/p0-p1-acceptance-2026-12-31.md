@@ -24,6 +24,8 @@ reported separately.
 | SmartPaiPai real mode | Rust Kernel → temporary relay → `https://coding.smartpaipai.com/v1` → `gpt-5.6-luna` | Two-step workflow, approval resume and cleanup passed. Both upstream requests were HTTP 200, streamed and metered |
 | Ark | `npm test` at `d35a8f9` | 235 files passed, 6 skipped. 1162 tests passed, 24 skipped and 0 failures |
 | Ark build | Typecheck, format check and production build | Passed |
+| TS rewrite release follow-up | Linux staging, release closure and package consumer checks | Runtime and storage groups are now staged in Linux packaging. The release checker validates exports and relative import closure. Clean consumer check passed 27 public imports with strict TypeScript and JavaScript runtime imports |
+| Strict TypeScript gate | `npm run typecheck:strict` | Passed for the staged Node runtime profile plus its connection/policy dependencies, Host storage values and the full SDK Bridge config. Remaining Node and Host modules are explicitly outside this staged gate |
 
 ## Reproducibility and current real evidence
 

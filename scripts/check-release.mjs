@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 const [dest, flag, ...extra] = process.argv.slice(2);
 const published = flag === "--published";
@@ -31,6 +31,23 @@ const joint = workerVersion === version;
 assert(joint || version.includes("-rc."), "Stable worker and client versions must match");
 const expected = [];
 const policies = [];
+const relativeImport = /(?:from\s+|import\s*(?:\(\s*)?)["'](\.[^"']+)["']/g;
+const resolveArchiveImport = (module, specifier, files) => {
+  const base = posix.normalize(posix.join(posix.dirname(module), specifier));
+  const candidates = [base];
+  if (!/\.[a-z0-9]+$/i.test(base)) candidates.push(base + ".mjs", base + ".json", base + "/index.mjs");
+  return candidates.find((candidate) => files.has("package/" + candidate));
+};
+const assertImportClosure = (path, files) => {
+  for (const entry of files) {
+    if (!entry.startsWith("package/") || !entry.endsWith(".mjs")) continue;
+    const source = execFileSync("tar", ["-xOzf", path, entry], { encoding: "utf8" });
+    for (const match of source.matchAll(relativeImport)) {
+      const target = resolveArchiveImport(entry.slice("package/".length), match[1], files);
+      assert(target, `Missing relative import ${match[1]} from ${entry}`);
+    }
+  }
+};
 for (const [i, manifest] of packages.entries()) {
   const { name, version } = manifest;
   assert.equal(name, names[i]);
@@ -55,11 +72,14 @@ for (const [i, manifest] of packages.entries()) {
       typeof value === "string" ? [value] : Object.values(value),
     ),
     ...Object.values(packed.bin ?? {}),
-    // Internal imports such as runtime-pool.mjs are absent from exports.
-    ...readdirSync(directories[i]).filter((entry) => entry.endsWith(".mjs")),
   ]) {
     assert(files.has("package/" + entry.replace(/^\.\//, "")), "Missing " + entry);
   }
+  // Verify every relative runtime import against the actual npm archive. This
+  // catches generated module directories that are present in the source tree
+  // but missing from a package or Linux staging directory. Build helpers are
+  // intentionally ignored when npm does not include them in the archive.
+  assertImportClosure(path, files);
   const binding = directories[i].split("/").at(-1);
   const bundled = new Map();
   for (const feature of Object.keys(policyLayout[binding])) {
@@ -113,6 +133,15 @@ if (joint) {
     archiveEntries.has(prefix + "/bin/agent-kernel-host"),
     "Missing Rust runtime supervisor host",
   );
+  for (const entry of [
+    "bindings/node/runtime/runtime-connection.mjs",
+    "bindings/node/runtime/runtime-pool.mjs",
+    "bindings/node/runtime/runtime-supervisor.mjs",
+    "bindings/host/storage/store.mjs",
+    "bindings/host/storage/store-sql.mjs",
+  ]) {
+    assert(archiveEntries.has(prefix + "/" + entry), "Missing " + entry);
+  }
   assert.equal(read("scripts/components.json").worker, version);
   assert.deepEqual(read("bindings/node/package.json"), packages[0]);
   assert.deepEqual(read("bindings/host/package.json"), packages[1]);

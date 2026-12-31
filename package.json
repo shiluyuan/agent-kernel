@@ -13,6 +13,11 @@
     "typecheck:core": "tsc -p bindings/node/tsconfig.core.json",
     "typecheck:host": "tsc -p bindings/host/tsconfig.json --noEmit",
     "typecheck:bridge": "tsc -p bridges/sdk-node/tsconfig.json --noEmit",
+    "typecheck:strict:node": "tsc -p bindings/node/tsconfig.strict.json",
+    "typecheck:strict:host": "tsc -p bindings/host/tsconfig.strict.json",
+    "typecheck:strict:bridge": "tsc -p bridges/sdk-node/tsconfig.json --noEmit",
+    "typecheck:strict": "npm run typecheck:strict:node && npm run typecheck:strict:host && npm run typecheck:strict:bridge",
+    "check:consumer": "node scripts/check-ts-consumer.mjs",
     "typecheck": "npm run typecheck:node && npm run typecheck:core && npm run typecheck:host && npm run typecheck:bridge",
     "check": "npm run build && npm run typecheck"
   },

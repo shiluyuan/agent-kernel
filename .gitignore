@@ -20,3 +20,4 @@ node_modules/
 /bindings/*/**/*.mjs.map
 /bindings/*/*.d.mts
 /bindings/*/**/*.d.mts
+!/bindings/node/run-registry.d.mts

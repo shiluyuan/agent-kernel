@@ -8,6 +8,16 @@
 
 类型状态需按实际配置理解。核心 Runtime 模块启用了 `strict` 且 `noCheck: false`，完整机械迁移构建仍使用 `noCheck` 以兼容未完成的边缘类型补齐，因此不能把本轮描述为所有模块已达到严格类型零警告。后续应继续收紧 Host/Node 的边缘类型和 Bridge 厂商 SDK 类型，同时保持 `.mjs` 仅作为生成发布文件。
 
+## TS 重写工程化收口（2026-12-31）
+
+本轮按下一步计划补齐了发布门禁。Linux staging 现在包含 `bindings/node/runtime` 和 `bindings/host/storage`，并在 staging 与归档检查阶段断言 Runtime Supervisor、Runtime Pool、Storage Store 和 SQL Store 均存在。`scripts/check-release.mjs` 只把 exports、bin 和归档内相对 import 闭包作为运行时完整性依据，不再把构建辅助 `.mjs` 自动当成发布文件。
+
+新增 `npm run typecheck:strict` 作为分阶段门禁。Node 当前覆盖 `runtime-profile`、其连接与 Rust policy 依赖，Host 覆盖 `storage/store-values`，Bridge 使用现有全量 strict 配置。Node、Host 的其余源码仍需继续补齐隐式类型和外部 SDK 边界，不能把分阶段门禁写成全量 strict 已完成。
+
+新增 `npm run check:consumer`。它在临时干净目录中打包并离线安装 Node Client 和 Host，使用 TypeScript strict 编译 27 个公开入口，同时动态导入这些入口验证运行时布局。`run-registry` 保持 `.mjs` 运行时声明路径，并提交由构建脚本生成的 `run-registry.d.mts` shim，使 NodeNext 能解析现有公共类型声明。
+
+本轮验证包括 `npm run build`、`npm run check:generated`、`npm run typecheck:strict`、`npm run check:consumer`、Rust/Fleet 测试、Node 全量行为测试和 `git diff --check`。CI 在构建后执行生成物差异检查、分阶段 strict 门禁和 clean consumer 检查。
+
 # 本轮继续瘦身复核
 
 本轮在上次提交基础上继续把通用准入、运行失败分类、租约心跳、工作区插入权限、托管 Host 回放、MCP 只读校验以及 Claude/DSH 投影下沉到 Rust。宿主 JS 保留数据库连接、授权回调、进程、网络、密钥、私有内容和真实 SDK 调用。

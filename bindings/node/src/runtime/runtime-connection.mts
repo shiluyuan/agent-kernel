@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { decide, createDecider } from "../rust-policy.mjs";
+import { decide, createDecider, type PolicyResult } from "../rust-policy.mjs";
 export const preflight = Symbol("kernel pool preview");
 export const connect = Symbol("kernel pool admission");
 export type JsonPrimitive = string | number | boolean | null;
@@ -36,15 +36,15 @@ export function checked<T = unknown>(
   facts: RuntimeFacts,
   ErrorType: ErrorConstructor = TypeError,
 ): T {
-  const result = decide("node", op, facts);
+  const result: PolicyResult = decide("node", op, facts);
   if (result?.range) throw RangeError(result.range);
   if (result?.code) throw Object.assign(Error(result.error), { code: result.code });
   if (result?.error) throw new ErrorType(result.error);
-  return result;
+  return result as T;
 }
 
-let contract: any;
-export function wire(): any {
+let contract: PolicyResult | undefined;
+export function wire(): PolicyResult {
   return contract ??= freezeDeep(decide("node", "wire", null));
 }
 
@@ -66,8 +66,8 @@ export function controller(
   failure: (code: string, message?: string) => Error & { code?: string } = (code, message = code) =>
   Object.assign(Error(message), { code })) {
   const decide = createDecider(domain);
-  return (op: string, input?: unknown): any => {
-    const result = decide(prefix + op, input);
+  return (op: string, input?: unknown): PolicyResult => {
+    const result: PolicyResult = decide(prefix + op, input);
     if (result?.range) throw RangeError(result.range);
     if (result?.type) throw TypeError(result.type);
     if (result?.error) {

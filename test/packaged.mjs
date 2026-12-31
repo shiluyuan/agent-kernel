@@ -11,6 +11,15 @@ const root = resolve(process.argv[2]),
   binary = join(root, "bin", "agent-kernel");
 const scratch = await mkdtemp(join(tmpdir(), "kernel archive "));
 try {
+  for (const required of [
+    "bindings/node/runtime/runtime-connection.mjs",
+    "bindings/node/runtime/runtime-pool.mjs",
+    "bindings/node/runtime/runtime-supervisor.mjs",
+    "bindings/host/storage/store.mjs",
+    "bindings/host/storage/store-sql.mjs",
+  ]) {
+    await readFile(join(root, required));
+  }
   const checker = await import(
     pathToFileURL(join(root, "scripts/component-versions.mjs"))
   );

@@ -1,0 +1,15 @@
+{
+  // Staged gate for the first storage utility. Broaden the include list as
+  // generated Host contracts and the remaining storage modules are typed.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noCheck": false,
+    "noEmit": true,
+    "noEmitOnError": true,
+    "skipLibCheck": false
+  },
+  "include": [
+    "src/storage/store-values.mts"
+  ]
+}

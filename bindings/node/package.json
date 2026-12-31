@@ -124,6 +124,7 @@
     "runtime",
     "run-registry.mjs",
     "run-registry.d.ts",
+    "run-registry.d.mts",
     "telemetry.mjs",
     "process-recorder.mjs",
     "portable-transcript.mjs",

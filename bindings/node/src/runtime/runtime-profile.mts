@@ -96,7 +96,7 @@ export function assemble(name: string, value: unknown, custom = false,
 const profiles = new WeakMap<object, RuntimeIdentity>();
 
 export function continuationSpec(start: RuntimeSpec, route: RuntimeSpec, history: unknown): RuntimeSpec {
-  const spec = { ...start, history };
+  const spec: Record<string, unknown> = { ...start, history };
   for (const key of runtimeFields()) delete spec[key];
   // Harness metadata selects the adapter but is not part of the Worker v1
   // execution envelope. Keep it in the immutable profile and route resolver,
@@ -110,9 +110,9 @@ export function continuationSpec(start: RuntimeSpec, route: RuntimeSpec, history
 export function createRuntimeProfile(input: RuntimeProfileInput = {}): RuntimeProfile {
   const identity: RuntimeIdentity = { ownerId: "" };
   for (const key of ["ownerId", "actorId", "revision"]) {
-    const value = input[key];
+    const value = (input as Record<string, unknown>)[key];
     if (key === "ownerId" || value !== undefined)
-      identity[key] = identifier(value, "Invalid runtime profile " + key);
+      (identity as Record<string, string | undefined>)[key] = identifier(value, "Invalid runtime profile " + key);
   }
   const runtimeSpec = assemble("runtime", input);
   const profile = Object.freeze({

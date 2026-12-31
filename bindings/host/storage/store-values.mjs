@@ -14,6 +14,8 @@ export function id(value, protocol = false) {
     return value;
 }
 export function actor({ ownerId, actorId }) {
+    if (!actorId)
+        fail();
     return [id(ownerId), id(actorId)];
 }
 export function scope({ ownerId, sessionId }) {
@@ -29,14 +31,16 @@ export function identity({ ownerId, sessionId, runId, executionId, epoch }) {
     };
 }
 export function json(value) {
-    return JSON.stringify(value, (_, item) => {
+    return JSON.stringify(value, (_key, item) => {
         const type = typeof item;
         if (type === "undefined" || type === "function" || type === "symbol")
             fail();
         if (type === "number" && !Number.isFinite(item))
             fail();
-        if (item && type === "object" && !Array.isArray(item))
-            return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+        if (item && type === "object" && !Array.isArray(item)) {
+            const object = item;
+            return Object.fromEntries(Object.keys(object).sort().map(key => [key, object[key]]));
+        }
         return item;
     });
 }
@@ -48,7 +52,7 @@ export function key(lease) {
     return digest([...scope(lease), id(lease.executionId, true), id(lease.epoch)]);
 }
 export function number(value) {
-    if (!Number.isSafeInteger(value) || value < 0)
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
         fail();
     return value;
 }
@@ -58,7 +62,7 @@ export function envelope(sessionId, runId, sequence, { type, data, createdAt }) 
 export function textSize(value) {
     if (value === "")
         return 0;
-    return typeof value === "string" && value.trim() && value.isWellFormed() && !value.includes("\0")
+    return typeof value === "string" && value.trim().length > 0 && value.isWellFormed() && !value.includes("\0")
         ? value.length : null;
 }
 //# sourceMappingURL=store-values.mjs.map

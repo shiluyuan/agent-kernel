@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, "dist");
 await mkdir(dist, { recursive: true });
+// NodeNext resolves the public index's `run-registry.mjs` declaration import
+// to a `.d.mts` file. This generated shim reuses the typed package facade.
+await writeFile(join(root, "run-registry.d.mts"), 'export * from "./run-registry.js";\n');
 for (const name of ["kernel-policy.wasm", "provider-policy.wasm", "workflow-policy.wasm"]) {
   await cp(join(root, name), join(dist, name));
 }

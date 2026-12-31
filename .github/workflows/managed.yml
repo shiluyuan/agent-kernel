@@ -59,6 +59,10 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix bridges/sdk-node --no-audit --no-fund
           npm run build
+          npm run check:generated
+          git diff --exit-code -- bindings/node bindings/host bridges/sdk-node
+          npm run typecheck:strict
+          npm run check:consumer
       - name: Test the same Host with both clients
         run: |
           node --test test/managed-client.test.mjs test/sdk-entrypoints.test.mjs test/run-registry.test.mjs

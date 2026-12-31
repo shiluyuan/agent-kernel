@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs";
-// One compiled module per feature. Mutable schedulers, DAGs and circuits need
-// private memory. Stateless, synchronous calls may reuse the shared instance.
 const modules = new Map(), shared = new Map();
 export function newPolicy(name = "kernel") {
     if (!modules.has(name)) {

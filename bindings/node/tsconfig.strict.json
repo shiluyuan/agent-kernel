@@ -1,0 +1,27 @@
+{
+  // Staged gate. Expand this list as the remaining Node modules are typed.
+  // The regular build remains unchanged until the full source tree is clean.
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "strict": true,
+    "skipLibCheck": false,
+    "noEmitOnError": true,
+    "types": [
+      "node"
+    ],
+    "noCheck": false,
+    "noEmit": true,
+    "noImplicitAny": true
+  },
+  "include": [
+    "src/runtime/runtime-profile.mts",
+    "src/rust-policy.mts"
+  ]
+}

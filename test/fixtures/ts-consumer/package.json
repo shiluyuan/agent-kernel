@@ -1,0 +1,8 @@
+{
+  "name": "agent-kernel-ts-consumer-fixture",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "22.20.8"
+  }
+}

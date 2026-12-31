@@ -42,6 +42,10 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix bridges/sdk-node --no-audit --no-fund
           npm run build
+          npm run check:generated
+          git diff --exit-code -- bindings/node bindings/host bridges/sdk-node
+          npm run typecheck:strict
+          npm run check:consumer
       - name: Verify the portable Rust gateway and its Node binding
         run: |
           node scripts/build-gateway.mjs
