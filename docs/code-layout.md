@@ -1,6 +1,6 @@
 # 代码位置与兼容性边界
 
-从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。运行时适配层的可编辑实现位于 TypeScript `src/`，npm 入口指向构建后的 `dist/`。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
+从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。运行时适配层的可编辑实现位于 TypeScript `src/`，这些目录禁止重新引入手写 `.js`、`.mjs` 或 `.cjs`。npm 入口指向构建后的 `dist/`，其中的 `.mjs` 是 TypeScript 编译发布产物。测试、示例和构建工具可以继续使用 Node 原生脚本。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
 
 | 关注点 | 所在位置 | 约束 |
 | --- | --- | --- |

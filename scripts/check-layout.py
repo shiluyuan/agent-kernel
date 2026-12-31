@@ -119,6 +119,14 @@ def check(repo, stage, ref, worktree=False, runtime_report=False):
     count = 0
     events = []
     if not base:
+        # Runtime implementation source is TypeScript.  JavaScript is allowed
+        # in tests, examples and build tooling, while npm's generated dist
+        # files remain the publishable runtime surface.  Keep this boundary
+        # executable so a new handwritten JS adapter cannot quietly return.
+        for path in files:
+            parts = PurePosixPath(path).parts
+            if len(parts) >= 3 and parts[0] in ("bindings", "bridges") and parts[2] == "src":
+                require(not path.endswith((".js", ".mjs", ".cjs")), "handwritten JS in runtime source: "+path)
         for path, expected in LAYOUT["packages"].items():
             pkg = json.loads(read(files[path]))
             require(pkg["name"] == expected["name"], "package name changed: "+path)
