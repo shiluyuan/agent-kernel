@@ -2,7 +2,7 @@
 
 本轮将可编辑的 Node Client、Rust Host 适配层和 SDK Bridge 运行时统一迁移到 TypeScript ESM 源码。当前 `src/` 下共有 124 个 `.mts` 文件、12,434 行，其中 103 个是实现文件，21 个是保留 npm 子路径的显式兼容 facade。Node Client 50 个文件/4,955 行，Host 54 个文件/5,759 行，SDK Bridge 20 个文件/1,720 行。实现按 `node/src/runtime`、`host/src/storage` 和 `sdk-node/src/dsh` 等模块目录归类。facade 只转发到对应模块，不包含第二份业务逻辑。仓库根部保留的 `.mjs` 以及分组目录中的 `.mjs` 是构建产物，用于兼容既有 npm 导出和直接文件入口，构建时由 `src/` 重新生成，不再作为第二份可编辑实现。分组生成文件随仓库提交，保证干净检出可以直接导入，`npm run check:generated` 会校验它们与构建输出一致。构建产物按发布需要写入 `dist/`，未把凭据或临时运行文件纳入仓库。
 
-按 `scripts/check-layout.py --worktree --runtime` 的既有口径，当前可发布运行时产物为 107 个 `.mjs` 文件、409,592 字节、9,152 行，相对固定基线 `24af9f4` 的 99 个文件、590,852 字节、16,325 行，减少 181,260 字节和 7,173 行。该统计包含兼容入口生成物，不把 TypeScript 源码、声明、测试和脚本重复计入。Rust 侧的 Runtime Manager、Queue、Workflow、Storage 和恢复决策继续作为通用核心，宿主只保留连接、真实进程/网络、凭据、业务授权和厂商 SDK 回调。
+按 `scripts/check-layout.py --worktree --runtime` 的既有口径，当前可发布运行时产物为 128 个 `.mjs` 文件、569,631 字节、12,721 行，相对固定基线 `24af9f4` 的 99 个文件、590,852 字节、16,325 行，减少 21,221 字节和 3,604 行。该统计包含根兼容入口和已提交的 `runtime`、`storage`、`dsh` 分组生成物，不把 TypeScript 源码、声明、测试和脚本重复计入。Rust 侧的 Runtime Manager、Queue、Workflow、Storage 和恢复决策继续作为通用核心，宿主只保留连接、真实进程/网络、凭据、业务授权和厂商 SDK 回调。
 
 本轮收尾命令包括 `npm run check`、`npm run check:generated` 和 `git diff --check`。CI 也会先构建 TypeScript 适配层，再运行 Node 测试，确保分组后的 `runtime`、`storage` 和 `dsh` 兼容入口不会依赖开发机残留。确定性回归、Rust 测试/Clippy/fmt、Python 绑定和多 Harness Bridge 回归均在本轮工作树运行。真实模型验收使用 OpenCode Go 的 `deepseek-v4.1-flash` 路由，并覆盖 DSH、Claude、Codex 的多轮对话、工具/MCP、审批、取消、恢复和流式拼接；凭据只存在于测试进程环境。
 
