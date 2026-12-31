@@ -5,15 +5,16 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function verifyComponents(root, worker) {
-  const file = await readFile(join(root, "bindings/node/package.json"));
+  const file = await readFile(join(root, "bindings/node/package.json"), "utf8");
   const client = JSON.parse(file);
   assert.equal(client.name, "@shiluyuan/agent-kernel-client");
   assert.match(client.version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/);
-  const cargo = await readFile(join(root, "Cargo.toml"), "utf8").catch(
-    (err) => {
-      if (err.code !== "ENOENT") throw err;
-    },
-  );
+  let cargo: string | undefined;
+  try {
+    cargo = await readFile(join(root, "Cargo.toml"), "utf8");
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
   let expected;
   if (cargo !== undefined) {
     // Read only the root package, never a dependency or rust-version.

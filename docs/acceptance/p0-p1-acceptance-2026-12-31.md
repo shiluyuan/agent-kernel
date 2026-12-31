@@ -15,7 +15,7 @@ real-model evidence are reported separately.
 | Fleet | Fleet format, Clippy and tests | 11 unit, 5 P0 resource, 11 P1 integration and 5 extended P1 tests passed, 32 total |
 | Fleet restart handoff | Versioned scheduler snapshot, JSON round trip, corrupt-state rejection, stale-lease fencing and bounded tenant-filtered event pages | 5 P0 resource and 5 extended P1 matrix tests pass. Restored in-flight Runs are requeued, old node registrations drain, old leases return `StaleLease`, and event cursors remain global and ordered |
 | Managed Host | Host tests and managed Host Node tests | 85 Host tests passed with 5 expected ignored probes. 30 managed Node integration tests passed with a compiled release Host |
-| TypeScript and Python SDK | `AGENT_KERNEL_HOST=<release host> KERNEL_BIN=<release worker> node --test test/*.test.mjs` plus Python unittest suite | 640 Node tests, 638 passed, 2 platform-bound skips and 0 failures on the rerun. Python 6 passed with 1 environment-bound skip |
+| TypeScript and Python SDK | `AGENT_KERNEL_HOST=<release host> KERNEL_BIN=<release worker> node --test target/ts-runtime/test/*.test.mjs` plus Python unittest suite | 640 Node tests, 638 passed, 2 platform-bound skips and 0 failures on the rerun. Python 6 passed with 1 environment-bound skip |
 | Kernel P0/P1 directed suite | Agent Bundle, runtime manager/pool, extensions, MCP, workflows, managed client, queue, registry and recovery scenarios | 103 subtests, 100 passed, 3 expected skips and 0 failures |
 | Load | Runtime pool and Codex pool load scripts | 120 sessions, 345 runs, 100 active streams and process cleanup passed |
 | Current real mode | Rust Kernel 0.8.0 → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | Read-only probe passed chat and callback tool. Workspace-write probe passed chat, callback tool and native file-diffs. Live scenarios passed real tool, public stream, steer and input checks. Live resume passed same-session marker recall and cleanup |
@@ -58,10 +58,10 @@ The current real-mode checks were run from temporary isolated workspaces and a
 sanitized temporary `CODEX_HOME`.
 
 ```text
-examples/probe-codex.mjs                         chat + callback tool          passed
-examples/probe-codex.mjs                         workspace-write + file-diffs  passed
-test/live-scenarios.mjs codex                    stream + tool + steer         passed
-test/live-codex.mjs                              native resume + recall        passed
+examples/probe-codex.mts                         chat + callback tool          passed
+examples/probe-codex.mts                         workspace-write + file-diffs  passed
+test/live-scenarios.mts codex                    stream + tool + steer         passed
+test/live-codex.mts                              native resume + recall        passed
 ```
 
 The model route was the locally configured Codex provider and the observed

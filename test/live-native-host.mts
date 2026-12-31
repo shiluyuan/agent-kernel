@@ -13,7 +13,7 @@ const route = selectRoute(process.argv[2]);
 const dir = resolve(process.env.KERNEL_MANAGED_DIR);
 const binary = join(dir, "bin/agent-kernel-host");
 const { AgentApp } = await import(
-  join(dir, "node_modules/@shiluyuan/agent-kernel-client/managed/index.mjs")
+  join(dir, "node_modules/@shiluyuan/agent-kernel-client/dist/managed/index.mjs")
 );
 const root = await privateDir("ak-native-");
 const app = join(root, "app"),

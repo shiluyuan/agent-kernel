@@ -6,10 +6,10 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
 const target = "wasm32-unknown-unknown";
 
-export function buildWasm(crate, name, maxMiB, feature) {
+export function buildWasm(crate, name, maxMiB, feature = undefined) {
   process.chdir(root);
   const cargoHome = resolve(process.env.CARGO_HOME || resolve(homedir(), ".cargo"));
   // A concurrent build can replace the final cdylib after Cargo releases its lock.

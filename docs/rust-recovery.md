@@ -20,4 +20,4 @@
 
 `cargo build --locked --release --example durable-events` 构建 [独立写入示例](../examples/durable-events.rs)。运行 `target/release/examples/durable-events /私有目录/单轮.jsonl` 后，首行输入 camelCase 格式的绑定，之后每行输入一条完整的事件参数。标准输出只含游标和阶段。
 
-单元测试运行 `cargo test --locked recovery::`。真实场景可给 [七轮验收](../test/live-context.mjs) 设置 `KERNEL_DURABLE_BIN`。它会给每轮的已采集事件另起日志进程，写到中段后强制终止，重开文件并重送最后一帧，检查重复帧、尾部和最终游标。该测试不终止模型进程。
+单元测试运行 `cargo test --locked recovery::`。真实场景可给 [七轮验收](../test/live-context.mts) 设置 `KERNEL_DURABLE_BIN`。它会给每轮的已采集事件另起日志进程，写到中段后强制终止，重开文件并重送最后一帧，检查重复帧、尾部和最终游标。该测试不终止模型进程。

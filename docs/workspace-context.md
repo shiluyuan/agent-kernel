@@ -85,8 +85,8 @@ async function saveAndAsk(service) {
 ```bash
 cargo build --locked
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
-node --test test/workspace-context.test.mjs test/memory-recall.test.mjs test/single-agent.test.mjs
+node target/ts-runtime/scripts/build-policy.mjs
+node --test target/ts-runtime/test/workspace-context.test.mjs target/ts-runtime/test/memory-recall.test.mjs target/ts-runtime/test/single-agent.test.mjs
 ```
 
 设置 `AGENT_HOST_TEST_PG_URL` 并安装 `pg` 后，同一命令会增加 PostgreSQL 用例。测试账号需有创建和删除专用 schema 的权限。

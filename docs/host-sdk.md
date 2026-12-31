@@ -50,7 +50,7 @@ await writeFile(config, JSON.stringify({
     bridgeAgents: ["echo"], capabilities: ["stream"]
   } },
   bridgeAgents: { echo: {
-    program: { command: process.execPath, args: [resolve(root, "examples/echo-bridge.mjs")] },
+    program: { command: process.execPath, args: [resolve(root, "examples/echo-bridge.mts")] },
     capabilities: ["stream"]
   } }
 }), { mode: 0o600 });
@@ -134,7 +134,7 @@ await Promise.all(results.map(async (result, i) => {
 
 `created: true` 表示本次接单创建了执行。实际完成情况通过 `host.history` 或 `host.pages` 查询。数据连接断开不会取消执行。模板中的草稿和未确认请求仅留在当前页面，刷新后先核对已保存的历史。
 
-**本机模板的边界**　[示例服务](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/server.mjs)监听 `127.0.0.1`，多助手固定使用 `local-team`，三位成员共用 `project` 工作区和 `default` 策略。会话历史独立，成员仍可访问策略允许的同一批文件。真实模型模式由服务端选择角色提示词，按成员分别发起请求。使用 `systemPrompt` 时，除 `stream` 和 `native-resume` 外，还要在服务端策略中允许 `system-prompt`。Codex 创建和续接线程时都把角色提示传给 `developerInstructions`。若要隔离文件访问，为各成员分别授权工作区和工具。多人服务还要在读取历史、订阅事件及执行控制前核对成员权限，按账号及服务容量限制并发。
+**本机模板的边界**　[示例服务](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/server.mts)监听 `127.0.0.1`，多助手固定使用 `local-team`，三位成员共用 `project` 工作区和 `default` 策略。会话历史独立，成员仍可访问策略允许的同一批文件。真实模型模式由服务端选择角色提示词，按成员分别发起请求。使用 `systemPrompt` 时，除 `stream` 和 `native-resume` 外，还要在服务端策略中允许 `system-prompt`。Codex 创建和续接线程时都把角色提示传给 `developerInstructions`。若要隔离文件访问，为各成员分别授权工作区和工具。多人服务还要在读取历史、订阅事件及执行控制前核对成员权限，按账号及服务容量限制并发。
 
 ## 连接已有前端
 
@@ -149,7 +149,7 @@ await Promise.all(results.map(async (result, i) => {
 | `POST /cancel` | 传 `sessionId`、`runId`，只停止匹配执行。断开订阅不会自动停止任务 |
 | `POST /resolve` | 传 `sessionId`、`runId`、`requestId`、`clientRequestId` 及二选一的 `optionId` 或 `answers` |
 
-默认公开投影只包含会话的用户正文、助手正文和运行状态。使用审批或追问时，像[工作台服务](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/server.mjs)一样显式投影已授权的待决事件和后续结果。仅在仍有效的执行上接受已公开的选项。重复操作使用同一个请求 ID。未确认结果应查询原请求的事件，避免提交相反的决定。
+默认公开投影只包含会话的用户正文、助手正文和运行状态。使用审批或追问时，像[工作台服务](https://github.com/shiluyuan/agent-ui-kit/blob/main/examples/workspace/server.mts)一样显式投影已授权的待决事件和后续结果。仅在仍有效的执行上接受已公开的选项。重复操作使用同一个请求 ID。未确认结果应查询原请求的事件，避免提交相反的决定。
 
 ## 权限、工具与恢复
 
@@ -168,11 +168,11 @@ await Promise.all(results.map(async (result, i) => {
 
 ## 回归
 
-在 Kernel 源码根目录执行以下命令，沿用前文的 `KERNEL_BIN`。`test/host-team.test.mjs` 使用三个实际 worker 和本地 ACP 测试进程，覆盖跨会话的同号重试、不同审批结果和单独取消。
+在 Kernel 源码根目录执行以下命令，沿用前文的 `KERNEL_BIN`。`test/host-team.test.mts` 使用三个实际 worker 和本地 ACP 测试进程，覆盖跨会话的同号重试、不同审批结果和单独取消。
 
 ```bash
-KERNEL_BIN="$KERNEL_BIN" node --test test/host*.test.mjs test/capabilities.test.mjs
-node --test test/agent-turns.test.mjs test/receipt-recovery.test.mjs test/recovery-p0.test.mjs
+KERNEL_BIN="$KERNEL_BIN" node --test target/ts-runtime/test/host*.test.mjs target/ts-runtime/test/capabilities.test.mjs
+node --test target/ts-runtime/test/agent-turns.test.mjs target/ts-runtime/test/receipt-recovery.test.mjs target/ts-runtime/test/recovery-p0.test.mjs
 ```
 
-若另有两个完整的 Linux 解压目录，可执行 `node test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。发布前按[升级与回退](releases/v0.8.0.md#升级与回退)验证整套组件。
+若另有两个完整的 Linux 解压目录，可执行 `node target/ts-runtime/test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。发布前按[升级与回退](releases/v0.8.0.md#升级与回退)验证整套组件。

@@ -1,14 +1,25 @@
 // Optional interoperability harness only. The Rust Host has no Node dependency.
 import assert from "node:assert/strict";
-import { openSqliteStore } from "../../../../bindings/host/dist/storage/store.mjs";
-import { createCanonicalEventLog } from "../../../../bindings/node/dist/driver-spi.mjs";
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sourceRoot = resolve(
+  process.env.KERNEL_SOURCE_ROOT ??
+    fileURLToPath(new URL("../../../../..", import.meta.url)),
+);
+const { openSqliteStore } = await import(
+  join(sourceRoot, "bindings/host/dist/storage/store.mjs"),
+);
+const { createCanonicalEventLog } = await import(
+  join(sourceRoot, "bindings/node/dist/driver-spi.mjs"),
+);
 
 const [, , mode, path] = process.argv;
 const scope = { ownerId: "owner", sessionId: "s-1" };
 const binding = { sessionId: "s-1", runId: "r-1", executionId: "exec-1", epoch: "e-1" };
 const lease = { ...scope, ...binding };
-const facts = readFileSync(new URL("../../../../docs/examples/host-trace.jsonl", import.meta.url), "utf8")
+const facts = readFileSync(join(sourceRoot, "docs/examples/host-trace.jsonl"), "utf8")
   .trim().split("\n").map(line => JSON.parse(line).frame)
   .filter(f => f.method === "runtime.event").map(f => f.params);
 const log = createCanonicalEventLog(binding);

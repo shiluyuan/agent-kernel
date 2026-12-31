@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.runtime.json",
+  "compilerOptions": {
+    "noCheck": true
+  },
+  "include": [
+    "test/**/*.mts",
+    "bindings/gateway/test.mts",
+    "crates/agent-kernel-host/tests/fixtures/**/*.mts"
+  ]
+}

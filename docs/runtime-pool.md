@@ -23,11 +23,11 @@
 ```bash
 cargo build --release --locked
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
-node test/runtime-pool-native.mjs
+node target/ts-runtime/test/runtime-pool-native.mjs
 ```
 
 最后一行使用真实引擎和本地固定响应，无需模型密钥。需要把通用运行管理下沉到 Rust 时，使用同一发行包中的 Host binary：
@@ -199,7 +199,7 @@ Rust Supervisor 直接拥有 Worker 启动、池、partition、并发准入、�
 ```bash
 KERNEL_LLAMA_MODULE=/path/to/node-llama-cpp/dist/index.js \
 KERNEL_QWEN_GGUF=/path/to/Qwen3-4B-Q4_K_M.gguf \
-node test/runtime-pool-native.mjs --qwen
+node target/ts-runtime/test/runtime-pool-native.mjs --qwen
 ```
 
 每个引擎跑两个会话。依次检查首轮不同编号、复用追问、取消 A 并完成 B、继续追问、彻底关闭池后重建并追问。每一轮重开 Host 和 SQLite。DSH 在冷启动前多跑一轮，持有 60 秒租约的实例执行 B，3.2 秒后启动租约为 3 秒的第二个实例接管 A，检查 B 保持活动、A 等待旧进程排空、原生 ID 和历史连续。
@@ -208,17 +208,17 @@ node test/runtime-pool-native.mjs --qwen
 
 ### 故障注入
 
-在同一环境下再执行 `node test/runtime-pool-native.mjs --qwen --faults`，单独跑 37 次 Codex 请求。保持一个长请求的响应流打开，依次完成 33 个短会话。测试代理将真实 app-server 的首次成功退订响应替换为错误，检查下一次请求改走新进程，旧进程仍能正常交付长请求且只有一个终态。最后让一个会话在收到文本片段后卡在事件持久化，验证其关闭超时，同进程的另一个会话能完成，进程名额最终释放。
+在同一环境下再执行 `node target/ts-runtime/test/runtime-pool-native.mjs --qwen --faults`，单独跑 37 次 Codex 请求。保持一个长请求的响应流打开，依次完成 33 个短会话。测试代理将真实 app-server 的首次成功退订响应替换为错误，检查下一次请求改走新进程，旧进程仍能正常交付长请求且只有一个终态。最后让一个会话在收到文本片段后卡在事件持久化，验证其关闭超时，同进程的另一个会话能完成，进程名额最终释放。
 
-CI 去掉 `--qwen` 使用本地固定响应，并用 `node test/codex-pool-retire.mjs` 单独注入退订报错、无响应和积压。模型验收和 CI 可以分别复现。
+CI 去掉 `--qwen` 使用本地固定响应，并用 `node target/ts-runtime/test/codex-pool-retire.mjs` 单独注入退订报错、无响应和积压。模型验收和 CI 可以分别复现。
 
 ## 验证 100 个并发会话
 
 在 Linux 上完成前面的构建和安装后，运行以下两个独立检查。均不调用付费模型。
 
 ```bash
-node test/runtime-pool-load.mjs
-node test/codex-pool-load.mjs
+node target/ts-runtime/test/runtime-pool-load.mjs
+node target/ts-runtime/test/codex-pool-load.mjs
 ```
 
 第一项使用真实 Rust worker 和模拟 DSH 协议进程。4 个 worker 各承载 25 个会话，等 100 条流都收到首段输出后再取消或结束。队列上限为 24，检查排队取消、超额拒绝、20 条运行中取消和容量回填。故意结束一个引擎进程后，该进程上的 25 个请求会失败或中断，另外 75 个请求应能独立完成。测试方为受影响的会话发起**新请求**。应用对已有工具副作用需先核对，不能盲目重试。最后核对事件归属、终态、进程号和池计数。
@@ -230,7 +230,7 @@ node test/codex-pool-load.mjs
 先在受信环境中为本次测试进程注入 `KERNEL_RESPONSES_KEY`，设置 `KERNEL_RESPONSES_URL` 为获授权的完整 HTTPS Responses 端点，设置 `KERNEL_MODEL` 为服务实际返回的模型 ID。请使用隔离的测试账号，确认允许最多 32 次计费请求。不要把密钥写进仓库、命令行参数或引擎配置。
 
 ```bash
-node test/runtime-pool-native.mjs --responses
+node target/ts-runtime/test/runtime-pool-native.mjs --responses
 ```
 
 该模式使用随机编号和真实引擎。中继校验引擎发送的历史，提取合成首轮问答和当前问题，发送给指定的 Responses 服务。它不向上游转发系统提示、工具、工作区内容或引擎凭据。每次都检查模型名、输出用量与返回文本。Codex 和 DSH 接收 Responses 事件，Claude Code 使用仅处理文本的本地 Messages 转换。此检查不验证第三方原生 Messages 端点、工具协议或供应商的取消计费。

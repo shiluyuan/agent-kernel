@@ -334,4 +334,4 @@ Manager 的健康检查至少需要同时返回 Host 和 Pool 的状态。只看
 
 CI 使用本地固定响应验证协议、隔离和清理。部署验收再使用受信的真实模型配置，至少覆盖每个产品的一次流式请求、一次取消和一次工具回执。真实模型验收只检查路由、事件和业务回执，不把模型文本质量当作 Runtime Manager 的通过条件。
 
-对应的纯 Node 场景 fixture 在 `test/fixtures/runtime-manager-scenarios.mjs`，profile 约束测试在 `test/runtime-manager-scenarios.test.mjs`。Runtime Pool 的进程级测试仍以 `test/runtime-pool.test.mjs` 和 `test/runtime-pool-native.mjs` 为准。
+对应的纯 Node 场景 fixture 在 `test/fixtures/runtime-manager-scenarios.mts`，profile 约束测试在 `test/runtime-manager-scenarios.test.mts`。Runtime Pool 的进程级测试仍以 `test/runtime-pool.test.mts` 和 `test/runtime-pool-native.mts` 为准。

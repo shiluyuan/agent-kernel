@@ -1,6 +1,6 @@
 # 从空白应用接入 Kernel
 
-首个应用需要一个后端入口和一处保存会话、执行与事件的存储。按应用需要注册工具。宿主可以使用 Node、Rust、Go 或其他可驱动子进程的语言。前端可以独立选择 Agent UI Kit。[可运行的 Node 与 SQLite 示例](../examples/run.mjs)演示如何启动 worker、持久化事件并等待结束。
+首个应用需要一个后端入口和一处保存会话、执行与事件的存储。按应用需要注册工具。宿主可以使用 Node、Rust、Go 或其他可驱动子进程的语言。前端可以独立选择 Agent UI Kit。[可运行的 Node 与 SQLite 示例](../examples/run.mts)演示如何启动 worker、持久化事件并等待结束。
 
 ## 接收用户输入
 

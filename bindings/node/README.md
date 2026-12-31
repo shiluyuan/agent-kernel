@@ -2,7 +2,7 @@
 
 The optional `@shiluyuan/agent-kernel-client/managed` entry point exports `AgentApp` and `HostError`. It requires a separately installed managed Host v1 binary. Set `AGENT_KERNEL_HOST` to the absolute path or pass `binary` to `AgentApp.load`. The repository includes [TypeScript examples](https://github.com/shiluyuan/agent-kernel/tree/main/examples/typescript) and an [offline installer guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/managed-install.md).
 
-For a source checkout, run `rustup target add wasm32-unknown-unknown && node scripts/build-policy.mjs` in the repository root. Packages include the local Rust policy module and do not require Rust at installation.
+For a source checkout, run `rustup target add wasm32-unknown-unknown && node target/ts-runtime/scripts/build-policy.mjs` in the repository root. Packages include the local Rust policy module and do not require Rust at installation.
 
 On main, [createKernelServer](https://github.com/shiluyuan/agent-kernel/blob/main/docs/kernel-server.md) delegates bounded engine scheduling and idle eviction to Rust. Use a matched source build and one server per trusted configuration.
 
@@ -25,7 +25,7 @@ tar -xzf "packages/$WORKER" -C packages
 export KERNEL_DIR="$PWD/packages/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 Expect `agent-kernel 0.8.0`, `Hello from Agent Kernel`, `"outcome":"succeeded"` and `"cleanup":"confirmed"`. This local echo requires no model account.
@@ -52,7 +52,7 @@ The distribution includes a Node host that stores events in SQLite. Copy it into
 
 ```sh
 unset KERNEL_MODEL KERNEL_RESUME KERNEL_JOURNAL
-sed 's|\.\./bindings/node/dist/index\.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/examples/run.mjs" > run.mjs
+sed 's|\.\./bindings/node/dist/index\.mjs|@shiluyuan/agent-kernel-client|' "$KERNEL_DIR/target/ts-runtime/examples/run.mjs" > run.mjs
 mkdir -p workspace
 node --input-type=module <<'JS'
 import { writeFile } from "node:fs/promises";
@@ -137,7 +137,7 @@ Use `localMcpInputSchema` and `runReadOnlyMcp` only with trusted local programs 
 
 Create one `trace = createKernelTelemetry({ startedAtMs: performance.now() })` at the start of each execution and pass `...trace.wrap({ commitEvent, invokeTool })` to the client. After completion, `trace.snapshot().timings` reports millisecond offsets from that host start, including process and session binding, input acceptance, first delta, first assistant body text and closure. Missing observations remain `null`. The top-level `firstDeltaMs` measures the interval from input acceptance. See [execution telemetry](https://github.com/shiluyuan/agent-kernel/blob/v0.8.0/docs/telemetry.md) for replay and cost estimation.
 
-[Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/v0.8.0/examples/workflow.mjs)
+[Run the end-to-end example](https://github.com/shiluyuan/agent-kernel/blob/v0.8.0/examples/workflow.mts)
 
 ### Event ownership
 

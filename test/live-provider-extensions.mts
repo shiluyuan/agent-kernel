@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { privateDir } from "./support/temp-dir.mjs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 const [provider, ...backends] = process.argv.slice(2);
@@ -33,7 +34,7 @@ for (const backend of backends) {
       const offset = receipts.length;
       const c = spawn(
         process.execPath,
-        ["test/live-extensions.mjs", backend, kind],
+        [fileURLToPath(new URL("./live-extensions.mjs", import.meta.url)), backend, kind],
         {
           env: {
             PATH: process.env.PATH,

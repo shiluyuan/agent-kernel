@@ -3,14 +3,15 @@ import "./build-decisions.mjs";
 // Build the same Rust policies used by the worker, without WASI or host imports.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const cwd = fileURLToPath(new URL("../", import.meta.url));
+const cwd = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
 process.chdir(cwd);
 mkdirSync("target", { recursive: true });
 for (const [binding, features] of Object.entries(policyLayout)) {
-  for (const [feature, { modules }] of Object.entries(features)) {
-    if (modules) build(binding, feature, modules);
+  for (const [feature, descriptor] of Object.entries(features)) {
+    if ("modules" in descriptor) build(binding, feature, descriptor.modules);
   }
 }
 

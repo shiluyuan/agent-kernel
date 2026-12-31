@@ -19,9 +19,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chooseCli, nativeCodex } from "./local-cli.mjs";
 import { verifyComponents, verifySdkPolicy } from "./component-versions.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
 if (process.argv.length !== 3)
-  throw Error("Usage: node scripts/install-local.mjs NEW_DIRECTORY");
+  throw Error("Usage: node target/ts-runtime/scripts/install-local.mjs NEW_DIRECTORY");
 const target = resolve(process.argv[2]);
 await lstat(target).then(
   () => {
@@ -66,7 +66,7 @@ try {
   await mkdir(hostDir, { recursive: true });
   await cp(join(hostBindings, "dist"), join(hostDir, "dist"), { recursive: true });
   await cp(join(hostBindings, "package.json"), join(hostDir, "package.json"));
-  verifySdkPolicy(await import(pathToFileURL(join(hostDir, "dist/rust-policy.mjs"))), { claude: true, dsh: true });
+  verifySdkPolicy(await import(pathToFileURL(join(hostDir, "dist/rust-policy.mjs")).href), { claude: true, dsh: true });
   const versions = (await read(join(sdk, "package.json"))).dependencies;
   const codexVersion = (
     await read(join(root, "bridges/codex-cli/package.json"))

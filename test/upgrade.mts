@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const [previous, candidate] = process.argv.slice(2);
 if (!candidate)
-  throw Error("Usage: node test/upgrade.mjs PREVIOUS_DIR CURRENT_DIR");
+  throw Error("Usage: node target/ts-runtime/test/upgrade.mjs PREVIOUS_DIR CURRENT_DIR");
 const clients = [],
   dir = await mkdtemp(join(tmpdir(), "kernel-rollout-"));
 const config = join(dir, "kernel.json");

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { selectEngines } from "./engine-selection.mjs";
 import { verifyComponents, verifySdkPolicy } from "./component-versions.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
 const sdk = join(root, "bridges/sdk-node");
 const codex = join(root, "bridges/codex-cli");
 const modules = join(sdk, "node_modules");
@@ -22,7 +22,9 @@ function claudeNativePackage() {
   if (process.platform === "win32")
     return `@anthropic-ai/claude-agent-sdk-win32-${arch}`;
   if (process.platform === "linux") {
-    const libc = process.report.getReport().header.glibcVersionRuntime
+    const report = process.report.getReport() as unknown as { header: { glibcVersionRuntime?: string } };
+    const header = report.header;
+    const libc = header.glibcVersionRuntime
       ? ""
       : "-musl";
     return `@anthropic-ai/claude-agent-sdk-linux-${arch}${libc}`;
@@ -46,9 +48,9 @@ try {
   const binary = resolve(
     process.env.KERNEL_BIN ?? join(root, "bin/agent-kernel"),
   );
-  const versions = await verifyComponents(root, version(binary));
+  const versions: Record<string, string> = await verifyComponents(root, version(binary));
   if (engines.packages.length) {
-    verifySdkPolicy(await import("../bindings/host/dist/rust-policy.mjs"), engines);
+    verifySdkPolicy(await import(join(root, "bindings/host/dist/rust-policy.mjs")), engines);
     const manifest = await pkg(sdk);
     for (const name of engines.packages) {
       versions[name] = (await pkg(join(modules, name))).version;

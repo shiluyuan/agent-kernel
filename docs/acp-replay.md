@@ -32,5 +32,5 @@
 
 ```sh
 cargo build --locked --release
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/acp*.test.mjs test/telemetry.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/acp*.test.mjs target/ts-runtime/test/telemetry.test.mjs
 ```

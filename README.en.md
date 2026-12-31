@@ -14,7 +14,7 @@ Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By de
 
 Consider a document editor. A writer selects a paragraph and asks for a review. Your server checks access to the document, sends the authorized selection and streams the reply to a sidebar. A second reviewer can work in a separate session. The user can stop one review without interrupting the other.
 
-**Changes in v0.8.0** · [Queue admission](docs/workspace-service.md) rechecks order at commit. [Context storage](docs/context.md) supports paged reads, single-turn appends and incremental summaries. Back up the SQLite database and stop older writers before the first v2 write. A fresh checkout can install and verify one engine with `node scripts/install-engines.mjs --engine dsh` and `node scripts/verify-engines.mjs --engine dsh` after building the policy modules. Choose `codex`, `claude` or `all` for other deployments.
+**Changes in v0.8.0** · [Queue admission](docs/workspace-service.md) rechecks order at commit. [Context storage](docs/context.md) supports paged reads, single-turn appends and incremental summaries. Back up the SQLite database and stop older writers before the first v2 write. A fresh checkout can install and verify one engine with `node target/ts-runtime/scripts/install-engines.mjs --engine dsh` and `node target/ts-runtime/scripts/verify-engines.mjs --engine dsh` after building the policy modules. Choose `codex`, `claude` or `all` for other deployments.
 
 **On main** · The [Rust runtime server](docs/kernel-server.md) manages multiple engines, bounded admission, session affinity and idle eviction under one trusted configuration. Build the worker and client from the same checkout. Existing per-turn clients keep their default behavior.
 
@@ -33,14 +33,14 @@ Use Linux x86_64, Rust 1.92 and Node.js 24.9+. Build the worker and keep the cli
 ```bash
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
-node examples/quickstart.mjs
-node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
+node target/ts-runtime/examples/quickstart.mjs
+node --test target/ts-runtime/test/agent-bundle.test.mjs target/ts-runtime/test/dsh-event-projection.test.mjs target/ts-runtime/test/dsh-steering.test.mjs
 ```
 
-Node uses local Wasm for shared Rust scheduling, context budgets, native resume, event validation, workflow decisions, provider circuits and memory ranking. See [module boundaries and tests](docs/modules.md#rust-策略与宿主边界). The `src/decisions/` modules cover message settlement, model and effort selection, usage, recall, recovery and capability dependencies. Run `node scripts/build-policy.mjs` after editing these modules, `src/policy/` or `src/gateway/`. Rebuild the standalone gateway package with `node scripts/build-gateway.mjs` as well when its sources change. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
+Node uses local Wasm for shared Rust scheduling, context budgets, native resume, event validation, workflow decisions, provider circuits and memory ranking. See [module boundaries and tests](docs/modules.md#rust-策略与宿主边界). The `src/decisions/` modules cover message settlement, model and effort selection, usage, recall, recovery and capability dependencies. Run `node target/ts-runtime/scripts/build-policy.mjs` after editing these modules, `src/policy/` or `src/gateway/`. Rebuild the standalone gateway package with `node target/ts-runtime/scripts/build-gateway.mjs` as well when its sources change. The Linux bundle and npm packages include the compiled modules. A worker-only Rust build needs no Wasm target.
 
 These checks use local fixtures. For application development see [Agent Bundle](docs/agent-bundles.md), [Runtime Manager](docs/runtime-manager-integration.md), [model routing](docs/model-routing.md) and [live prompt injection](docs/host-protocol.md#本轮追加输入). Earlier release tags have a smaller API surface.
 
@@ -58,7 +58,7 @@ tar -xzf "worker/$WORKER" -C worker
 export KERNEL_DIR="$PWD/worker/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 ```text
@@ -67,7 +67,7 @@ Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
 
-This exercises process startup, event delivery, SQLite storage and cleanup. To try two parallel steps followed by a third step that combines their results, run `node "$KERNEL_DIR/examples/workflow.mjs"`. Look for `"status":"succeeded"` and a cleanup confirmation for each step.
+This exercises process startup, event delivery, SQLite storage and cleanup. To try two parallel steps followed by a third step that combines their results, run `node "$KERNEL_DIR/target/ts-runtime/examples/workflow.mjs"`. Look for `"status":"succeeded"` and a cleanup confirmation for each step.
 
 ## Install the Node packages
 
@@ -106,7 +106,7 @@ import { createAgentHost, openSqliteStore } from "@shiluyuan/agent-host"
 const config = resolve("echo.json")
 const program = {
   command: process.execPath,
-  args: [resolve(process.env.KERNEL_DIR, "examples/echo-bridge.mjs")]
+  args: [resolve(process.env.KERNEL_DIR, "target/ts-runtime/examples/echo-bridge.mjs")]
 }
 await writeFile(config, JSON.stringify({
   backends: {},

@@ -1,6 +1,6 @@
 # Agent Host SDK
 
-从仓库源码运行时，先在根目录执行 `rustup target add wasm32-unknown-unknown && node scripts/build-policy.mjs`。安装包已包含本地 Rust 策略模块，无需用户安装 Rust。
+从仓库源码运行时，先在根目录执行 `rustup target add wasm32-unknown-unknown && node target/ts-runtime/scripts/build-policy.mjs`。安装包已包含本地 Rust 策略模块，无需用户安装 Rust。
 
 **稳定版**　Host 0.8.0 搭配 Worker、Client 和 Rust Host Supervisor 0.8.0，支持[按需复用进程](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md)。开启原生续接前请阅读[取消恢复与升级迁移](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md)。
 
@@ -21,7 +21,7 @@ tar -xzf "packages/$WORKER" -C packages
 export KERNEL_DIR="$PWD/packages/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 看到 `Hello from Agent Kernel`、`succeeded` 和 `confirmed` 表示本机回显与进程清理成功。接下来在同一目录安装刚才校验过的两个包。

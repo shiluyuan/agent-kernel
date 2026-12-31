@@ -78,18 +78,18 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
-node scripts/build-gateway.mjs
-node --test bindings/gateway/test.mjs
+node target/ts-runtime/scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-gateway.mjs
+node --test target/ts-runtime/bindings/gateway/test.mjs
 npm ci --prefix bridges/sdk-node
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/*.test.mjs
 cargo package --locked
 ```
 
 用自己的测试账号重跑真实 Codex 场景。模型标识以该账号可用清单为准。
 
 ```sh
-KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/live-codex.mjs
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node target/ts-runtime/test/live-codex.mjs
 ```
 
 启用 `KERNEL_TRY_CALLBACK=1` 可再验证一轮原生动态工具。配置需允许 `callback-tools`，注册 `lookup` 工具及要求字符串 `word` 的 JSON Schema。宿主把随机令牌作为工具结果返回。
@@ -97,7 +97,7 @@ KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/li
 验证 DSH 的 Responses 路由时，给 `dsh` 程序的 `inheritEnv` 加入 `DSH_OPENAI_BASE_URL` 和 `DSH_OPENAI_API_KEY`，配置独立的 `DSH_HOME`。服务地址包含 API 前缀（例如 `https://gateway.example/v1`）。在进程环境中注入凭据后执行下面的命令。
 
 ```sh
-KERNEL_MODEL=gpt-5.6-luna node examples/run.mjs /srv/agent/kernel.json dsh "Compute 19 + 23. Return only the number."
+KERNEL_MODEL=gpt-5.6-luna node target/ts-runtime/examples/run.mjs /srv/agent/kernel.json dsh "Compute 19 + 23. Return only the number."
 ```
 
 ## 依赖与发行包
@@ -115,7 +115,7 @@ SDK 和 Codex CLI 分别使用 `bridges/sdk-node`、`bridges/codex-cli` 的 npm 
 
 ## 部署与回退
 
-以下步骤适用于自行构建完整 Linux 发行包。本次发布需要重新构建 worker。执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
+以下步骤适用于自行构建完整 Linux 发行包。本次发布需要重新构建 worker。执行 `./scripts/package-linux.sh` 可在 `target/packages` 生成当前 Linux 架构的发行包和 SHA-256 文件。归档包含 `bin/agent-kernel`、宿主 binding、SDK bridge 的源文件和锁文件、协议和 SQLite 示例。目标机上运行 `sha256sum -c *.sha256` 后解包。Codex 和 ACP 使用已注册的本机可执行文件，DSH 或 Claude 还需在解包目录执行 `npm ci --prefix bridges/sdk-node`。可用 `KERNEL_BIN="$PWD/bin/agent-kernel" node target/ts-runtime/examples/run.mjs …` 校验发行包。二进制运行需要与构建环境兼容的 Linux libc。
 
 每个版本解包到独立目录，宿主启动新 worker 时从 `current` 选择版本。切版前用测试工作区完成一次握手、真实回答与清理，再原子更新 `current` 链接。原有 worker 完成本轮后退出。保留上一版本及其 bridge 和引擎版本，回退时将新请求路由回上一版本。两版共享的租约、游标及外部操作回执继续由宿主持久化。
 
@@ -135,8 +135,8 @@ SDK 和 Codex CLI 分别使用 `bridges/sdk-node`、`bridges/codex-cli` 的 npm 
 部署方也可重新运行独立的彩色图像验收。脚本每次随机选择颜色、生成 PNG、核验真实返回值，使用 Node 24。目标策略需要允许 `image-input`；具名 ACP 引擎设置 `KERNEL_AGENT_REF`。
 
 ```sh
-KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node test/live-vision.mjs codex
-KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT_REF=reviewer node test/live-vision.mjs acp-v1
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna node target/ts-runtime/test/live-vision.mjs codex
+KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT_REF=reviewer node target/ts-runtime/test/live-vision.mjs acp-v1
 ```
 
 ## 0.3.0 慢写与交互稳定性
@@ -158,15 +158,15 @@ KERNEL_LIVE_CONFIG=/srv/agent/kernel.json KERNEL_MODEL=gpt-5.6-luna KERNEL_AGENT
 在仓库根目录执行以下命令。脚本创建一次性仓库及独立 worktree。native 使用批准了 workspace-write 和 file-diffs 的 Codex 策略，host-tool 使用只读 Codex 加具名宿主工具。工具仅改变测试目录中 note.txt 的状态行。两种模式均需允许 native-resume。配置应注册 project 工作区和 default 策略。host-tool 的策略需声明 callback-tools，并为 set_review_state 注册只接收一个字符串 state 的工具定义。脚本只在临时配置副本内替换 project 的路径。
 
 ```sh
-KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/native.json node test/live-worktree.mjs native
-KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/host-tool.json node test/live-worktree.mjs host-tool
+KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/native.json node target/ts-runtime/test/live-worktree.mjs native
+KERNEL_MODEL=gpt-5.6-luna KERNEL_LIVE_CONFIG=/srv/test/host-tool.json node target/ts-runtime/test/live-worktree.mjs host-tool
 ```
 
 KERNEL_WORKTREE_PROOF 可指向一个尚不存在的文件。脚本在磁盘内容、Git 差异、原工作区、同一会话续接和进程清理均通过后写出结果。native 模式还要求引擎上报的文件和增删行与 Git 一致。host-tool 模式由宿主从 Git 读回差异。配套 UI Kit 的 Vue 验收可载入这份结果。CI 使用固定版本的原生 Codex 和本机 Responses 服务来验证操作系统中的实际写入，无需模型账号。部署环境复验时请使用上面的真实模型入口。
 
 ## 0.3.1 关闭期限与输入前持久化
 
-Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/backpressure.test.mjs`。
+Node 客户端的 `closeTimeoutMs` 覆盖取消、事件提交、关闭握手和进程退出。超时抛出带执行租约和两个确认游标的 `KernelCloseTimeoutError`。测试覆盖未返回的提交回调、重复关闭、启动过程中关闭，以及回调在超时后返回。进程或会话绑定 ACK 超时后，ACP 对端没有收到 prompt，终态为 interrupted。主动取消返回 cancelled。测试入口为 `test/backpressure.test.mts`。
 
 本轮 Linux 回归通过 3 项 Rust 测试与 44 项 worker/SDK 测试，并完成 Clippy 与发行包构建。真实 gpt-5.6-luna 在 Vue 群聊审批路径返回 HTTP 200，获准分支继续执行，刷新后恢复结果。
 

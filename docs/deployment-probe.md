@@ -4,7 +4,7 @@
 
 ```sh
 KERNEL_LIVE_CONFIG=/etc/agent-kernel/kernel.json KERNEL_MODEL=your-model \
-  node /opt/agent-kernel/examples/probe-codex.mjs > codex-capabilities.json
+  node /opt/agent-kernel/target/ts-runtime/examples/probe-codex.mjs > codex-capabilities.json
 ```
 
 脚本使用配置中的 default 策略、project 工作区和 codex 后端。源码运行时通过 KERNEL_BIN 指定已构建的 worker。聊天回显本轮随机值。宿主工具检查要求策略允许 callback-tools 并注册回调工具 lookup，其输入是字符串 word。脚本提供一次性测试回调，只有回调的结果包含要返回的随机值。原生编辑要求策略已允许 workspace-write 和 file-diffs，并安装 Git。测试在 project 挂载下创建临时 Git 工作树，对照实际文件、Git diff 和 Kernel 事件，检查原始检出保持干净，随后清理。模型和 CLI 的认证沿用部署配置。

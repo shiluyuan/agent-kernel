@@ -9,7 +9,7 @@
 ```sh
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-policy.mjs
 node --input-type=module <<'JS'
 import { createAgentHost, createWorkspaceService, openSqliteStore } from "./bindings/host/dist/index.mjs";
 import { createKernelClient } from "./bindings/node/dist/index.mjs";
@@ -24,7 +24,7 @@ await writeFile(config, JSON.stringify({
   policies: { p: { backends: ["bridge-v1"], bridgeAgents: ["echo"],
     workspaces: ["demo"], capabilities: ["stream"] } },
   bridgeAgents: { echo: { program: { command: process.execPath,
-    args: [resolve("examples/echo-bridge.mjs")] }, capabilities: ["stream"] } }
+    args: [resolve("examples/echo-bridge.mts")] }, capabilities: ["stream"] } }
 }));
 const store = await openSqliteStore(resolve(dir, "demo.sqlite"));
 const host = await createAgentHost({
@@ -109,9 +109,9 @@ npm ci --prefix bridges/sdk-node
 cargo test --locked --all-features
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
-node scripts/build-gateway.mjs
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
+node target/ts-runtime/scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-gateway.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/*.test.mjs
 ```
 
 配置独立测试库的 `AGENT_HOST_TEST_PG_URL` 和可导入的 `AGENT_HOST_TEST_PG_MODULE` 可再运行 PostgreSQL 分支。子进程故障注入测试在 Linux 上执行。原客户端继续使用 [Host SDK](host-sdk.md)。

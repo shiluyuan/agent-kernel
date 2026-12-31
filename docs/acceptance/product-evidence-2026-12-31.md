@@ -9,10 +9,10 @@ Checkout: `/Users/ss/Documents/github_project/agent-ui-kit`
 | Check | Result | Evidence |
 | --- | --- | --- |
 | `npm run build` | PASS | Production bundle built successfully. |
-| Official AG-UI conformance | PASS | `test/ag-ui-official.mjs` fetched the pinned upstream commit `e27855aef5b73d505c9afd5b5854f6e0d242c247`, then passed 497 harness conformance tests, 463 fixture tests, and 69 projection tests. |
-| Kernel and product projections | PASS | `test/ag-ui-recovery.test.mjs`, `test/ag-ui-lane.mjs`, `test/ark.test.mjs`, `test/kernel-events.test.mjs`, `test/run-identity.test.mjs`, and `test/product-adapter-recovery.test.mjs` passed 21/21 tests. This includes SSE cut and overlap recovery, authorization fencing, Ark per-bot run projection, persisted artifact identity, receipt scoping, tool and interrupt terminal states, and late-parent restore ordering. |
+| Official AG-UI conformance | PASS | `test/ag-ui-official.mts` fetched the pinned upstream commit `e27855aef5b73d505c9afd5b5854f6e0d242c247`, then passed 497 harness conformance tests, 463 fixture tests, and 69 projection tests. |
+| Kernel and product projections | PASS | `test/ag-ui-recovery.test.mts`, `test/ag-ui-lane.mts`, `test/ark.test.mts`, `test/kernel-events.test.mts`, `test/run-identity.test.mts`, and `test/product-adapter-recovery.test.mts` passed 21/21 tests. This includes SSE cut and overlap recovery, authorization fencing, Ark per-bot run projection, persisted artifact identity, receipt scoping, tool and interrupt terminal states, and late-parent restore ordering. |
 
-The combined command also invoked `test/ag-ui-turns.mjs` and `test/product-projections.mjs`. Those two scripts require external checkout paths (`KERNEL_REPO`, `LOOM_REPO`, and `MRI_REPO`) and failed before test execution when those environment paths were not supplied. They are environment-gated checks, not product assertion failures. The same product projection assertions available without those external checkouts passed in the targeted run above.
+The combined command also invoked `test/ag-ui-turns.mts` and `test/product-projections.mts`. Those two scripts require external checkout paths (`KERNEL_REPO`, `LOOM_REPO`, and `MRI_REPO`) and failed before test execution when those environment paths were not supplied. They are environment-gated checks, not product assertion failures. The same product projection assertions available without those external checkouts passed in the targeted run above.
 
 ## Ark AI
 

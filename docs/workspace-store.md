@@ -81,4 +81,4 @@ try {
 
 `store.recover({leaseMs})` 在数据库中计算回收截止时间，与接单、提交、心跳共用数据库时钟。已有维护脚本仍可使用绝对毫秒时间 `before`。两种参数互斥。过期执行标记为中断并关闭未决提示，外部工具的实际效果仍需[查询回执](host-store.md#工具回执和故障核对)。
 
-在仓库根目录运行 `node --test test/workspace-store.test.mjs test/host-store.test.mjs`。参照[测试库设置](host-store.md#本地验收)指定 PostgreSQL 环境变量可在两个数据库执行相同场景。测试包括两连接并发修改、权限过滤、主机时钟偏移、拒绝迟到写入、关闭未公开答复的待办，以及 10,400 条公开事件中定位第 47 个问题和双向翻页。
+在仓库根目录运行 `node --test target/ts-runtime/test/workspace-store.test.mjs target/ts-runtime/test/host-store.test.mjs`。参照[测试库设置](host-store.md#本地验收)指定 PostgreSQL 环境变量可在两个数据库执行相同场景。测试包括两连接并发修改、权限过滤、主机时钟偏移、拒绝迟到写入、关闭未公开答复的待办，以及 10,400 条公开事件中定位第 47 个问题和双向翻页。

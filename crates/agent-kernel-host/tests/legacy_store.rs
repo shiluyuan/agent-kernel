@@ -119,8 +119,10 @@ async fn complete_trace_requires_authorized_facts_and_exact_source_digests() -> 
 }
 
 fn node(mode: &str, path: &Path) -> Result<()> {
+    let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new("node")
-        .arg("tests/fixtures/legacy-roundtrip.mjs")
+        .env("KERNEL_SOURCE_ROOT", source_root)
+        .arg("../../target/ts-runtime/rust-fixtures/legacy-roundtrip.mjs")
         .arg(mode)
         .arg(path)
         .output()?;

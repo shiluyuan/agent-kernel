@@ -40,4 +40,4 @@ export async function select(query, authorizedPages) {
 
 `memoryBank` 仅在显式传入可信的 `embedding` 时才调用它。提供方会接收正文或查询文本，接入前请核验数据使用授权。模型标识或维度不符的向量不参与匹配。生成向量期间若发生更正、遗忘或待更新条目到期，须重新读取并核对。应用端应以最新授权和版本为准，避免用旧结果继续生成回答。
 
-本机执行 `node --test test/memory-recall.test.mjs test/single-agent.test.mjs` 检查中英文命中、版本竞态、过期、单轮跳过与恢复。测试使用合成数据，无需在线模型。
+本机执行 `node --test target/ts-runtime/test/memory-recall.test.mjs target/ts-runtime/test/single-agent.test.mjs` 检查中英文命中、版本竞态、过期、单轮跳过与恢复。测试使用合成数据，无需在线模型。

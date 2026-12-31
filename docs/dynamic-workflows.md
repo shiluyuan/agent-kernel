@@ -49,4 +49,4 @@ console.log((await task.completion).status);
 - 操作编号属于当前计划哈希。已完成节点不再调用 run，原始回执由 resultRef 指向。未提供 resultRef 时沿用该节点首次执行的 operationId。不要使用扩展后分配的编号查找历史外部副作用。
 - 扩展后首次保存前，snapshot() 仍返回上一阶段。若进程中断，先读存储。仍是旧版本时可以重新提出扩展。已经保存新图时使用新定义和 `resume`，对结果未确认的步骤用 `reconcile` 查原操作。两种入口互斥。禁止因响应丢失而直接重复外部写入。
 
-在源码根目录运行 `node --test test/workflow*.test.mjs` 可检查追加、并发竞争、预算、取消、丢失确认和恢复。
+在源码根目录运行 `node --test target/ts-runtime/test/workflow*.test.mjs` 可检查追加、并发竞争、预算、取消、丢失确认和恢复。

@@ -22,7 +22,7 @@ python3 -m venv .venv
 
 ```sh
 npm install --offline --no-save --ignore-scripts --no-audit --no-fund ./sdk/*.tgz
-node examples/typescript/hello.mts
+node target/ts-runtime/examples/typescript/hello.mjs
 ```
 
 The import is `@shiluyuan/agent-kernel-client/managed`. In both languages pass a trusted executable path as `binary` and its SHA-256 digest as `sha256` to pin the executable. `manifest.json` lists component versions, platform and per-file hashes. The manifest is integrity metadata. Verify its source before trusting the values.

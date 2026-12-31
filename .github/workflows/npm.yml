@@ -14,13 +14,17 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
+      - name: Build TypeScript utility sources
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:runtime
       - name: Download and verify the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p 'require("./bindings/node/package.json").version')
           gh release download "v$version" --dir assets
-          node scripts/check-release.mjs assets --published
+          node target/ts-runtime/scripts/check-release.mjs assets --published
       - name: Publish verified archives to their matching channel
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

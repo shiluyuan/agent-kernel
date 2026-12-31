@@ -11,7 +11,7 @@ const [dest, flag, ...extra] = process.argv.slice(2);
 const published = flag === "--published";
 assert(
   dest && (flag === undefined || published) && !extra.length,
-  "Usage: node scripts/check-release.mjs <asset-directory> [--published]",
+  "Usage: node target/ts-runtime/scripts/check-release.mjs <asset-directory> [--published]",
 );
 const assets = readdirSync(dest);
 const names = ["@shiluyuan/agent-kernel-client", "@shiluyuan/agent-host"];

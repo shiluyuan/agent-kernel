@@ -1,4 +1,4 @@
-// KERNEL_BIN=... node test/runtime-pool-load.mjs (Linux, no model or SDK install).
+// KERNEL_BIN=... node target/ts-runtime/test/runtime-pool-load.mjs (Linux, no model or SDK install).
 // Run the real Node + Rust pool. Only the DSH protocol peer is synthetic.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

@@ -49,13 +49,13 @@ Loom 的控制器等待 `accepted` 后再把数据库记录转为已送达。原
 
 ## 在部署环境复验
 
-仓库中的 `test/live-scenarios.mjs` 会向部署配置的真实模型发起小额调用。准备 `project` 工作区和 `default` 策略，注册回调工具 `lookup`，入参是含字符串 `word` 的对象。DSH 和 Codex 都启用 `stream`、`system-prompt`、`callback-tools`，Codex 再启用 `steer`。
+仓库中的 `test/live-scenarios.mts` 会向部署配置的真实模型发起小额调用。准备 `project` 工作区和 `default` 策略，注册回调工具 `lookup`，入参是含字符串 `word` 的对象。DSH 和 Codex 都启用 `stream`、`system-prompt`、`callback-tools`，Codex 再启用 `steer`。
 
 ```sh
 export KERNEL_LIVE_CONFIG=/srv/agent/kernel.json
 export KERNEL_MODEL=gpt-5.6-luna
-node test/live-scenarios.mjs dsh
-node test/live-scenarios.mjs codex
+node target/ts-runtime/test/live-scenarios.mjs dsh
+node target/ts-runtime/test/live-scenarios.mjs codex
 ```
 
 测试在执行时生成回执和参考码，核对真实工具调用次数、原生确认、流与终稿的消息标识以及清理结果。模型凭据从部署环境注入。

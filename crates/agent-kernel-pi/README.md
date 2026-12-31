@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR="$PWD/target"
 cargo build --locked --manifest-path crates/agent-kernel-pi/Cargo.toml
 cargo test --locked --manifest-path crates/agent-kernel-pi/Cargo.toml
 cargo build --locked --bin agent-kernel
-KERNEL_PI_BIN="$PWD/target/debug/agent-kernel-pi" node --test test/driver-conformance.test.mjs
+KERNEL_PI_BIN="$PWD/target/debug/agent-kernel-pi" node --test target/ts-runtime/test/driver-conformance.test.mjs
 ```
 
 The last test uses a synthetic local peer. No external CLI is downloaded. The actual CLI has its own runtime dependencies. For a separately authorized isolated test, register a named Worker bridge and separately allow that name and `stream` under policy.

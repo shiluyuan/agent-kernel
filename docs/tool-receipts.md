@@ -68,7 +68,7 @@ if (outcome === "unknown") showPendingReview()
 ## 复验
 
 ```sh
-node --test test/receipt-recovery.test.mjs test/agent-turns.test.mjs test/recovery-p0.test.mjs
+node --test target/ts-runtime/test/receipt-recovery.test.mjs target/ts-runtime/test/agent-turns.test.mjs target/ts-runtime/test/recovery-p0.test.mjs
 ```
 
 测试在本机临时目录启动单独的 HTTP 服务和调用进程，分别使用两份 SQLite。业务写入提交后扣住响应，强制终止调用方和服务，随后重启服务与四个调用进程。核对审计记录中只有一次 POST 和一次 GET、一条业务记录、一份新的续轮预订。另检查 100 个并发查询、超时、权限撤销、读租约过期、冷却期间取消、迟到结果和旧版状态。测试使用合成数据，无需外部账户，不能替代业务供应商的联调。

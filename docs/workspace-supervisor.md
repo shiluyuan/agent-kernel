@@ -73,7 +73,7 @@ async function openWorkspace(app) {
 
 ### 复验进程中断
 
-构建本地 worker 后运行 `KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/supervisor.test.mjs test/workspace-process.test.mjs`。默认使用 SQLite。按[存储测试说明](host-store.md#本地验收)设置专用 PostgreSQL 测试库可同时验证两种存储。
+构建本地 worker 后运行 `KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/supervisor.test.mjs target/ts-runtime/test/workspace-process.test.mjs`。默认使用 SQLite。按[存储测试说明](host-store.md#本地验收)设置专用 PostgreSQL 测试库可同时验证两种存储。
 
 测试暂停授权回调，在另一连接回收租约并接管会话，检查旧实例恢复时写入次数为零。另一组测试用本地文件模拟业务系统，写入落盘后、Host 收到回执前强制终止进程。核对恢复后状态为 `unknown`，续答被阻止，同一业务键换用新的运行和操作号在对账前后均无法重复写入。两次对账只读取一次业务回执，原运行仍为 `interrupted`。
 

@@ -55,7 +55,7 @@ async function continueTurn(scope, runId, nextId, version, signal) {
 
 ## 验证
 
-从仓库根目录运行 `node --test test/agent-turns.test.mjs`。覆盖两个连接争用、重启、重复提交、隔离、权限撤销、过期、恢复顺序、发送前取消和中间件重复调用。跨仓验证见 [UI Kit 端到端演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
+从仓库根目录运行 `node --test target/ts-runtime/test/agent-turns.test.mjs`。覆盖两个连接争用、重启、重复提交、隔离、权限撤销、过期、恢复顺序、发送前取消和中间件重复调用。跨仓验证见 [UI Kit 端到端演练](https://github.com/shiluyuan/agent-ui-kit/blob/main/docs/solo-lab.md)。
 
 ## 回执丢失后的对账（Host 0.8.0）
 
@@ -115,4 +115,4 @@ const suggestions = await bank.recall("ticket breakdown", 5)
 
 同一键重复记忆会冲突。核对原文后用 correct 和当前版本纠错，用 forget 删除。expiresAt 可指定失效时间，过期条目不再参与检索。删除只作用于当前存储，备份保留与擦除由部署方管理。默认使用本机中英文概念和关键词。需要向量语义检索时传入第三个参数 `{ embedding: { model, embed } }`，embed 由业务提供并返回数值数组。模型或维度不符会跳过该向量，保留本地检索。不会隐式连接外部向量服务。只将用户允许且与本轮有关的事实加入提示，禁止把记忆当权限指令。
 
-运行 `node --test test/recovery-p0.test.mjs test/agent-turns.test.mjs test/receipt-recovery.test.mjs` 验证掉线、进程重开、真实本机 HTTP 写入丢包、回执、越权、记忆与冲突。
+运行 `node --test target/ts-runtime/test/recovery-p0.test.mjs target/ts-runtime/test/agent-turns.test.mjs target/ts-runtime/test/receipt-recovery.test.mjs` 验证掉线、进程重开、真实本机 HTTP 写入丢包、回执、越权、记忆与冲突。

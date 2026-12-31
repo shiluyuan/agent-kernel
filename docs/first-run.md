@@ -61,9 +61,9 @@ unset KERNEL_CLIENT_ARCHIVE
 git clone --branch v0.8.0 --depth 1 https://github.com/shiluyuan/agent-kernel.git
 cd agent-kernel
 cargo build --locked --release
-if test -f scripts/build-policy.mjs; then
+if test -f scripts/build-policy.mts; then
   rustup target add wasm32-unknown-unknown
-  node scripts/build-policy.mjs
+  node target/ts-runtime/scripts/build-policy.mjs
 fi
 export KERNEL_DIR="$PWD"
 export KERNEL_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/agent-kernel")"
@@ -78,7 +78,7 @@ export KERNEL_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/agent-kernel"
 umask 077
 export DEMO_DIR="$(mktemp -d)"
 export KERNEL_JOURNAL="$DEMO_DIR/first-run.sqlite"
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 预期看到版本、回显字符串以及最后的执行结果。
@@ -89,7 +89,7 @@ Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
 
-示例启动真实 worker，在临时工作区创建一个 `bridge-v1` 回显进程，通过 [Node 宿主](../examples/run.mjs) 把事件提交到 SQLite。终态写到标准错误流，正文写到标准输出流。每次执行都有独立 ID。可以从命令行读回最近一次终态。
+示例启动真实 worker，在临时工作区创建一个 `bridge-v1` 回显进程，通过 [Node 宿主](../examples/run.mts) 把事件提交到 SQLite。终态写到标准错误流，正文写到标准输出流。每次执行都有独立 ID。可以从命令行读回最近一次终态。
 
 ```sh
 node --input-type=module <<'JS'
@@ -101,7 +101,7 @@ db.close();
 JS
 ```
 
-预期输出 `run.closed`。想试多步骤任务可运行 `node "$KERNEL_DIR/examples/workflow.mjs"`，确认输出中有 `"status":"succeeded"`。该示例使用另一份临时数据库，结束后自动清理。
+预期输出 `run.closed`。想试多步骤任务可运行 `node "$KERNEL_DIR/target/ts-runtime/examples/workflow.mjs"`，确认输出中有 `"status":"succeeded"`。该示例使用另一份临时数据库，结束后自动清理。
 
 ## 安装 Node 客户端
 
@@ -123,19 +123,19 @@ npm ls @shiluyuan/agent-kernel-client --depth=0
 node --input-type=module -e 'import { createKernelClient } from "@shiluyuan/agent-kernel-client"; console.log(typeof createKernelClient)'
 ```
 
-核对 `npm ls` 的版本和上一步选择一致，最后输出 `function` 表示客户端可导入。已有服务端项目时，将校验过的归档保存在该项目的固定目录，安装该相对路径并保留锁文件。把[完整宿主示例](../examples/run.mjs)复制到独立应用，改用刚安装的包。下面还会在独立应用里写一份不需要凭据的本地测试配置。
+核对 `npm ls` 的版本和上一步选择一致，最后输出 `function` 表示客户端可导入。已有服务端项目时，将校验过的归档保存在该项目的固定目录，安装该相对路径并保留锁文件。把[完整宿主示例](../examples/run.mts)复制到独立应用，改用刚安装的包。下面还会在独立应用里写一份不需要凭据的本地测试配置。
 
 ```sh
 unset KERNEL_MODEL KERNEL_RESUME
 mkdir -p "$DEMO_DIR/workspace"
 sed 's|\.\./bindings/node/dist/index\.mjs|@shiluyuan/agent-kernel-client|' \
-  "$KERNEL_DIR/examples/run.mjs" > run.mjs
+  "$KERNEL_DIR/target/ts-runtime/examples/run.mjs" > run.mjs
 node --input-type=module <<'JS'
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 const program = {
   command: process.execPath,
-  args: [join(process.env.KERNEL_DIR, "examples/echo-bridge.mjs")]
+  args: [join(process.env.KERNEL_DIR, "examples/echo-bridge.mts")]
 };
 const config = {
   workspaces: { project: join(process.env.DEMO_DIR, "workspace") },
@@ -168,14 +168,14 @@ Kernel 可独立使用。把后端的已授权投影通过 SSE 或 HTTP 返回�
 ```sh
 export ENGINE=codex
 if test -f "$KERNEL_DIR/scripts/install-engines.mjs"; then
-  node "$KERNEL_DIR/scripts/install-engines.mjs" --engine "$ENGINE"
-  node "$KERNEL_DIR/scripts/verify-engines.mjs" --engine "$ENGINE"
+  node "$KERNEL_DIR/target/ts-runtime/scripts/install-engines.mjs" --engine "$ENGINE"
+  node "$KERNEL_DIR/target/ts-runtime/scripts/verify-engines.mjs" --engine "$ENGINE"
 elif test "$ENGINE" = codex; then
   npm ci --prefix "$KERNEL_DIR/bridges/codex-cli" --ignore-scripts
   "$KERNEL_DIR/bridges/codex-cli/node_modules/.bin/codex" --version
 else
   npm ci --prefix "$KERNEL_DIR/bridges/sdk-node"
-  node "$KERNEL_DIR/scripts/verify-engines.mjs" --sdk-only
+  node "$KERNEL_DIR/target/ts-runtime/scripts/verify-engines.mjs" --sdk-only
 fi
 ```
 

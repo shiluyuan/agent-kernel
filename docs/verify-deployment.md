@@ -7,7 +7,7 @@
 ```sh
 export KERNEL_LIVE_CONFIG=/secure/kernel.json
 export KERNEL_MODEL=your-deployed-model
-node examples/verify-deployment.mjs --live --backend codex \
+node target/ts-runtime/examples/verify-deployment.mjs --live --backend codex \
   --rounds 2 --concurrency 1 --duration-ms 120000 --resume \
   --report /private/probe.json
 ```
@@ -17,7 +17,7 @@ node examples/verify-deployment.mjs --live --backend codex \
 ## 持续运行
 
 ```sh
-node examples/verify-deployment.mjs --live --backend dsh \
+node target/ts-runtime/examples/verify-deployment.mjs --live --backend dsh \
   --rounds 60 --concurrency 1 --interval-ms 60000 --duration-ms 5400000 \
   --report /private/soak.json
 ```
@@ -47,7 +47,7 @@ node examples/verify-deployment.mjs --live --backend dsh \
 安装仓库锁定的 SDK 依赖并构建 worker 后运行以下命令。测试使用真实 Rust worker、DSH SDK 与 CLI，模型端点固定为回环 HTTP，凭据为测试占位值。测试结果只能作为本地证据。
 
 ```sh
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/verify-deployment.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/verify-deployment.test.mjs
 ```
 
 ### 复现本地多会话验证
@@ -56,7 +56,7 @@ KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/verify-deployment
 
 ```sh
 KERNEL_BIN="$PWD/target/release/agent-kernel" KERNEL_FIXTURE_PAIRS=60 \
-  node --test test/verify-deployment.test.mjs
+  node --test target/ts-runtime/test/verify-deployment.test.mjs
 ```
 
 测试会自行创建回环服务和临时配置，检查每组随机码只出现在对应的会话中，且恢复提示不带原码。这里使用真实 worker 和 DSH SDK，模型回答由本机 HTTP 服务生成。远程网关延迟、计费与真实模型表现需另行验收。

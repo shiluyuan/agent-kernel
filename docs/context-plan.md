@@ -90,8 +90,8 @@ spec.contextPlan.previous = {
 cargo test --locked --all-features context::
 cargo build --locked
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
-KERNEL_BIN="$PWD/target/debug/agent-kernel" node --test test/context-plan.test.mjs test/context.test.mjs
+node target/ts-runtime/scripts/build-policy.mjs
+KERNEL_BIN="$PWD/target/debug/agent-kernel" node --test target/ts-runtime/test/context-plan.test.mjs target/ts-runtime/test/context.test.mjs
 ```
 
 集成测试使用真实常驻 Worker 和本地模拟引擎，验证 Node 与原生 Worker 的整轮边界、预检与启动一致性、重复启动去重、原生续接、切换引擎、编辑历史以及跨身份拒绝。无需外部模型。

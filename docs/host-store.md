@@ -73,6 +73,6 @@ try {
 
 ## 本地验收
 
-在 Kernel 仓库根目录运行 `node --test test/host-store.test.mjs test/lease-deadline.test.mjs`。默认使用临时 SQLite 文件，覆盖不同期限的 Host 共享存储、旧表升级、并发回收、同时接单、重复操作、内容冲突、事务中止和确认前强制退出。
+在 Kernel 仓库根目录运行 `node --test target/ts-runtime/test/host-store.test.mjs target/ts-runtime/test/lease-deadline.test.mjs`。默认使用临时 SQLite 文件，覆盖不同期限的 Host 共享存储、旧表升级、并发回收、同时接单、重复操作、内容冲突、事务中止和确认前强制退出。
 
 可选设置 `AGENT_HOST_TEST_PG_URL` 为专用测试库的连接字符串，并让 Node 可导入 `pg`。如果驱动安装在其他项目，指定 `AGENT_HOST_TEST_PG_MODULE` 为可信驱动的 ESM 入口绝对路径。重新运行同一命令，每组 PostgreSQL 用例将创建独立的随机 schema，结束后删除。

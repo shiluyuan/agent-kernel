@@ -4,20 +4,20 @@ Agent Bundle 是快速搭建 Agent 的声明式入口。它把稳定的运行时
 
 ## 让 Rust 预检实际执行参数
 
-使用同一份源码的 Worker 和 Node Client，确保 Worker 支持 `run-preview`。[示例模块](../examples/agent-bundle.mjs)导出 `reviewBundle` 和 `assembleReview`。示例使用 DSH、工作区 `project` 和策略 `review`，需要策略允许 `stream` 和 `callback-tools` 并注册名为 `lookup` 的回调。接入时请替换为服务端授权的引用。
+使用同一份源码的 Worker 和 Node Client，确保 Worker 支持 `run-preview`。[示例模块](../examples/agent-bundle.mts)导出 `reviewBundle` 和 `assembleReview`。示例使用 DSH、工作区 `project` 和策略 `review`，需要策略允许 `stream` 和 `callback-tools` 并注册名为 `lookup` 的回调。接入时请替换为服务端授权的引用。
 
 在仓库根目录按 [README](../README.md#使用当前-main-快速开发) 构建后，可以直接执行以下回归。测试使用真实 Rust Worker 和 DSH CLI，在本机 HTTP 端点验证预检、回调授权、拒绝及最终结果。测试把工作区与策略替换为隔离的测试引用。
 
 ```bash
-node --test test/agent-bundle.test.mjs
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test --test-name-pattern 'dsh-host' test/sdk.test.mjs
+node --test target/ts-runtime/test/agent-bundle.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test --test-name-pattern 'dsh-host' target/ts-runtime/test/sdk.test.mjs
 ```
 
 以下示例假定已有同一部署的独立预检客户端 `client`、[Runtime Manager](runtime-manager-integration.md)、可信身份和事件持久化函数。宿主先确定本轮输入和执行身份，再把它们与已授权的 Bundle 合并。预检连接用完后由宿主关闭。
 
 ```js
 import { randomUUID } from "node:crypto";
-import { assembleReview, reviewBundle } from "./examples/agent-bundle.mjs";
+import { assembleReview, reviewBundle } from "./examples/agent-bundle.mts";
 
 const identity = {
   ownerId: "workspace:user-1",

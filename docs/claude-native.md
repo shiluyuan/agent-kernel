@@ -7,7 +7,7 @@ npm ci --prefix bridges/sdk-node
 cargo build --release --locked
 KERNEL_BIN="$PWD/target/release/agent-kernel" \
   node --test --test-name-pattern='[Cc]laude' \
-  test/claude-native.mjs test/extensions.test.mjs test/sdk.test.mjs
+  test/claude-native.mts test/extensions.test.mts test/sdk.test.mts
 ```
 
 | 场景 | 核验依据 |

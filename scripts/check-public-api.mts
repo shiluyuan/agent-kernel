@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const packages = ["bindings/node", "bindings/host", "bridges/sdk-node", "bindings/gateway"];
 const relativeImport = /(?:from\s+|import\s*(?:\(\s*)?|export\s+(?:type\s+)?\{[^}]*\}\s+from\s+)["'](\.[^"']+)["']/g;
 

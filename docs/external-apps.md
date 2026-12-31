@@ -67,7 +67,7 @@ ACP v1 在绑定时根据原生会话可用的模式、模型或命令目录协�
 }
 ```
 
-协议使用按行 JSON。Kernel 发送 `prepare`，适配进程返回带版本 1 和原生会话 ID 的 `ready`。宿主提交会话绑定后，Kernel 发送 `run`，适配进程确认 `accepted`，再发送规范化的 `event` 和明确的 `end`。宿主工具通过 `ask` 与 `reply` 关联。注册适配器需由部署方信任。完整可执行的最小进程见[自定义 bridge 测试](https://github.com/shiluyuan/agent-kernel/blob/main/test/fixtures/custom-bridge.mjs)，实测范围见[发布记录](release.md)。
+协议使用按行 JSON。Kernel 发送 `prepare`，适配进程返回带版本 1 和原生会话 ID 的 `ready`。宿主提交会话绑定后，Kernel 发送 `run`，适配进程确认 `accepted`，再发送规范化的 `event` 和明确的 `end`。宿主工具通过 `ask` 与 `reply` 关联。注册适配器需由部署方信任。完整可执行的最小进程见[自定义 bridge 测试](https://github.com/shiluyuan/agent-kernel/blob/main/test/fixtures/custom-bridge.mts)，实测范围见[发布记录](release.md)。
 
 ## 真实 worktree 编辑的验收标准
 

@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": ".",
+    "outDir": "target/ts-runtime",
+    "sourceMap": true,
+    "declaration": false,
+    "noEmitOnError": false,
+    "skipLibCheck": true,
+    "types": ["node"]
+  }
+}

@@ -94,7 +94,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json --noCheck && node dist/scripts_copy_dist_resources.mjs && cd ../.. && node scripts/generate-protocol.mjs --node-only && python3 scripts/generate-managed-types.py",
+    "build": "npm --prefix ../.. run build:runtime && npm --prefix ../.. run build:policy && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json --noCheck && node dist/scripts_copy_dist_resources.mjs && cd ../.. && node target/ts-runtime/scripts/generate-protocol.mjs --node-only && python3 scripts/generate-managed-types.py",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:core": "tsc -p tsconfig.core.json",
     "check": "npm run build && npm run typecheck:core"

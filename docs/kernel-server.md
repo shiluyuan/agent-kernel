@@ -66,7 +66,7 @@ export function openRuntime(binary, config) {
 
 ## 调度选项
 
-引擎调度的数值范围、默认值和命令行参数统一定义在 [Rust Limits](../src/server/limits.rs)。`createKernelServer` 和 `createRuntimePool` 共用生成的数值规则，在启动进程前同步拒绝越界选项。Rust 仍独立校验最终配置。修改限制后运行 `node scripts/generate-protocol.mjs` 更新 SDK，使用 `--check` 检查生成物是否一致。
+引擎调度的数值范围、默认值和命令行参数统一定义在 [Rust Limits](../src/server/limits.rs)。`createKernelServer` 和 `createRuntimePool` 共用生成的数值规则，在启动进程前同步拒绝越界选项。Rust 仍独立校验最终配置。修改限制后运行 `node target/ts-runtime/scripts/generate-protocol.mjs` 更新 SDK，使用 `--check` 检查生成物是否一致。
 
 `createKernelServer` 适合配置、凭据和权限域固定的部署。需要跨所有者配额、逐次选择配置路径或按引擎指定复用模式时，沿用 [Node Runtime Pool](runtime-pool.md)。`maxPerOwner` 仅为 Node 池选项，`maxIdleWorkers` 和 `idleRssMiB` 仅由 Rust 常驻服务处理。
 
@@ -116,13 +116,13 @@ cargo build --locked --release
 npm ci --prefix bridges/sdk-node
 npm ci --prefix bridges/codex-cli --ignore-scripts
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
-node --test test/kernel-server.test.mjs test/runtime-pool-frames.test.mjs test/stdio-shutdown.test.mjs
-KERNEL_SERVER_ROUNDS=12 node test/server-native.mjs
+node --test target/ts-runtime/test/kernel-server.test.mjs target/ts-runtime/test/runtime-pool-frames.test.mjs target/ts-runtime/test/stdio-shutdown.test.mjs
+KERNEL_SERVER_ROUNDS=12 node target/ts-runtime/test/server-native.mjs
 ```
 
 最后一项启动真实引擎，使用本地 HTTP 固定响应。它先按同一原生会话测试普通客户端，再预热服务并测量后续各轮。统计从创建客户端到本地端点收到首个请求的中位数。最后让两个会话并发并逆序响应，核对历史与事件。可使用 KERNEL_CODEX_BIN 指向固定版本的原生二进制。
 
-付费验证需单独配置 KERNEL_LIVE_CONFIG 和 KERNEL_MODEL，使用隔离的合成工作区、可信的临时模型代理及策略 default、工作区 project。启用 stream 和 native-resume 后执行 `node test/live-server.mjs codex`，参数也可为 dsh 或 claude。可选 KERNEL_TRY_CALLBACK=1 要求配置 callback-tools 和 lookup 工具，输入为包含 word 字符串的对象。第二轮不重新提供随机标识或工具结果。详见[真实模型验收](luna-acceptance.md)。
+付费验证需单独配置 KERNEL_LIVE_CONFIG 和 KERNEL_MODEL，使用隔离的合成工作区、可信的临时模型代理及策略 default、工作区 project。启用 stream 和 native-resume 后执行 `node target/ts-runtime/test/live-server.mjs codex`，参数也可为 dsh 或 claude。可选 KERNEL_TRY_CALLBACK=1 要求配置 callback-tools 和 lookup 工具，输入为包含 word 字符串的对象。第二轮不重新提供随机标识或工具结果。详见[真实模型验收](luna-acceptance.md)。
 
 ### 2026-12-28 测量
 

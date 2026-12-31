@@ -18,24 +18,24 @@ npm ci --prefix bridges/sdk-node
 npm ci --prefix bridges/codex-cli --ignore-scripts
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
 export KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex"
-node scripts/verify-engines.mjs
+node target/ts-runtime/scripts/verify-engines.mjs
 ```
 
-用 `scripts/package-linux.sh` 构建的归档内含两个清单、锁文件和版本检查器。解压后将 `KERNEL_BIN` 指向解压目录下的 `bin/agent-kernel`，或取消该环境变量使用默认位置。在只安装两个 SDK 的主机上用 `node scripts/verify-engines.mjs --sdk-only`。版本检查不会发起推理，也不能代替账号或工作区授权。
+用 `scripts/package-linux.sh` 构建的归档内含两个清单、锁文件和版本检查器。解压后将 `KERNEL_BIN` 指向解压目录下的 `bin/agent-kernel`，或取消该环境变量使用默认位置。在只安装两个 SDK 的主机上用 `node target/ts-runtime/scripts/verify-engines.mjs --sdk-only`。版本检查不会发起推理，也不能代替账号或工作区授权。
 
 ## 本地验证
 
 ```sh
 cargo test --locked --release --all-features
-node --test --test-concurrency=3 test/*.test.mjs test/claude-native.mjs test/native-cancellation.mjs
-node test/codex-native.mjs
-node test/codex-native.mjs allow
-node test/codex-native.mjs deny
+node --test --test-concurrency=3 target/ts-runtime/test/*.test.mjs target/ts-runtime/test/claude-native.mjs target/ts-runtime/test/native-cancellation.mjs
+node target/ts-runtime/test/codex-native.mjs
+node target/ts-runtime/test/codex-native.mjs allow
+node target/ts-runtime/test/codex-native.mjs deny
 ```
 
 以上脚本包含真实 CLI 连接回环模型服务的场景。并发取消测试等待三路各收到首段内容再同时取消，检查连接释放、执行终态和没有晚到交付。Codex 的第二、第三条命令验证允许一次和拒绝调用。未匹配、已结束或需要额外数据的 MCP 请求不会获得授权。宿主只应根据对应的 tool.started 和已审核的工具策略授权，不要把自动审批合成测试工具的逻辑用于生产。
 
-原生文件修改需另跑 `node test/native-worktree.mjs`。它要求能启动 Codex 的 Linux 文件系统沙箱。[独立 Linux 主机](https://github.com/shiluyuan/agent-kernel/actions/runs/49759971156/job/153292174847)已验证 0.6.4 的补丁落盘、文件读回、Git 差异、主工作区不变、会话续接及清理。该项使用真实 Codex CLI 与本地可重复的 Responses 响应。另一台开发机无法启动嵌套 bubblewrap，在这台机器上仍不能确认原生写入。部署时请在实际账号和挂载目录下[分项验证](deployment-probe.md)，只对已通过的能力授权。
+原生文件修改需另跑 `node target/ts-runtime/test/native-worktree.mjs`。它要求能启动 Codex 的 Linux 文件系统沙箱。[独立 Linux 主机](https://github.com/shiluyuan/agent-kernel/actions/runs/49759971156/job/153292174847)已验证 0.6.4 的补丁落盘、文件读回、Git 差异、主工作区不变、会话续接及清理。该项使用真实 Codex CLI 与本地可重复的 Responses 响应。另一台开发机无法启动嵌套 bubblewrap，在这台机器上仍不能确认原生写入。部署时请在实际账号和挂载目录下[分项验证](deployment-probe.md)，只对已通过的能力授权。
 
 ## 相同模型验收
 
@@ -44,7 +44,7 @@ node test/codex-native.mjs deny
 仅在明确允许增加模型用量时，向测试进程单独注入 OpenCode Go 凭据 `KERNEL_GO_KEY`。不要把它写入项目、命令参数或引擎配置。准备上述环境后执行以下命令。
 
 ```sh
-node test/live-engines.mjs codex claude dsh
+node target/ts-runtime/test/live-engines.mjs codex claude dsh
 ```
 
 每个运行时在独立临时工作区内启动。第一次计算随机标识所在消息中的算式，第二次用新的 worker 续接同一原生会话，要求读回标识。第三次另开会话，要求按指定参数调用本地 MCP 工具，并返回从未写入提示词的随机回执。脚本同时检查工具调用次数、参数、最终答案、流式事件、模型返回名、计量以及清理。只传引擎名可单独复验。
@@ -59,4 +59,4 @@ node test/live-engines.mjs codex claude dsh
 
 ## 宿主联测
 
-宿主可以在付费验收脚本里复用 `test/support/go-runtime.mjs` 的 `goRuntime(backend, root, relay, bridge, codex)`。每次传入一个新建的空目录、来自 `goRelay` 的临时回环地址与令牌、SDK bridge 路径和 Codex 可执行文件路径。返回的 `cwd` 是隔离工作目录，`program` 是运行时配置。宿主负责指定只读策略、限制工具、核对模型回执、关闭客户端和代理并清理临时目录。上游密钥只交给测试进程中的代理。该文件属于源码验收辅助模块，未加入客户端包或生产运行时 API。
+宿主可以在付费验收脚本里复用 `test/support/go-runtime.mts` 的 `goRuntime(backend, root, relay, bridge, codex)`。每次传入一个新建的空目录、来自 `goRelay` 的临时回环地址与令牌、SDK bridge 路径和 Codex 可执行文件路径。返回的 `cwd` 是隔离工作目录，`program` 是运行时配置。宿主负责指定只读策略、限制工具、核对模型回执、关闭客户端和代理并清理临时目录。上游密钥只交给测试进程中的代理。该文件属于源码验收辅助模块，未加入客户端包或生产运行时 API。

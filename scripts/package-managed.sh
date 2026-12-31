@@ -4,6 +4,7 @@ set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 python3 scripts/generate-managed-types.py --check
+npm run build:scripts
 out=${1:-"$root/target/managed-packages"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
@@ -28,7 +29,8 @@ cp docs/contracts/managed-host.schema.json docs/contracts/capability-report.sche
     docs/contracts/agent-app.schema.json "$base/docs/contracts/"
 cp crates/agent-kernel-pi/README.md "$base/docs/pi-rpc.md"
 cp examples/python/hello.py examples/python/gewu.py "$base/examples/python/"
-cp examples/typescript/hello.mts examples/typescript/gewu.mts "$base/examples/typescript/"
+cp target/ts-runtime/examples/typescript/hello.mjs \
+   target/ts-runtime/examples/typescript/gewu.mjs "$base/examples/typescript/"
 # Copy only these checked-in, public demo files, never a deployment or user DB.
 python3 - "$base" <<'PY'
 from pathlib import Path
@@ -46,7 +48,7 @@ PY
 # The existing npm package contains legacy entry points as well as /managed.
 # Refuse to ship an incomplete client if the generated Wasm assets are absent.
 node --input-type=module <<'JS'
-import { checkPolicy, policyLayout } from "./scripts/policy-layout.mjs";
+import { checkPolicy, policyLayout } from "./target/ts-runtime/scripts/policy-layout.mjs";
 import { readFileSync } from "node:fs";
 for (const feature of Object.keys(policyLayout.node)) {
   const file = "bindings/node/dist/" + feature + "-policy.wasm";

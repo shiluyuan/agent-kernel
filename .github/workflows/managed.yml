@@ -20,6 +20,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Build the TypeScript runtime utilities
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:runtime
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -36,7 +40,8 @@ jobs:
           python3 docs/examples/check.py
           python3 docs/drivers/test_certification.py
           python3 docs/drivers/check-certification.py
-          node scripts/build-policy.mjs
+          npm run build:runtime
+          node target/ts-runtime/scripts/build-policy.mjs
       - name: Build and test the standalone Rust crates
         run: |
           for crate in agent-kernel-host agent-kernel-pi; do
@@ -65,17 +70,18 @@ jobs:
           cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test legacy_store -- --ignored
       - name: Test the same Host with both clients
         run: |
-          node --test test/managed-client.test.mjs test/sdk-entrypoints.test.mjs test/run-registry.test.mjs
-          REQUIRE_ACP_V2=1 node --test test/driver-conformance.test.mjs
+          node --test target/ts-runtime/test/managed-client.test.mjs target/ts-runtime/test/sdk-entrypoints.test.mjs target/ts-runtime/test/run-registry.test.mjs
+          REQUIRE_ACP_V2=1 node --test target/ts-runtime/test/driver-conformance.test.mjs
           PYTHONPATH=bindings/python python3 -m unittest discover -s bindings/python/tests -v
-          node scripts/check-app-examples.mjs
+          npm run build:runtime
+          node target/ts-runtime/scripts/check-app-examples.mjs
           cargo run --locked --manifest-path crates/agent-kernel-host/Cargo.toml --example host_load -- 8 32 1
       - name: Verify Codex, DSH and Claude against local responses
         run: |
           npm ci --prefix bridges/sdk-node --no-audit --no-fund
           npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
-          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
-          node test/managed-native.mjs
+          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './target/ts-runtime/scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
+          node target/ts-runtime/test/managed-native.mjs
           export KERNEL_TICKET_BIN="$CARGO_TARGET_DIR/debug/examples/native_ticket"
           cargo build --locked --manifest-path crates/agent-kernel-host/Cargo.toml --example native_ticket
           cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test native_restart -- --ignored
@@ -98,6 +104,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Build the TypeScript runtime utilities
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:runtime
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
@@ -110,6 +120,6 @@ jobs:
             --manifest-path crates/agent-kernel-host/Cargo.toml --example native_ticket
       - name: Exercise approvals and crash recovery without Node or Python in the container
         run: |
-          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
+          export KERNEL_CODEX_BIN="$(node --input-type=module -e "import {nativeCodex} from './target/ts-runtime/scripts/local-cli.mjs'; console.log(await nativeCodex('bridges/codex-cli/node_modules/.bin/codex'))")"
           export KERNEL_TICKET_BIN="$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/native_ticket"
           scripts/check-native-host.sh

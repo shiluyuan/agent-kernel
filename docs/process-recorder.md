@@ -43,4 +43,4 @@ async function commitEvent(event) {
 
 ## 验收
 
-在仓库根目录运行 `node --test test/process-recorder.test.mjs`。覆盖协议目录、时间重放、并发调用、租约隔离、撤回、时钟缺失与容量限制。其他进程集成测试参照[开发文档](README.md)。
+在仓库根目录运行 `node --test target/ts-runtime/test/process-recorder.test.mjs`。覆盖协议目录、时间重放、并发调用、租约隔离、撤回、时钟缺失与容量限制。其他进程集成测试参照[开发文档](README.md)。

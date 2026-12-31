@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const fixture = join(root, 'test/fixtures/ts-consumer');
 const staging = await mkdtemp(join(tmpdir(), 'agent-kernel-ts-consumer-'));
 const consumer = join(staging, 'consumer');
@@ -53,8 +53,12 @@ try {
     cwd: consumer,
     stdio: 'inherit',
   });
-  execFileSync(process.execPath, ['src/runtime.mjs'], { cwd: consumer, stdio: 'inherit' });
-  console.log('TypeScript and JavaScript consumer checks passed');
+  execFileSync(join(root, 'node_modules/.bin/tsc'), ['--project', 'tsconfig.json', '--noEmit', 'false'], {
+    cwd: consumer,
+    stdio: 'inherit',
+  });
+  execFileSync(process.execPath, ['dist/src/runtime.mjs'], { cwd: consumer, stdio: 'inherit' });
+  console.log('TypeScript consumer checks passed');
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

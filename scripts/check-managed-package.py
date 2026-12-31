@@ -71,7 +71,7 @@ def smoke(root):
         "--no-audit", "--no-fund", client)
     expected = "echo 概括这份材料"
     require(run(python, "examples/python/hello.py") == expected, "Python hello failed")
-    require(run("node", "examples/typescript/hello.mts") == expected, "TypeScript hello failed")
+    require(run("node", "examples/typescript/hello.mjs") == expected, "TypeScript hello failed")
     print("Offline Python and TypeScript hello passed")
 
 

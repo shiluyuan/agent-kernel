@@ -44,12 +44,12 @@ A pooled handoff interrupted while waiting for ownership reports the phase priva
 cargo test --locked bridge::
 cargo build --locked
 export KERNEL_BIN="$PWD/target/debug/agent-kernel"
-node --test test/dsh-event-projection.test.mjs test/engine-isolation.test.mjs
+node --test target/ts-runtime/test/dsh-event-projection.test.mjs target/ts-runtime/test/engine-isolation.test.mjs
 # For a fresh deployment of DSH alone
-node scripts/install-engines.mjs --engine dsh
-node scripts/verify-engines.mjs --engine dsh
-node --test test/dsh-host.test.mjs test/dsh-steering.test.mjs test/dsh-handoff.test.mjs
-node --test --test-name-pattern='^[Dd][Ss][Hh]' test/sdk.test.mjs test/sdk-pool.test.mjs
+node target/ts-runtime/scripts/install-engines.mjs --engine dsh
+node target/ts-runtime/scripts/verify-engines.mjs --engine dsh
+node --test target/ts-runtime/test/dsh-host.test.mjs target/ts-runtime/test/dsh-steering.test.mjs target/ts-runtime/test/dsh-handoff.test.mjs
+node --test --test-name-pattern='^[Dd][Ss][Hh]' target/ts-runtime/test/sdk.test.mjs target/ts-runtime/test/sdk-pool.test.mjs
 ```
 
 The projection tests preload a synthetic SDK in the actual bridge process and connect it to the Rust Worker. The steering and SDK tests use the installed harness with local HTTP fixtures. The `dsh-limit` and `dsh-rejected` cases exercise the actual SDK's step and turn statuses, run outcome and diagnostic count. No external model account is required.

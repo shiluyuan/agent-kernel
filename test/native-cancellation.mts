@@ -1,4 +1,4 @@
-// Explicit Linux acceptance: KERNEL_BIN=... KERNEL_CODEX_BIN=... node --test test/native-cancellation.mjs
+// Explicit Linux acceptance: KERNEL_BIN=... KERNEL_CODEX_BIN=... node --test target/ts-runtime/test/native-cancellation.mjs
 // Real workers and native runtimes. Only the two streaming model APIs are fixtures.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

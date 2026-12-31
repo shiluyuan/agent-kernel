@@ -33,8 +33,10 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 ```sh
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
-node scripts/install-local.mjs "$PWD/target/local-worker"
+npm ci --no-audit --no-fund
+npm run build:runtime
+node target/ts-runtime/scripts/build-policy.mjs
+node target/ts-runtime/scripts/install-local.mjs "$PWD/target/local-worker"
 cat target/local-worker/cli-sources.json
 ```
 
@@ -51,16 +53,18 @@ cat target/local-worker/cli-sources.json
 ```bash
 cargo build --locked --release
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
+npm ci --no-audit --no-fund
+npm run build:runtime
+node target/ts-runtime/scripts/build-policy.mjs
 npm ci --prefix bridges/sdk-node
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
-node examples/quickstart.mjs
-node --test test/agent-bundle.test.mjs test/dsh-event-projection.test.mjs test/dsh-steering.test.mjs
+node target/ts-runtime/examples/quickstart.mjs
+node --test target/ts-runtime/test/agent-bundle.test.mjs target/ts-runtime/test/dsh-event-projection.test.mjs target/ts-runtime/test/dsh-steering.test.mjs
 ```
 
-只部署一个引擎时，在干净目录把上面的 `npm ci` 替换为 `node scripts/install-engines.mjs --engine dsh`，再运行 `node scripts/verify-engines.mjs --engine dsh`。同样支持 `claude`、`codex` 或 `all`。按需安装时只运行相应引擎的测试。详见[首次运行](docs/first-run.md)。
+只部署一个引擎时，在干净目录把上面的 `npm ci` 替换为 `node target/ts-runtime/scripts/install-engines.mjs --engine dsh`，再运行 `node target/ts-runtime/scripts/verify-engines.mjs --engine dsh`。同样支持 `claude`、`codex` 或 `all`。按需安装时只运行相应引擎的测试。详见[首次运行](docs/first-run.md)。
 
-Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。消息收尾、模型与思考档位选择、用量、文本召回、重试和能力依赖由 `src/decisions/` 提供。修改这些规则、`src/policy/` 或 `src/gateway/` 后重跑 `node scripts/build-policy.mjs`。独立网关包另需执行 `node scripts/build-gateway.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
+Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)、上下文预算、原生续接、事件校验、工作流、网关熔断和记忆排序。各模块分工和回归入口见[源码目录](docs/modules.md#rust-策略与宿主边界)。消息收尾、模型与思考档位选择、用量、文本召回、重试和能力依赖由 `src/decisions/` 提供。修改这些规则、`src/policy/` 或 `src/gateway/` 后重跑 `node target/ts-runtime/scripts/build-policy.mjs`。独立网关包另需执行 `node target/ts-runtime/scripts/build-gateway.mjs`。Linux 归档和 npm 包自带模块，使用安装包或只构建 Rust Worker 无需安装 Wasm 目标。
 
 回显和测试使用本机 HTTP 夹具，不消耗云端额度。应用接入请从[按实际能力组装 Agent](docs/agent-bundles.md)开始，使用[运行时管理器](docs/runtime-manager-integration.md)管理租约和会话，按[模型网关](docs/model-routing.md)选择模型和推理强度。客户端、Worker 与 Host 应来自同一提交。旧的 rc 标签不包含当前稳定版的全部接口。
 
@@ -81,7 +85,7 @@ tar -xzf "worker/$WORKER" -C worker
 export KERNEL_DIR="$PWD/worker/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 ```text
@@ -90,13 +94,13 @@ Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
 
-第一行确认 worker 版本，最后一行确认执行成功且子进程清理完成。回显不调用外部模型。继续执行 `node "$KERNEL_DIR/examples/workflow.mjs"` 可查看两个并行步骤怎样交给第三步汇总。其他安装方式见[首次运行](docs/first-run.md)。
+第一行确认 worker 版本，最后一行确认执行成功且子进程清理完成。回显不调用外部模型。继续执行 `node "$KERNEL_DIR/target/ts-runtime/examples/workflow.mjs"` 可查看两个并行步骤怎样交给第三步汇总。其他安装方式见[首次运行](docs/first-run.md)。
 
 ## 选一条接入路径
 
 | 目标 | 从哪里开始 |
 | --- | --- |
-| 给现有服务增加一轮对话 | [安装 Node 客户端](docs/first-run.md#安装-node-客户端)，参考 [SQLite 示例](examples/run.mjs)和[事件提交顺序](docs/integration.md) |
+| 给现有服务增加一轮对话 | [安装 Node 客户端](docs/first-run.md#安装-node-客户端)，参考 [SQLite 示例](examples/run.mts)和[事件提交顺序](docs/integration.md) |
 | 为一个助手保留上下文 | [单 Agent 记忆与分支](docs/single-agent.md) · [跨轮续接和工具回传](docs/agent-turns.md) · [记忆召回](docs/memory-recall.md) |
 | 实现工作台、并行助手或断线恢复 | [Host SDK 实例](docs/host-sdk.md) · [SQLite 与 PostgreSQL 存储](docs/host-store.md) · [配置版本与回滚](docs/preference-store.md) |
 | 搭建对话、文档侧栏、浮窗或改写界面 | [生成独立应用](docs/product-quickstart.md#生成独立应用)，或[在两个布局之间切换](docs/product-quickstart.md#启动两个界面) |

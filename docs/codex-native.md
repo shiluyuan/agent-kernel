@@ -11,8 +11,8 @@ cargo build --locked --release
 npm ci --prefix bridges/codex-cli
 export KERNEL_BIN="$PWD/target/release/agent-kernel"
 export KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex"
-node --test test/codex.test.mjs
-node test/codex-native.mjs
+node --test target/ts-runtime/test/codex.test.mjs
+node target/ts-runtime/test/codex-native.mjs
 ```
 
 脚本先比对 CLI 版本和 `bridges/codex-cli/package.json` 中的固定版本。它为 worker 和 CLI 显式设置独立的 `HOME`、`CODEX_HOME` 和 `TMPDIR`，只向本次启动的 `127.0.0.1` 随机端口提供一次性测试令牌。脚本结束时删除临时目录。若系统没有可写的默认临时目录，请先把 `TMPDIR` 设为已存在的可写目录。

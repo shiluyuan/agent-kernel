@@ -36,7 +36,11 @@ jobs:
             cargo fmt --manifest-path "$manifest" --check
             cargo clippy --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir "target/$crate" --release -- -D warnings
           done
-      - run: node scripts/build-policy.mjs
+      - name: Build the TypeScript runtime sources
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:runtime
+          node target/ts-runtime/scripts/build-policy.mjs
       - name: Build the TypeScript runtime adapters
         run: |
           npm ci --no-audit --no-fund
@@ -49,32 +53,34 @@ jobs:
           npm run check:public-api
       - name: Verify the portable Rust gateway and its Node binding
         run: |
-          node scripts/build-gateway.mjs
+          npm run build:runtime
+          node target/ts-runtime/scripts/build-gateway.mjs
           git diff --exit-code -- bindings/gateway/levels.mjs bindings/gateway/levels.d.ts
-          node --test bindings/gateway/test.mjs
+          node --test target/ts-runtime/bindings/gateway/test.mjs
           npm pack ./bindings/gateway --pack-destination "$RUNNER_TEMP"
-      - run: node scripts/generate-protocol.mjs --check
+      - run: npm run build:runtime
+      - run: node target/ts-runtime/scripts/generate-protocol.mjs --check
       - run: npm ci --prefix bridges/sdk-node
-      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/*.test.mjs
+      - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/*.test.mjs
       - name: Verify a native Codex edit in an isolated Git worktree
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
           KERNEL_WORKTREE_PROOF: ${{ runner.temp }}/worktree-proof.json
         run: |
           npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
-          KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex" node test/native-worktree.mjs
+          KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex" node target/ts-runtime/test/native-worktree.mjs
       - name: Exercise pooled Codex, DSH and Claude against loopback responses
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
-        run: node test/runtime-pool-native.mjs
+        run: node target/ts-runtime/test/runtime-pool-native.mjs
       - name: Keep active Codex turns alive during thread eviction failures
         run: |
-          node test/codex-pool-retire.mjs
-          node test/runtime-pool-native.mjs --faults
+          node target/ts-runtime/test/codex-pool-retire.mjs
+          node target/ts-runtime/test/runtime-pool-native.mjs --faults
       - name: Exercise 100 simultaneous sessions, queue pressure and process recovery
         run: |
-          node test/runtime-pool-load.mjs
-          node test/codex-pool-load.mjs
+          node target/ts-runtime/test/runtime-pool-load.mjs
+          node target/ts-runtime/test/codex-pool-load.mjs
       - name: Verify lease expiry, migration and tool recovery on PostgreSQL
         run: |
           set -euo pipefail
@@ -87,8 +93,8 @@ jobs:
           export AGENT_HOST_TEST_PG_URL="postgresql:///postgres?host=$work"
           export AGENT_HOST_TEST_PG_MODULE="$work/node_modules/pg/esm/index.mjs"
           KERNEL_BIN="$PWD/target/release/agent-kernel" node --test \
-            test/lease-deadline.test.mjs test/host-store.test.mjs \
-            test/supervisor.test.mjs test/workspace-process.test.mjs
+            target/ts-runtime/test/lease-deadline.test.mjs target/ts-runtime/test/host-store.test.mjs \
+            target/ts-runtime/test/supervisor.test.mjs target/ts-runtime/test/workspace-process.test.mjs
       - run: cargo package --locked
       - run: ./scripts/package-linux.sh
       - name: Verify the extracted distribution as a new consumer
@@ -96,12 +102,12 @@ jobs:
           cd target/packages
           sha256sum -c *.sha256
           tar -xzf agent-kernel-*-linux-*.tar.gz -C "$RUNNER_TEMP"
-          node ../../test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
-          node ../../test/deployment-probe.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
+          node ../../target/ts-runtime/test/packaged.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
+          node ../../target/ts-runtime/test/deployment-probe.mjs "$RUNNER_TEMP"/agent-kernel-*-linux-*
           npm pack ../../bindings/node --ignore-scripts
           npm pack ../../bindings/host --ignore-scripts
           sha256sum *.tgz > SHA256SUMS
-          (cd ../.. && node scripts/check-release.mjs target/packages)
+          (cd ../.. && node target/ts-runtime/scripts/check-release.mjs target/packages)
           consumer=$(mktemp -d)
           npm install --prefix "$consumer" --offline --no-audit --no-fund --ignore-scripts "$PWD"/*.tgz
           cd "$consumer"
@@ -124,7 +130,7 @@ jobs:
           export CARGO_TARGET_DIR="$PWD/target"
           previous-source/scripts/package-linux.sh "$RUNNER_TEMP/previous"
           tar -xzf "$RUNNER_TEMP"/previous/*.tar.gz -C "$RUNNER_TEMP/previous"
-          node test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-*-linux-*/
+          node target/ts-runtime/test/upgrade.mjs "$RUNNER_TEMP"/previous/agent-kernel-0.6.1-linux-*/ "$RUNNER_TEMP"/agent-kernel-*-linux-*/
       - uses: actions/upload-artifact@v7
         with:
           name: agent-kernel-linux
@@ -147,6 +153,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Build the TypeScript runtime utilities
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:runtime
       - name: Publish the tested archives without moving the stable release for RCs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -156,7 +166,7 @@ jobs:
           test "$(git log -1 --format=%s)" = "Release $tag"
           notes="$GITHUB_WORKSPACE/docs/releases/$tag.md"
           test -s "$notes"
-          node scripts/check-release.mjs release-assets
+          node target/ts-runtime/scripts/check-release.mjs release-assets
           flags=()
           case "$tag" in
             *-rc.*) flags+=(--prerelease --latest=false) ;;
@@ -171,7 +181,7 @@ jobs:
             sha256sum *.tar.gz >> SHA256SUMS
             files+=(*.tar.gz *.sha256)
           fi
-          (cd .. && node scripts/check-release.mjs release-assets --published)
+          (cd .. && node target/ts-runtime/scripts/check-release.mjs release-assets --published)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
           else
@@ -183,4 +193,4 @@ jobs:
           fi
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
           for file in "${files[@]}"; do cmp -- "$file" "$RUNNER_TEMP/published/$file"; done
-          (cd .. && node scripts/check-release.mjs "$RUNNER_TEMP/published" --published)
+          (cd .. && node target/ts-runtime/scripts/check-release.mjs "$RUNNER_TEMP/published" --published)

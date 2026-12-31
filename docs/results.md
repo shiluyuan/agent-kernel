@@ -102,7 +102,7 @@ await service.call(sender, "revokeShare", { sessionId, shareId });
 ```sh
 npm ci --prefix bridges/sdk-node
 cargo build --locked --release
-KERNEL_BIN="$PWD/target/release/agent-kernel" node --test test/results*.test.mjs
+KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/results*.test.mjs
 ```
 
 测试覆盖子进程成功退出与截断诊断冲突、超大结果、提交后进程终止、内容存储失败、结果迟到、输入与回答版本校验、并发分享去重、接收者隔离与撤销。自动化用例使用合成内容，不向外部模型发请求。

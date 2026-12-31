@@ -1,5 +1,5 @@
 // Offline acceptance. The real Host and Worker run a deterministic bridge.
-// Usage: AGENT_KERNEL_HOST=/path/to/agent-kernel-host node scripts/check-app-examples.mjs
+// Usage: AGENT_KERNEL_HOST=/path/to/agent-kernel-host node target/ts-runtime/scripts/check-app-examples.mjs
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { AgentApp } from "../bindings/node/dist/managed/index.mjs";
 import { deployment } from "../test/fixtures/managed-deployment.mjs";
 
-const repo = fileURLToPath(new URL("../", import.meta.url));
+const repo = resolve(process.env.KERNEL_SOURCE_ROOT ?? fileURLToPath(new URL("../../..", import.meta.url)));
 const binary = resolve(process.env.KERNEL_HOST_BIN ?? process.env.AGENT_KERNEL_HOST ??
   join(repo, "target/debug/agent-kernel-host"));
 const root = await mkdtemp(join(tmpdir(), "kernel-managed-"));
@@ -56,7 +56,9 @@ function builder(path, missing = false, directory = appDir) {
           unit: "CNY", ref: "metrics:revenue-" + randomUUID(),
         };
       }
-      const reply = { metric, unit: scenario === "mismatch" ? "USD" : "CNY" };
+      const reply: { metric: string; unit: string; ref?: string } = {
+        metric, unit: scenario === "mismatch" ? "USD" : "CNY",
+      };
       if (scenario !== "missing") reply.ref = "definition:revenue-" + randomUUID();
       return reply;
     });
@@ -70,7 +72,7 @@ function builder(path, missing = false, directory = appDir) {
 
 // Verify independently of the bridge and SDK. Recover the two references from
 // the child tool ledger, compare the summaries, then require one parent answer.
-function inspectChildren(path, scenario, selected) {
+function inspectChildren(path, scenario, selected?: string) {
   const sqlite = new DatabaseSync(path, { readOnly: true });
   try {
     const parent = selected ?? sqlite.prepare(
@@ -98,8 +100,8 @@ function inspectChildren(path, scenario, selected) {
       assert.equal(row.tool_status, "succeeded");
       assert.equal(row.reservation, 1000);
       assert.equal(row.charged, row.reservation, "no usage report, so retain the reservation");
-      const { ref } = JSON.parse(row.result);
-      const summary = JSON.parse(row.summary);
+      const { ref } = JSON.parse(String(row.result)) as { ref?: string };
+      const summary = JSON.parse(String(row.summary)) as { evidence: string[] };
       if (scenario === "missing" && row.role === "reviewer") {
         assert.equal(ref, undefined);
         assert.deepEqual(summary.evidence, []);
@@ -129,9 +131,10 @@ async function checkNode(path, trace, settings) {
   const limited = structuredClone(settings);
   delete limited.grants["system-prompt"];
   await writeFile(rejected, JSON.stringify(limited));
-  await assert.rejects(builder(rejected).build(), (e) => e.code?.toLowerCase() === "policy_denied");
-  await assert.rejects(builder(path, true).build(), (e) =>
-    ["BINDING_MISSING", "SKILL_DEPENDENCY_MISSING"].includes(e.code));
+  await assert.rejects(builder(rejected).build(), (e: unknown) =>
+    (e as { code?: string }).code?.toLowerCase() === "policy_denied");
+  await assert.rejects(builder(path, true).build(), (e: unknown) =>
+    ["BINDING_MISSING", "SKILL_DEPENDENCY_MISSING"].includes((e as { code?: string }).code ?? ""));
   const writeConfig = join(root, "write-tools.json");
   const writePolicy = JSON.parse(await readFile(settings.config, "utf8"));
   writePolicy.policies.readonly.toolDescriptors.query_metrics.sideEffects = ["write"];
@@ -253,7 +256,8 @@ async function checkChildProfile(settings, trace) {
     const result = await run.result();
     assert.equal(result.status, "succeeded");
     assert.equal(result.text, inspectChildren(db, "compare", run.runId).text);
-    const events = (await readFile(trace, "utf8")).slice(before.length).trim().split("\n").map(JSON.parse);
+    const events = (await readFile(trace, "utf8")).slice(before.length).trim().split("\n")
+      .map((line) => JSON.parse(line) as { action: string; role: string; agentRef: string });
     const used = events.filter((event) => event.action === "prepare");
     assert.deepEqual(used.map((event) => [event.role, event.agentRef]).sort(), [
       ["analyst", "fixture"], ["primary", "fixture"], ["reviewer", "review-engine"],
@@ -267,7 +271,7 @@ async function checkExample(path, language) {
   const database = join(root, language + ".sqlite");
   const env = { PATH: process.env.PATH, AGENT_KERNEL_HOST: binary,
     PYTHONPATH: join(repo, "bindings/python"), PYTHONDONTWRITEBYTECODE: "1" };
-  const options = { cwd: repo, encoding: "utf8", timeout: 45000, env };
+  const options = { cwd: repo, encoding: "utf8" as const, timeout: 45000, env };
   let out;
   if (language === "python") {
     out = execFileSync(process.env.PYTHON ?? "python3", [join(repo, "examples/python/gewu.py"),

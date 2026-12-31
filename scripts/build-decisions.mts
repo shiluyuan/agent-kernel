@@ -4,7 +4,10 @@ import { renameSync, writeFileSync } from "node:fs";
 import { buildWasm } from "./build-wasm.mjs";
 import { checkPolicy, policyLayout, pairPolicies } from "./policy-layout.mjs";
 
-const profiles = {};
+const profiles: { node: Buffer; host: Buffer } = {
+  node: Buffer.alloc(0),
+  host: Buffer.alloc(0),
+};
 for (const [name, { kernel }] of Object.entries(policyLayout)) {
   if (kernel.crate !== policyLayout.node.kernel.crate) throw Error("Inconsistent decision crate");
   const { bytes, api } = buildWasm(kernel.crate, "decisions", 256, name);

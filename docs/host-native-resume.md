@@ -78,9 +78,9 @@ const host = await createAgentHost({
 
 ```bash
 rustup target add wasm32-unknown-unknown
-node scripts/build-policy.mjs
+node target/ts-runtime/scripts/build-policy.mjs
 cargo test --lib policy::session
-node --test test/host-resume.test.mjs test/host-store.test.mjs
+node --test target/ts-runtime/test/host-resume.test.mjs target/ts-runtime/test/host-store.test.mjs
 ```
 
 测试使用可控的事件源。设置测试专用的 `AGENT_HOST_TEST_PG_URL` 后，同组存储测试会同时运行在 SQLite 与 PostgreSQL 上。

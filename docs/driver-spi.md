@@ -39,11 +39,11 @@ Registry 只返回版本、会话策略、续接模式和能力名。它不返�
 
 `agent_kernel::protocol::DRIVERS` 定义内置驱动的会话策略、原生能力和中继方式。静态声明只描述适配范围。DSH 的指令注入和 Codex 的原生 steer 有不同的确认语义。确认能否用某项能力时，先取 `kernel.catalog`，再用实际执行参数调用 [run.preview](run-preview.md)，ACP 还需等待对端协商。
 
-接入自定义引擎时优先使用 [bridge-v1](../examples/echo-bridge.mjs) 或 ACP，在部署配置注册命令与别名，按策略选择 `agentRef`。新模型目录走 [ModelProvider](model-routing.md)，不需要创建新的引擎。新工具、MCP、Skill 通过 [扩展注册表](extensions.md) 注册和启停。
+接入自定义引擎时优先使用 [bridge-v1](../examples/echo-bridge.mts) 或 ACP，在部署配置注册命令与别名，按策略选择 `agentRef`。新模型目录走 [ModelProvider](model-routing.md)，不需要创建新的引擎。新工具、MCP、Skill 通过 [扩展注册表](extensions.md) 注册和启停。
 
 事件状态转换由 Rust 的 `Phase` 维护。首次接收输入前允许 `failed`、`cancelled` 或 `interrupted` 直接关闭，例如排队取消、容量拒绝或准入超时。不得为这些情况伪造接收、模型输出或工具执行。出现原生失败后不能用成功终态覆盖，未确认清理可以将结果降为中断。
 
-运行 `node scripts/generate-protocol.mjs`，从 Rust 导出的驱动、转换表及标准 JSON Schema 生成 Node 运行时清单与 TypeScript 执行类型。通过 `node scripts/generate-protocol.mjs --check` 检查漂移。Rust 宿主可选用[持久化事件日志](rust-recovery.md)。
+运行 `node target/ts-runtime/scripts/generate-protocol.mjs`，从 Rust 导出的驱动、转换表及标准 JSON Schema 生成 Node 运行时清单与 TypeScript 执行类型。通过 `node target/ts-runtime/scripts/generate-protocol.mjs --check` 检查漂移。Rust 宿主可选用[持久化事件日志](rust-recovery.md)。
 
 ### 维护边界
 

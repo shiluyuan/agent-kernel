@@ -28,8 +28,8 @@
   ],
   "scripts": {
     "prepack": "node -e \"require('node:fs').accessSync('gateway.wasm')\"",
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json && node ../../scripts/build-gateway.mjs",
-    "test": "node --test test.mjs",
+    "build": "npm --prefix ../.. run build:scripts && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json && node ../../target/ts-runtime/scripts/build-gateway.mjs",
+    "test": "npm --prefix ../.. run build:runtime && node --test ../../target/ts-runtime/bindings/gateway/test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   }
 }

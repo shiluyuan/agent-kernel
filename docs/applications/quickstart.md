@@ -46,7 +46,7 @@ work="$(mktemp -d)"
 
 用 `check DIR --profile editor --deployment /srv/product/deployment.json` 预检。配置部署的 `run` 或 `serve` 必须同时指定 `--deployment /srv/product/deployment.json --db /srv/product/history.sqlite`。该文件由可信管理员提供，`grants` 只能列出已批准且已验证的路由。选用 ACP 或 bridge-v1 时还需 `agentRef`。配置文件指纹参与修订校验。账号、登录和外部凭据版本变化时必须更新 `revision`，停用旧实例再开放新配置。不会从桌面程序导入登录。
 
-DSH 的 OpenAI Responses 适配器要求显式模型。填写 `modelRef` 和获准的 `reasoningEffort`，在 Worker 配置的 `modelProfiles` 中将该模型绑定到 `openai-responses` 类型的网关。不要同时配置原生 DSH 地址和 Responses 地址。仅给 SDK 桥设置 Responses 地址不会自动选择模型。Claude 选用 `anthropic-messages` 网关。参见[三种引擎的隔离回环配置](../../test/managed-native.mjs)。
+DSH 的 OpenAI Responses 适配器要求显式模型。填写 `modelRef` 和获准的 `reasoningEffort`，在 Worker 配置的 `modelProfiles` 中将该模型绑定到 `openai-responses` 类型的网关。不要同时配置原生 DSH 地址和 Responses 地址。仅给 SDK 桥设置 Responses 地址不会自动选择模型。Claude 选用 `anthropic-messages` 网关。参见[三种引擎的隔离回环配置](../../test/managed-native.mts)。
 
 若给 Claude 绑定 SDK 回调工具，部署文件的 grants 除了 stream 和 system-prompt 外，还需要以下三项。Worker 策略也要逐项允许 callback-tools、mcp 和 approval。工具在策略中保持普通只读回调声明，保留 kernel_host 名称给内置中继。每次 approval.requested 都要核对工具名、调用标识、选项和实际参数，按产品策略作一次决定。客户端取消返回 state=requested 时继续读取终态，确认执行已取消。
 
@@ -58,9 +58,9 @@ DSH 的 OpenAI Responses 适配器要求显式模型。填写 `modelRef` 和获�
 }
 ~~~
 
-私有子角色的审批尚未转发给主客户端。带工具的 Claude 子角色会在预检拒绝。可为这些子角色单独绑定已授权的 DSH 或 Codex 回调配置。[实机用例](../../test/live-managed.mjs)中包括角色、指令型技能、回调、Hook 和逐次授权。
+私有子角色的审批尚未转发给主客户端。带工具的 Claude 子角色会在预检拒绝。可为这些子角色单独绑定已授权的 DSH 或 Codex 回调配置。[实机用例](../../test/live-managed.mts)中包括角色、指令型技能、回调、Hook 和逐次授权。
 
-同一身份域内，可将复核角色的 `profileRef` 设为 `review-profile`，在部署文件的 `childProfiles` 数组中登记第二套配置。每项有独立的 `id`、`backend`、`revision`、`workspaceRef`、`policyRef`、`grants` 以及可选的引擎和模型引用。子角色沿用部署的可信身份域、用户和 Worker 配置。子角色不能新增父角色未获准的工具。跨配置调用同名工具时，输入规则必须一致。具体测试见 [checkChildProfile](../../scripts/check-app-examples.mjs)。
+同一身份域内，可将复核角色的 `profileRef` 设为 `review-profile`，在部署文件的 `childProfiles` 数组中登记第二套配置。每项有独立的 `id`、`backend`、`revision`、`workspaceRef`、`policyRef`、`grants` 以及可选的引擎和模型引用。子角色沿用部署的可信身份域、用户和 Worker 配置。子角色不能新增父角色未获准的工具。跨配置调用同名工具时，输入规则必须一致。具体测试见 [checkChildProfile](../../scripts/check-app-examples.mts)。
 
 ## Rust 内嵌
 
@@ -85,10 +85,10 @@ async fn demo() -> anyhow::Result<()> {
 产品可参考 [TypeScript](../../examples/typescript/gewu.mts) 或 [Python](../../examples/python/gewu.py) 的 Builder、回调、取消和回执读取方式。演示的数据由本地工具生成。完整离线测试需要 Node 24、Python 3.11+ 和上面编译的 Host。
 
 ~~~sh
-node scripts/check-app-examples.mjs
+node target/ts-runtime/scripts/check-app-examples.mjs
 ~~~
 
-测试会临时构建[部署和 Worker 配置](../../test/fixtures/managed-deployment.mjs)，分别通过 Node、TypeScript 与 Python 启动应用，任务结束后删除临时库。确定性对端发起委派，Rust 验证角色、预留预算、分配独立执行和汇总工具引用。只允许一级委派。预算按准入预留，缺少可靠用量时按预留量记账。[实机格物验收](../compat/live-models.md#格物自主委派)单独核对了模型自主委派、越权拦截与两份随机引用。
+测试会临时构建[部署和 Worker 配置](../../test/fixtures/managed-deployment.mts)，分别通过 Node、TypeScript 与 Python 启动应用，任务结束后删除临时库。确定性对端发起委派，Rust 验证角色、预留预算、分配独立执行和汇总工具引用。只允许一级委派。预算按准入预留，缺少可靠用量时按预留量记账。[实机格物验收](../compat/live-models.md#格物自主委派)单独核对了模型自主委派、越权拦截与两份随机引用。
 
 ## 本机 HTTP 接入
 

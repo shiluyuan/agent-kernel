@@ -24,7 +24,7 @@ const { AgentApp } = await import(
   installed
     ? join(
         resolve(installed),
-        "node_modules/@shiluyuan/agent-kernel-client/managed/index.mjs",
+        "node_modules/@shiluyuan/agent-kernel-client/dist/managed/index.mjs",
       )
     : "../bindings/node/dist/managed/index.mjs"
 );

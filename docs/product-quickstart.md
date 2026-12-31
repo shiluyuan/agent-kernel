@@ -83,8 +83,8 @@ npm pack --ignore-scripts --pack-destination "$PWD/packages" ./agent-kernel/bind
 (cd agent-ui-kit && npm ci && npm run build && npm pack --ignore-scripts --pack-destination ../ui)
 (cd packages && sha256sum *.tgz *.tar.gz > SHA256SUMS && sha256sum -c *.sha256)
 (cd ui && sha256sum *.tgz > SHA256SUMS)
-(cd agent-kernel && node scripts/check-release.mjs ../packages)
-(cd agent-ui-kit && node scripts/check-release.mjs ../ui)
+(cd agent-kernel && node target/ts-runtime/scripts/check-release.mjs ../packages)
+(cd agent-ui-kit && node target/ts-runtime/scripts/check-release.mjs ../ui)
 ```
 
 ## 启动两个界面
@@ -103,7 +103,7 @@ export KERNEL_DIR="$PWD/kernel/agent-kernel-0.8.0-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
 node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version'
-node "$KERNEL_DIR/examples/quickstart.mjs"
+node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 预期看到 worker `0.8.0`、Node 客户端 `0.8.0`、`Hello from Agent Kernel` 和成功清理的终态。这里使用 Linux 归档自带的示例和客户端。
@@ -161,7 +161,7 @@ npm run start:configured
 
 接单时先校验 `clientRequestId` 和内容，持久化输入与执行归属，再启动 worker。每次执行绑定 `executionId` 和 `epoch`，从 `commitEvent` 按序写入事实及允许展示的事件。对重复的 `(executionId, epoch, runtimeSequence)` 比较内容，一致时复用记录，冲突时停止并排查。数据库提交完成后才能返回，Node 客户端随后发送 ACK。不要在回调内等待浏览器或用户决定。
 
-从[能运行的宿主](../examples/run.mjs)开始替换存储与授权。需要多步任务时，先看[固定工作流](workflows.md)的依赖和恢复，再看[动态追加步骤](dynamic-workflows.md)的预算、版本检查与 `extendFrom`。模型请求执行工具前由宿主复核授权，按 `operationId` 记录副作用，避免重试重复写入。
+从[能运行的宿主](../examples/run.mts)开始替换存储与授权。需要多步任务时，先看[固定工作流](workflows.md)的依赖和恢复，再看[动态追加步骤](dynamic-workflows.md)的预算、版本检查与 `extendFrom`。模型请求执行工具前由宿主复核授权，按 `operationId` 记录副作用，避免重试重复写入。
 
 ## 选择展示内容
 
@@ -205,7 +205,7 @@ JS
 ```
 
 - 0.8.0 客户端的四项均输出 `function`。工作台和多助手通过安装包导入。四个单助手模板从 `KERNEL_DIR/bindings/node` 加载执行客户端。启用 `--durable` 时另从已安装的 Node 包加载会话上下文和模型故障处理功能。`npm run check:agent` 显示独立包版本时，仍需另查 Kernel 目录的内置版本。
-- 从当前 main 自行构建的 Linux 归档与 v0.8.0 发布归档可能同名，内置客户端可能不同。使用新版引擎校验器时，保留配套的 `scripts/components.json` 与 `scripts/component-versions.mjs`。分目录保存，分别校验 SHA-256。将使用的源码提交、Linux 归档校验值、Node tgz 校验值和锁文件一同记录。复用 Ark 的版本时，以其锁文件及归档校验值为准。
+- 从当前 main 自行构建的 Linux 归档与 v0.8.0 发布归档可能同名，内置客户端可能不同。使用新版引擎校验器时，保留配套的 `scripts/components.json` 与 `scripts/component-versions.mts`。分目录保存，分别校验 SHA-256。将使用的源码提交、Linux 归档校验值、Node tgz 校验值和锁文件一同记录。复用 Ark 的版本时，以其锁文件及归档校验值为准。
 - [升级与回退](releases/v0.8.0.md#升级与回退)前先让旧执行结束，用新组合跑回显、正常回答、取消和刷新恢复。回退时恢复上一套 worker、桥接目录、客户端与锁文件。已有任务先按[恢复流程](operations.md)对账。
 
 [单 Agent 持久会话与记忆](single-agent.md)提供 SQLite 历史、断线恢复、分支和按版本修改偏好的接入示例。

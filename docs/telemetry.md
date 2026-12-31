@@ -85,4 +85,4 @@ async function execute({ binary, config, spec, commitEvent, invokeTool, baseline
 - 币种为三位大写字母，版本为 1 至 64 个 ASCII 字母、数字、点、下划线或连字符。单价为非负十进制字符串，整数至多 18 位，小数至多 12 位。使用整数运算避免浮点误差。`cost` 为截至当前的估算金额字符串，不能代替供应商账单。模型以事件报告为准，缺失时使用宿主指定的 `model`。无价目、模型不匹配、缺基线或缺必要计数时，金额为 `null`，可查看 `costIssue`。
 - 单租约最多跟踪 1024 个不同用量观察键和 1024 个并发工具。超过上限或计数超过 64 位十进制数字时停止估价，可检查 `usage.issue` 和 `incomplete`。此限制不影响内核事件交付。
 
-本地验证可在仓库根目录构建 worker 后运行 `node --test test/telemetry.test.mjs`。若使用 release 构建，设置 `KERNEL_BIN` 指向对应的可执行文件。
+本地验证可在仓库根目录构建 worker 后运行 `node --test target/ts-runtime/test/telemetry.test.mjs`。若使用 release 构建，设置 `KERNEL_BIN` 指向对应的可执行文件。

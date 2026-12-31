@@ -10,13 +10,13 @@
 
 - 本地离线包为 `agent-kernel-managed-0.1.0-darwin-aarch64.tar.gz`，SHA-256 为 `bedc72daee168edc65c0ea2317d4ac7a4039d77b1d0050ed217f2531d10cc1bc`。包内 Host 为 0.1.0，Python wheel 为 0.1.0，Node Client 和内嵌 Worker 源版本为 0.8.0-rc.5。v1.4 是计划编号。没有发布正式版。
 - 重新构建后逐项核对 22 个文件。在新目录解压，断开安装源安装两个 SDK，运行包内 Python 和 TypeScript hello。原生 hello 用空 PATH。另用同一应用在 CLI、已安装 Node 客户端和 Python 客户端进行预检，三个完整预检结果相同，包含应用摘要、能力和授权。预检期间没有模型请求。
-- [原生 CLI 测试](../../test/live-native-host.mjs)把 Host 及 Codex 的 PATH 置空，使用绝对路径的原生程序和独立 HOME。Rust Host 直接启动 Codex，在 Luna 上一次返回两个随机角色与技能标记以及正确算术结果。测试启动器和计量代理在 Host 进程树之外，使用 Node。这个实测环境有脚本运行时。无脚本运行时的 Linux 容器另有[本地工单测试](../native-host.md)。
+- [原生 CLI 测试](../../test/live-native-host.mts)把 Host 及 Codex 的 PATH 置空，使用绝对路径的原生程序和独立 HOME。Rust Host 直接启动 Codex，在 Luna 上一次返回两个随机角色与技能标记以及正确算术结果。测试启动器和计量代理在 Host 进程树之外，使用 Node。这个实测环境有脚本运行时。无脚本运行时的 Linux 容器另有[本地工单测试](../native-host.md)。
 - Codex CLI 0.178.0 以 app-server 运行。DSH SDK 0.3.0-rc.2、Claude Agent SDK 0.3.348 使用 Node 24.24.0 和 SDK bridge 0.4.0。第三方引擎独立安装。Python 3.13、Rust 1.92。受管 Host 只用单一可信身份域和临时 SQLite。真实模型用例主要串行运行，隔离测试最多两个活跃执行，格物最多两个并行子任务。
 - OpenCode Go 的 `deepseek-v4.1-flash` 支持此次使用的 Responses 和 Messages 路径。SmartPaiPai 的 `gpt-5.6-luna` 走 Responses。Claude 到 Luna 经过仅供验收的[本机协议转换](../../test/support/live-messages.py)，使用 LiteLLM 1.82.0、OpenAI Python 2.24.0、aiohttp 3.12.15。部署时须自行提供兼容 Messages 的网关。没有验证 Luna 原生 Messages。
 
 ## 六组受管应用
 
-在[安装版应用测试](../../test/live-managed.mjs)中，角色和技能使用两个独立随机码。第一轮保存随机参考号且不在回答中复述，同时完成算术。关闭整个 Host，重新打开同一个库。第二轮只向应用传入追问，检查上一轮的参考号和真正调用工具时新生成的回执。每组 3 次上游 HTTP 200，均观察到 SSE、指定模型名、用量和完成事件。DSH 的 6 次请求均核对了 medium。表内两项数字依次对应第一、第二轮。
+在[安装版应用测试](../../test/live-managed.mts)中，角色和技能使用两个独立随机码。第一轮保存随机参考号且不在回答中复述，同时完成算术。关闭整个 Host，重新打开同一个库。第二轮只向应用传入追问，检查上一轮的参考号和真正调用工具时新生成的回执。每组 3 次上游 HTTP 200，均观察到 SSE、指定模型名、用量和完成事件。DSH 的 6 次请求均核对了 medium。表内两项数字依次对应第一、第二轮。
 
 | Harness | 模型 | 接口 | 首段文本 ms | 完成 ms | 文本增量数 | 审批次数 |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
@@ -34,11 +34,11 @@
 - 撤销技能后在装配阶段返回 `BINDING_MISSING`，零模型调用。恢复授权后，两轮都读到角色、以指令形式交付的 SKILL.md 和第一轮参考号。原生技能目录的所有能力未在这六组中逐一认证。
 - 仅第二轮调用 lookup，PreToolUse 执行一次。Claude 仅对准确匹配的 `mcp__kernel_host__lookup` 作一次授权。DSH 与 Codex 用只读回调。
 - 事件序列连续，末游标等于结果游标，每轮一个公开终态。重放排除起点，不产生新请求。同号同内容得到相同回执，同号改内容返回冲突。每个临时库有两个成功执行、一个成功工具回执、一个原生会话绑定，活动租约为零。测试不保留对话库。
-- [负向场景](../../test/support/live-controls.mjs)另用 DeepSeek 跑了 5 次请求。Claude 在待审批时取消，收到 cancelled，迟到审批被拒，Hook 和业务调用均为零。DSH 和 Codex 各触发一次越权参数拒绝，工具账本为 denied，业务调用均为零，模型随后能完成回答。三组都核对重放和剩余租约。
+- [负向场景](../../test/support/live-controls.mts)另用 DeepSeek 跑了 5 次请求。Claude 在待审批时取消，收到 cancelled，迟到审批被拒，Hook 和业务调用均为零。DSH 和 Codex 各触发一次越权参数拒绝，工具账本为 denied，业务调用均为零，模型随后能完成回答。三组都核对重放和剩余租约。
 
 ## 格物自主委派
 
-[已安装的 Python SDK](../../test/support/live-gewu.py)加载包内格物样例，给 reviewer 增加独立 profileRef。配置见[测试入口](../../test/live-gewu.mjs)。应用只提交问候和随机工单的跨月比较问题。业务数据和两份引用由本地工具提供，应用没有预写子任务调用顺序。
+[已安装的 Python SDK](../../test/support/live-gewu.py)加载包内格物样例，给 reviewer 增加独立 profileRef。配置见[测试入口](../../test/live-gewu.mts)。应用只提交问候和随机工单的跨月比较问题。业务数据和两份引用由本地工具提供，应用没有预写子任务调用顺序。
 
 - 问候直接完成，子执行和业务查询均为零。比较任务中，DSH 上的 Luna 主角色先尝试直接访问两项业务工具。Hook 根据角色和聚合范围拒绝了两次请求。随后模型发起两个真实委派。
 - analyst 使用 DSH 与 Luna，仅可调用 query_metrics。reviewer 使用独立工作区的 Codex 与 DeepSeek，仅可调用 lookup_definition。两次成功回调分别生成随机引用。后者为受管 MCP 单工具绑定。独立 stdio MCP 另验。
@@ -51,13 +51,13 @@
 
 | 脚本 | 上游 HTTP 200 | 已核对 |
 | --- | ---: | --- |
-| [扩展](../../test/live-provider-extensions.mjs) | 24 | 三引擎 × 两模型 × 只读回调及独立 stdio MCP 共 12 组。每组一次真实回执、一个随机技能标记，禁用后拒绝。Claude 回调走 host-mcp。Codex 的外部 MCP 和 Claude 的两种工具都逐次审批 |
-| [常驻引擎](../../test/live-server.mjs) | 6 | DeepSeek 三款引擎各两轮，同原生会话、同引擎和 Worker 进程、标记回忆、事件顺序和清理 |
-| [跨路由历史](../../test/live-context.mjs) | 7 | Codex Luna low 新建及原生续接 → medium 回放 → Codex DeepSeek medium → DSH DeepSeek → Claude DeepSeek → Codex Luna low。第 2 至 7 轮均读回随机标记。每轮强停并重启日志进程，重复边界事件后恢复至 closed。此次强停对象仅为日志进程 |
-| [排队](../../test/live-queue.mjs) | 2 | Codex Luna 三笔排队，重排并取消一笔，旧队首未派发，仅余两笔按新顺序到达 |
-| [运行中追加](../../test/live-inbox.mjs) | 4 | Codex 和 DSH 各在 DeepSeek 上调用一次工具，在等待中追加不同的随机标记，回复同时包含两项，投递状态 applied |
-| [任务和审批](../../test/live-governance.mjs) | 3 | Codex 收集只读工具证据，DSH 复核，审批与回放后仅一次业务回调 |
-| [身份与切换](../../test/live-host-policy.mjs) | 7 | Luna 两个所有者使用同名会话，重开 SQLite、摘要复用、无效路由与策略拒绝，原会话仍可用，最后成功切至 DSH |
+| [扩展](../../test/live-provider-extensions.mts) | 24 | 三引擎 × 两模型 × 只读回调及独立 stdio MCP 共 12 组。每组一次真实回执、一个随机技能标记，禁用后拒绝。Claude 回调走 host-mcp。Codex 的外部 MCP 和 Claude 的两种工具都逐次审批 |
+| [常驻引擎](../../test/live-server.mts) | 6 | DeepSeek 三款引擎各两轮，同原生会话、同引擎和 Worker 进程、标记回忆、事件顺序和清理 |
+| [跨路由历史](../../test/live-context.mts) | 7 | Codex Luna low 新建及原生续接 → medium 回放 → Codex DeepSeek medium → DSH DeepSeek → Claude DeepSeek → Codex Luna low。第 2 至 7 轮均读回随机标记。每轮强停并重启日志进程，重复边界事件后恢复至 closed。此次强停对象仅为日志进程 |
+| [排队](../../test/live-queue.mts) | 2 | Codex Luna 三笔排队，重排并取消一笔，旧队首未派发，仅余两笔按新顺序到达 |
+| [运行中追加](../../test/live-inbox.mts) | 4 | Codex 和 DSH 各在 DeepSeek 上调用一次工具，在等待中追加不同的随机标记，回复同时包含两项，投递状态 applied |
+| [任务和审批](../../test/live-governance.mts) | 3 | Codex 收集只读工具证据，DSH 复核，审批与回放后仅一次业务回调 |
+| [身份与切换](../../test/live-host-policy.mts) | 7 | Luna 两个所有者使用同名会话，重开 SQLite、摘要复用、无效路由与策略拒绝，原会话仍可用，最后成功切至 DSH |
 
 ## 失败与修复记录
 
@@ -68,18 +68,18 @@
 
 ## 请求统计与复跑
 
-记录中共 114 次真实上游 HTTP 200，DeepSeek 66 次、Luna 48 次。主验收各组共 85 次，另有[初始 Worker 三引擎检查](../../test/live-engines.mjs)12 次，以及预查、修复前调试和重测 17 次。102 次保留了数值用量，合计输入 242,916、输出 9,908 token。其余 12 次仅确认用量为正。统计包含失败的客户端尝试，不能换算实际账单。真实测试已结束。
+记录中共 114 次真实上游 HTTP 200，DeepSeek 66 次、Luna 48 次。主验收各组共 85 次，另有[初始 Worker 三引擎检查](../../test/live-engines.mts)12 次，以及预查、修复前调试和重测 17 次。102 次保留了数值用量，合计输入 242,916、输出 9,908 token。其余 12 次仅确认用量为正。统计包含失败的客户端尝试，不能换算实际账单。真实测试已结束。
 
 按[安装说明](../managed-install.md)解压并安装两个 SDK。将 KERNEL_MANAGED_DIR 指向解压目录，KERNEL_BIN 指向单独构建的 Worker 原生程序，KERNEL_CODEX_BIN 指向锁定的原生 Codex。源码仓库需先装好两个 bridges 子目录中的依赖。仅在允许付费的隔离环境中，用密钥管理器提供对应的 KERNEL_GO_KEY 或 KERNEL_LUNA_KEY。使用 Luna 时还须通过 KERNEL_LUNA_BASE_URL 指定可信的 HTTPS 服务地址，可带 /v1。跨模型格物需要两套凭据。Claude 到 Luna 另设 KERNEL_LITELLM_PYTHON 指向含上述三个库的解释器。下面每一行独立计费，按需要选择。
 
 ~~~sh
-node test/live-managed.mjs deepseek claude dsh codex
-node test/live-managed.mjs luna claude dsh codex
-node test/live-managed.mjs deepseek claude dsh codex --controls
-node test/live-provider-extensions.mjs deepseek dsh claude codex
-node test/live-provider-extensions.mjs luna dsh claude codex
-node test/live-native-host.mjs luna
-node test/live-gewu.mjs luna deepseek
+node target/ts-runtime/test/live-managed.mjs deepseek claude dsh codex
+node target/ts-runtime/test/live-managed.mjs luna claude dsh codex
+node target/ts-runtime/test/live-managed.mjs deepseek claude dsh codex --controls
+node target/ts-runtime/test/live-provider-extensions.mjs deepseek dsh claude codex
+node target/ts-runtime/test/live-provider-extensions.mjs luna dsh claude codex
+node target/ts-runtime/test/live-native-host.mjs luna
+node target/ts-runtime/test/live-gewu.mjs luna deepseek
 ~~~
 
 测试端只向预设供应商和模型转发流式请求，禁止自动跳转，使用临时令牌和独立目录。常规每个引擎实例最多 6 次，原生 CLI 1 次，格物 DSH 11 次、Codex 3 次。测试不导入个人登录，不将上游密钥写到引擎配置、包或报告。旧版场景脚本各自需要临时授权配置，见[路由说明](../luna-acceptance.md)。普通离线 CI 不会执行计费用例。

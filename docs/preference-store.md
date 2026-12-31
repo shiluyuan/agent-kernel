@@ -52,4 +52,4 @@ export function preferences(path, authenticate, policyFor) {
 
 ## 验证
 
-在仓库根目录运行 `node --test test/preferences.test.mjs`。用两个数据库连接模拟并发写入，再关闭重开文件检查历史。跨包客户端验证见 UI Kit 的 `test/product-projections.mjs`。
+在仓库根目录运行 `node --test target/ts-runtime/test/preferences.test.mjs`。用两个数据库连接模拟并发写入，再关闭重开文件检查历史。跨包客户端验证见 UI Kit 的 `test/product-projections.mts`。

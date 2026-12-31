@@ -21,7 +21,7 @@ python3 scripts/check-layout.py --stage baseline
 python3 scripts/check-layout.py --stage migration --ref HEAD
 python3 scripts/check-layout.py --stage migration --worktree
 python3 scripts/check-layout.py --find codex
-node scripts/generate-protocol.mjs --check
+node target/ts-runtime/scripts/generate-protocol.mjs --check
 python3 scripts/generate-managed-types.py --check
 ~~~
 

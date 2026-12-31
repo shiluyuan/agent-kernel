@@ -63,5 +63,5 @@ const receipt = await service.call(me, "submitTurn", request)
 
 ```bash
 cargo build --locked
-node --test test/answer-versions.test.mjs test/workspace-context.test.mjs
+node --test target/ts-runtime/test/answer-versions.test.mjs target/ts-runtime/test/workspace-context.test.mjs
 ```

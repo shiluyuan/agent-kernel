@@ -132,4 +132,4 @@ async function startSelected(client, binding, run, request) {
 | `CAPABILITY_NOT_FOUND` | 选择项不存在或对当前身份不可见，撤销旧选择 |
 | `CAPABILITY_NOT_READY` | 查看最新报告中的 `issues`，先解决停用、策略限制或依赖问题 |
 
-在 Kernel 仓库执行 `node --test test/capabilities.test.mjs` 可验证投影、版本、守卫与两万项依赖链。设置 `KERNEL_BIN` 指向已构建的 worker，会额外通过真实注册表验证停用及旧选择拒绝。测试不调用外部模型。
+在 Kernel 仓库执行 `node --test target/ts-runtime/test/capabilities.test.mjs` 可验证投影、版本、守卫与两万项依赖链。设置 `KERNEL_BIN` 指向已构建的 worker，会额外通过真实注册表验证停用及旧选择拒绝。测试不调用外部模型。

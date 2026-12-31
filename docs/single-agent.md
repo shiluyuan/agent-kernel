@@ -88,7 +88,7 @@ console.log(memories.length, relevance.has("seat"), isMemoryCandidate("以后请
 
 单 Agent 的 DSH 无工具聊天可用 `openGoChat`。每轮创建独立回环地址，将返回的 env 覆盖到执行器环境，传入同一个路由的 createProviderCircuit()、classifyProviderFailure、signal 及 `deferUntil: agent.deferUntil`。仅允许一个指定模型的流式 Responses 请求，不追随重定向。完成后关闭该轮路由。HTTP 429 的有效 Retry-After 会写入本地存储，最长一天，提前申请执行会收到 COOLDOWN。上游报错正文不转发给浏览器。带工具的 Ark 继续使用自己的权限检查与工具回执。
 
-执行 `node --test test/single-agent.test.mjs` 验证重启、冲突、隔离、检索和限流逻辑，不需要外部模型。
+执行 `node --test target/ts-runtime/test/single-agent.test.mjs` 验证重启、冲突、隔离、检索和限流逻辑，不需要外部模型。
 
 ## 长会话与输入预算（Host 0.8.0）
 

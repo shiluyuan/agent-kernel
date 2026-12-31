@@ -86,7 +86,7 @@ store.save(fresh);
 
 任务通常只需要对话中的几条决策、偏好和文件片段。宿主先根据当前用户、会话、接收方、任务和文件权限加载允许使用的文本。以下函数只处理传入的数据，在本地按关键词、来源类型、时序和优先级挑选片段，无模型请求、数据库访问或全局内容缓存。
 
-Node 先按授权范围筛选来源，保留来源 ID 和元数据，提供 NFKC 归一化与大小写转换。进程内的 Rust 模块 `kernel-policy.wasm` 处理已授权文本，按字素切片，识别修订并计算 JSON 转义后的长度。排序和预算计算复用同一模块内的 Rust task 策略。该模块没有文件、时钟或网络接口。从源码运行前，在仓库根目录执行 `node scripts/build-policy.mjs`。
+Node 先按授权范围筛选来源，保留来源 ID 和元数据，提供 NFKC 归一化与大小写转换。进程内的 Rust 模块 `kernel-policy.wasm` 处理已授权文本，按字素切片，识别修订并计算 JSON 转义后的长度。排序和预算计算复用同一模块内的 Rust task 策略。该模块没有文件、时钟或网络接口。从源码运行前，在仓库根目录执行 `node target/ts-runtime/scripts/build-policy.mjs`。
 
 摘要、提取与修订索引每批最多处理 16,384 份已授权用户文档，包含未被替换的历史文档，共计最多 32,768 个有效语句。匹配任务时，查询、每段正文和每个标签各自最多包含 65,536 个需要归一化或大小写转换的不同原词。超限会抛出 `RangeError`，调用方应缩小输入范围。
 
@@ -167,4 +167,4 @@ if (recent) {
 - 每个作用域保留一个已完成批次的检查点。变更模型、模板、权限或摘要用途时更换 `key`。预算变化导致新窗口与旧摘要重叠时重新摘要。替换整份历史会清理检查点。写入竞争、取消和超限结果不会覆盖后续版本。摘要含会话数据，备份与删除时按原文权限处理。
 - 旧版 `agent_context_v1` 可读。首次成功写入同一作用域时，在一个保存点内迁移至 v2 表并移除旧行。外部事务回滚可撤销迁移。迁移前备份数据库，停止旧写入方，统一更新所有进程。降级必须恢复备份，旧代码无法读取 v2。旧数据在迁移前仍需解析完整快照。
 
-回归入口为 `node --test test/context.test.mjs test/context-store.test.mjs`。真实模型路径见 [Luna 验收](luna-acceptance.md)。
+回归入口为 `node --test target/ts-runtime/test/context.test.mjs target/ts-runtime/test/context-store.test.mjs`。真实模型路径见 [Luna 验收](luna-acceptance.md)。

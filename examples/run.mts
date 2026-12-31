@@ -1,4 +1,4 @@
-// node examples/run.mjs CONFIG BACKEND "your prompt" [ACP_AGENT_REF]
+// node target/ts-runtime/examples/run.mjs CONFIG BACKEND "your prompt" [ACP_AGENT_REF]
 // KERNEL_BIN points to the built worker. Host state lives in KERNEL_JOURNAL.
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { createKernelClient } from "../bindings/node/dist/index.mjs";
 const [config, backend, input, agentRef] = process.argv.slice(2);
 if (!config || !backend || !input)
   throw Error(
-    "Usage: node examples/run.mjs CONFIG BACKEND TEXT [ACP_AGENT_REF]",
+    "Usage: node target/ts-runtime/examples/run.mjs CONFIG BACKEND TEXT [ACP_AGENT_REF]",
   );
 const bundledBinary = fileURLToPath(
   new URL("../bin/agent-kernel", import.meta.url),

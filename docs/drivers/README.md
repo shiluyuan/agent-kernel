@@ -12,12 +12,12 @@ Worker 的 [DRIVERS](../../src/protocol.rs) 给出六类协议的静态上限。
 
 ## 接入新引擎
 
-1. 标准 ACP 只需登记一个具名实例。策略同时允许 backend、agentRef 和工作区。专有协议可使用 [外接桥](../external-apps.md) 和 [示例](../../examples/echo-bridge.mjs)。运行程序、参数、密钥、环境与 HOME 不从应用清单读取。
+1. 标准 ACP 只需登记一个具名实例。策略同时允许 backend、agentRef 和工作区。专有协议可使用 [外接桥](../external-apps.md) 和 [示例](../../examples/echo-bridge.mts)。运行程序、参数、密钥、环境与 HOME 不从应用清单读取。
 2. 从部署配置构建 [Registry](../../src/driver/registry.rs)。`register` 使用现有 Worker 目录过滤器，合并发行物摘要、驱动版本及受信绑定。重新登记或撤销会使旧实例失效。更换身份时应先撤销旧域的登记。被动 `catalog(domain, workspace)` 只读，不拉起进程。
 3. 显式调用 [Probes::check](../../src/driver/probe.rs)，传入 Host 的 `profile::executable_sha256` 作为摘要实现。仅运行隔离握手，临时 HOME、工作区和配置目录一致，不继承用户登录环境，使用 Worker 的专属进程组回收。探针不会发起模型请求。子程序本身可能有启动行为，只运行审核过的二进制与参数。需要额外沙箱、网络限制或解释器的部署应在外层实施。脚本、解释器、桥及插件内容须由管理员分别固定，并在变更时重新登记。
 4. 探针按不可变实例分槽，同一注册内合并并发请求。成功缓存 300 秒，失败缓存 15 秒。每次校验可执行文件 SHA-256，探针结束后复查。ACP 对端若报告版本，必须与登记一致。未报版本的协议以固定摘要识别发行物。没有发出用户输入不代表账户或模型可用，登录可能到首个会话才被要求。
 5. 嵌入式 Host 可用 `Profile::from_probe` 绑定有效报告。未证实的特性维持 unknown。独立 Host 的部署文件使用管理员提供的 `grants`，不会自动运行探针或导入认证结论。部署方必须验证证据。应用构建和每轮预检都按 [capability](../../crates/agent-kernel-host/src/capability/mod.rs) 判断，真实 Worker 预检与握手继续收窄。授权撤销、凭据或版本变化需要重新绑定，禁止换用另一授权域绕过拒绝。
-6. 新适配器复用 [一致性测试](../../test/driver-conformance.test.mjs)。先加合成对端，通过同一套成功、失败、取消和退出断言，再单独提交真实引擎证据。自定义桥只在 `prepare` 后回复 `ready`，等待 Worker 确认绑定才接收 `run`。确认输入后发 `accepted`，只发送公开事件。按请求 ID 匹配答复。最后发一次 `end`，清理由 Worker 确认。任何后端都不能替 Worker 伪造 `run.closed`。
+6. 新适配器复用 [一致性测试](../../test/driver-conformance.test.mts)。先加合成对端，通过同一套成功、失败、取消和退出断言，再单独提交真实引擎证据。自定义桥只在 `prepare` 后回复 `ready`，等待 Worker 确认绑定才接收 `run`。确认输入后发 `accepted`，只发送公开事件。按请求 ID 匹配答复。最后发一次 `end`，清理由 Worker 确认。任何后端都不能替 Worker 伪造 `run.closed`。
 
 ## 默认离线回归
 
@@ -31,9 +31,9 @@ cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml \
 cargo test --locked --manifest-path crates/agent-kernel-pi/Cargo.toml
 cargo build --locked --bin agent-kernel --features acp-v2
 REQUIRE_ACP_V2=1 KERNEL_PI_BIN="$PWD/target/debug/agent-kernel-pi" \
-  node --test test/driver-conformance.test.mjs
+  node --test target/ts-runtime/test/driver-conformance.test.mjs
 cargo build --locked --bin agent-kernel
-node --test test/driver-conformance.test.mjs
+node --test target/ts-runtime/test/driver-conformance.test.mjs
 python3 docs/drivers/check-certification.py
 python3 docs/drivers/test_certification.py
 ```

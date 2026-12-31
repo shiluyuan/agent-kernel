@@ -10,7 +10,7 @@
 
 ## TS 重写工程化收口（2026-12-31）
 
-本轮按下一步计划补齐了发布门禁。Linux staging 现在包含 `bindings/node/dist/runtime` 和 `bindings/host/dist/storage`，并在 staging 与归档检查阶段断言 Runtime Supervisor、Runtime Pool、Storage Store 和 SQL Store 均存在。`scripts/check-release.mjs` 只把 exports、bin 和归档内相对 import 闭包作为运行时完整性依据，不再把构建辅助 `.mjs` 自动当成发布文件。
+本轮按下一步计划补齐了发布门禁。Linux staging 现在包含 `bindings/node/dist/runtime` 和 `bindings/host/dist/storage`，并在 staging 与归档检查阶段断言 Runtime Supervisor、Runtime Pool、Storage Store 和 SQL Store 均存在。`scripts/check-release.mts` 只把 exports、bin 和归档内相对 import 闭包作为运行时完整性依据，不再把构建辅助 `.mjs` 自动当成发布文件。
 
 新增 `npm run typecheck:strict` 作为分阶段门禁。Node 当前覆盖 `runtime-profile`、其连接与 Rust policy 依赖，Host 覆盖 `storage/store-values`，Bridge 使用现有全量 strict 配置。Node、Host 的其余源码仍需继续补齐隐式类型和外部 SDK 边界，不能把分阶段门禁写成全量 strict 已完成。
 
@@ -63,7 +63,7 @@
 - [Rust 调度](../../src/decisions/manager.rs)复用池策略分配预约、回收取消、检查资源版本和记录统计。[路由](../../src/decisions/lanes.rs)持有作用域与代次对应关系、在途计数及失效顺序。Node 保留进程、管道、取消信号和业务回调。提交回调改写事件不能伪造结束或改绑输入回执。
 - [Rust 工作区](../../src/decisions/workspace/requests.rs)依据长度、类型、枚举和请求内编号，判定技能与引用去重、审批、插入、重排和草稿约束。用户正文、密钥和回答留在宿主。上下文分页、预算、版本冲突和失效区间纳入 [Rust 客户端决策](../../src/decisions/node.rs)。摘要仍在宿主截取正文，Rust 决定选择次序与预算。
 - [Rust 存储](../../src/decisions/storage.rs)校验并生成批量 SQL。兼容 Host 每批最多写 250 行，在同一事务内写事件、生成投影、完成结算后推进游标。入队时固定身份与授权快照，异步等待期间修改原对象不能切换会话、草稿作者或已核验终态。兼容 SQLite 和 PostgreSQL 连接及事务提交仍由 Host 驱动负责。未切换产品写者。
-- [Wasm 构建](../../scripts/build-decisions.mjs)对同一份 Rust 源码分别启用 host 和 node 特性。两个模块从每份 2,011,563 字节降为 Host 1,752,786、Client 1,686,787 字节。Host npm 包从 778,626 降到 701,252 字节，Client 从 790,926 降到 696,748 字节。构建目录分离，校验专有接口及相反角色的拒绝行为。两个模块携带同一份按角色顺序计算的摘要，发布时复算以检查混装。配对检查无法代替外部签名。
+- [Wasm 构建](../../scripts/build-decisions.mts)对同一份 Rust 源码分别启用 host 和 node 特性。两个模块从每份 2,011,563 字节降为 Host 1,752,786、Client 1,686,787 字节。Host npm 包从 778,626 降到 701,252 字节，Client 从 790,926 降到 696,748 字节。构建目录分离，校验专有接口及相反角色的拒绝行为。两个模块携带同一份按角色顺序计算的摘要，发布时复算以检查混装。配对检查无法代替外部签名。
 - 双 npm 包版本号未变。升级或回退时排空写者、备份数据库，再同时恢复对应 JS 和各自的 Wasm。禁止互换两份同名模块。安装器会实际调用所选 SDK 的 Rust 路由，排除同版本号但缺少相应能力的旧包。
 
 ### 验收结果
@@ -71,7 +71,7 @@
 - [真实模型报告](live-models-profiles.md)和[脱敏回执](live-models-profiles.json)覆盖 DeepSeek、Luna 与三个 Harness 的 42 个场景。104 次请求返回成功。空 PATH 下原生 Codex 对两家网关均完成角色、技能和任务验证。DSH、Claude 仍使用 Node SDK。
 - Rust 362 项通过，包括内核 299、Host 59、Pi 4。独立外部实例探测未运行。清空环境和 PATH 后另复跑 102 项决策和工作流测试，验证恢复示例只读对账一次。格式检查、Clippy、两种 Wasm 的独立编译及重建字节比对通过。
 - Node 在 macOS 上 707 项通过，含 SQLite 和临时 PostgreSQL 16。另 2 项 Linux 专属用例在断网容器通过。网关 13 项、Python 6 项、格物示例 19 个检查点通过。三个原生引擎均用本地响应服务跨进程验证指令、原生续接、去重和回放。
-- [决策对照](../../test/compat-decisions.mjs)7,059 组通过。[新旧包执行对照](../../test/compat-execution.mjs)覆盖 3,200 步事件与取消、500 组历史转换、576 次工作区窗口读取、工作流双向恢复、授权和 SQLite 回放。检查 24 个 Host 和 Client 入口及 5 份 Wasm，验证 22 个托管包文件和离线示例。旧包留在本地 `target/cut/old-packages`。
+- [决策对照](../../test/compat-decisions.mts)7,059 组通过。[新旧包执行对照](../../test/compat-execution.mts)覆盖 3,200 步事件与取消、500 组历史转换、576 次工作区窗口读取、工作流双向恢复、授权和 SQLite 回放。检查 24 个 Host 和 Client 入口及 5 份 Wasm，验证 22 个托管包文件和离线示例。旧包留在本地 `target/cut/old-packages`。
 - 本机交替运行微基准，路由开关中位数从 22.96 增至 27.59 微秒，每次 SQLite 内存提交从 90.60 增至 94.64 微秒，整段索引重建从 6.18 增至 6.27 毫秒。Bundle 解析从 61.43 降至 60.10 微秒。该小样本只反映本地开销。
 - 提交前补测读取追加消息期间撤权、关闭或预览中的租约收到无效参数、测试中继地址校验。100 个并发 Codex 会话对接本机响应服务，10 个取消、90 个回复逐条匹配，所有进程退出。模拟引擎的 120 个会话覆盖队列溢出、崩溃恢复及回执不确定等情况，结束时活动、等待和空闲进程计数均归零。
 - 未做生产流量切换、完整集群压测或 24 小时长稳。K16 仍需继续消除兼容 Host 的通用事务编排，并通过产品侧切换和回退演练。
@@ -109,13 +109,13 @@
 - Node 在 macOS 通过 686 项，含 SQLite 和独立 PostgreSQL 16 的权限、并发、旧队列、10,400 条公开事件重建。另两项 Linux 专属的缺 ACK 退出与写阻塞测试在断网容器通过。网关 13 项、Python 6 项、格物示例 19 个检查点通过。
 - Codex、DSH、Claude 各使用两个独立 Host 进程和本地响应服务，验证指令、会话重开、幂等和回放。三者都验证并发隔离、取消、热续接和冷续接。Codex 另测 33 个短会话、取消订阅失败和提交阻塞。未重跑集群或 24 小时负载。
 - [新版实测](live-models-lean.md)覆盖六组两轮对话、长文流式、输出中取消、授权和恢复，另有 12 组工具与 MCP、格物自主委派及空 PATH 原生 Codex。修复 Rust Host 在突发流式输出下中断的问题。用 2,048 条事件验证慢提交不阻塞其他通道。DSH 仍会合并输出。
-- [决策差分](../../test/compat-decisions.mjs)比对 6,279 组。[执行差分](../../test/compat-execution.mjs)使用实际解压的新旧 npm 包，验证 3,200 步事件与取消、500 组历史转换、双向 v1/v2 工作流恢复、SQLite 会话重放、目录游标和 576 次历史窗口读取。撤销可见权限后旧游标不可重用。
+- [决策差分](../../test/compat-decisions.mts)比对 6,279 组。[执行差分](../../test/compat-execution.mts)使用实际解压的新旧 npm 包，验证 3,200 步事件与取消、500 组历史转换、双向 v1/v2 工作流恢复、SQLite 会话重放、目录游标和 576 次历史窗口读取。撤销可见权限后旧游标不可重用。
 - 路径检查覆盖 749 个文件、26 个 npm 导出、33 种 v1 事件。解包后逐一导入 Host 和 Client 的 24 个入口，检查 Wasm 的字节与符号。切换时先排空旧写者并备份数据库，再整体替换 Client、Host 和各自配套的 Wasm。演练只操作临时库。
 - macOS arm64 离线包 SHA-256 为 `16f1300955d14e24f103e4b0a512c3445f9edc35c3dc9d35dc3b353518752233`，原生 Host 为 `10b8d3802816dd86d7bd7301e3281dc8f2cbe1ce3b05f335052d3d82dbe1e6d9`。22 个包内文件校验、空 PATH 原生 hello、离线 Python 和 TypeScript hello、双 npm 包共同安装均通过。包版本号未变，回退时须核对摘要。
 
 ### 体积和耗时
 
-两个 npm 包分别携带同一份 `kernel-policy.wasm`，该文件从 2,025,635 降至 2,011,563 字节。删除独立任务模块后，托管包和 Linux 包从[统一清单](../../scripts/policy-layout.mjs)读取所需模块。Host 的压缩包从 812,388 降至 778,626 字节，Client 从 820,365 降至 790,926 字节。合计减少 63,201 字节，约 3.87%。
+两个 npm 包分别携带同一份 `kernel-policy.wasm`，该文件从 2,025,635 降至 2,011,563 字节。删除独立任务模块后，托管包和 Linux 包从[统一清单](../../scripts/policy-layout.mts)读取所需模块。Host 的压缩包从 812,388 降至 778,626 字节，Client 从 820,365 降至 790,926 字节。合计减少 63,201 字节，约 3.87%。
 
 Wasm 采用体积优先的编译设置。本地 Node 24、内存 SQLite、每轮 1,200 次增量提交和 6 次重建，预热一轮后交替运行 7 轮，中位数从 85.28 增至 87.62 微秒每次提交，整段重建从 5.07 增至 6.02 毫秒。相同机器的决策小样本中，Bundle 解析从 49.75 增至 60.46 微秒。这些数字不含模型、网络、界面和磁盘同步，不能据此推断首字延迟。
 
@@ -124,9 +124,9 @@ Wasm 采用体积优先的编译设置。本地 Node 24、内存 SQLite、每轮
 ~~~sh
 python3 scripts/check-layout.py --stage baseline --runtime
 python3 scripts/check-layout.py --worktree --runtime
-node scripts/build-policy.mjs
-node test/compat-decisions.mjs "$OLD_BINDINGS" --bench
-node test/compat-execution.mjs "$OLD_BINDINGS" "$NEW_BINDINGS" --bench
+node target/ts-runtime/scripts/build-policy.mjs
+node target/ts-runtime/test/compat-decisions.mjs "$OLD_BINDINGS" --bench
+node target/ts-runtime/test/compat-execution.mjs "$OLD_BINDINGS" "$NEW_BINDINGS" --bench
 ~~~
 
 ## 历史复核 · 执行、恢复与重复实现清理
@@ -164,7 +164,7 @@ node test/compat-execution.mjs "$OLD_BINDINGS" "$NEW_BINDINGS" --bench
 - Rust 328 项通过，含 Worker 和库 266、Host 58、Pi 4。包含 SQLite 双向交接和独立原生工单的授权、拒绝与强杀恢复。外部授权探测未运行。格式、Clippy、协议生成和类型漂移检查通过。
 - 其中 32 项核心测试在空环境、空 PATH 下复跑通过。[原生恢复示例](../../examples/workflow-recovery.rs)同样在空 PATH 运行，两步各执行一次，丢失回执后只读对账一次，终版 revision 为 4。示例采用内存快照，未模拟进程级数据库故障。
 - macOS 上 Node 通过 672 项，覆盖 SQLite 和仅通过私有套接字访问的独立 PostgreSQL 16.15，包括 10,400 条事件重建。两项 Linux 专属用例在断网 Docker 中通过，覆盖缺 ACK 的 SIGTERM 回收和写入阻塞。另有网关 13 项、Python 6 项、格物应用 19 个检查点通过。
-- [执行差分](../../test/compat-execution.mjs)通过 3,200 次事件、取消与快照比对及 500 组历史转换。[配置差分](../../test/compat-decisions.mjs)通过 6,279 组。回归修复包括无 scope 的旧版诊断、并发关闭先于诊断落盘、失败或未确认的终态被提升为成功、序列化时追加指令进入历史。驱动声明拒绝稀疏数组和读取器属性。
+- [执行差分](../../test/compat-execution.mts)通过 3,200 次事件、取消与快照比对及 500 组历史转换。[配置差分](../../test/compat-decisions.mts)通过 6,279 组。回归修复包括无 scope 的旧版诊断、并发关闭先于诊断落盘、失败或未确认的终态被提升为成功、序列化时追加指令进入历史。驱动声明拒绝稀疏数组和读取器属性。
 - Codex、DSH、Claude 各用两个独立 Host 进程和本地响应服务验证指令、去重、回放和原生续接。池化路径验证并发隔离、取消与冷热续接，Codex 另测 33 个短会话、取消订阅失败和提交阻塞。本轮未重跑收费模型、集群和 24 小时负载。
 - 本轮 macOS arm64 离线包 SHA-256 为 `1d40598acc7caa1877687690c4994d43da57f56f0d5bdd8541cdb82385b2274d`，Host 为 `7a0f4349e863429a48af559d87e3a2a9d139e4d52137308887eeec5c7001ce9a`。包内 22 个文件校验、空 PATH 原生 hello、Python 和 TypeScript 离线启动、新版双 npm 包共同安装通过。
 - 新旧版本的 npm 包均在本地保留。将两套包分别解压后，双向验证 v1/v2 运行中快照恢复、已关闭 SQLite 会话读取和幂等回放。实际回退前应停止准入，等写入结束或隔离旧写者，备份数据库，再整体还原上一套 Client、Host 与配套 Wasm。此次演练未切换生产存储。
@@ -173,8 +173,8 @@ node test/compat-execution.mjs "$OLD_BINDINGS" "$NEW_BINDINGS" --bench
 
 ~~~sh
 python3 scripts/check-layout.py --stage migration --worktree --runtime
-node test/compat-execution.mjs target/deep/before
-node test/compat-decisions.mjs target/deep/before
+node target/ts-runtime/test/compat-execution.mjs target/deep/before
+node target/ts-runtime/test/compat-decisions.mjs target/deep/before
 cargo build --locked --example workflow-recovery
 env -i PATH='' "$PWD/target/debug/examples/workflow-recovery"
 ~~~
@@ -206,7 +206,7 @@ env -i PATH='' "$PWD/target/debug/examples/workflow-recovery"
 
 ### 验证和性能
 
-- [差分检查](../../test/compat-decisions.mjs)对照上轮本地副本通过 6,279 组。包含 260 组配置、416 组导出、416 组预览、2,560 组回合、2,560 组交付、64 组报告和 3 组路由序列。对照两份原生测试用例的紧凑导出、格式化导出和规范摘要，6 个哈希一致。
+- [差分检查](../../test/compat-decisions.mts)对照上轮本地副本通过 6,279 组。包含 260 组配置、416 组导出、416 组预览、2,560 组回合、2,560 组交付、64 组报告和 3 组路由序列。对照两份原生测试用例的紧凑导出、格式化导出和规范摘要，6 个哈希一致。
 - Rust 共 302 项通过，含 Worker 240、Host 58 和 Pi 4。独立授权探测未运行。Node 在 macOS 通过 600 项，剩余两项用本轮交叉构建的 Linux arm64 Worker 和 Docker 内的 Node 24 补测通过，覆盖 SIGTERM 回收和输出阻塞。另有网关 13 项、Python 6 项通过。
 - Codex、DSH、Claude 分别使用两次独立 Host 进程与本地响应服务验证指令、会话续接、请求去重和回放。池化路径覆盖并发隔离、取消及冷热续接，Codex 另测取消订阅失败和提交阻塞。SQLite 双向交接、原生工单的授权、拒绝及强杀恢复通过。格物示例的 19 项离线检查通过。未复跑外部模型、PostgreSQL、多节点或长稳负载。
 - 本轮 macOS arm64 离线安装包 SHA-256 为 `d3ddefe45e415067cfde87854837a12ddc08f897b62d6ea9861f8a4ab198a297`，Host SHA-256 为 `04047ce6371ba1de0afe4c8a371c53fbe732562a79425b82f0de8b3905ae877a`。22 个包内文件校验通过。空 PATH 原生 hello、离线 Python 和 TypeScript hello、两个 npm 包共同安装后的配置与路由调用均通过。
@@ -225,7 +225,7 @@ env -i PATH='' "$PWD/target/debug/examples/workflow-recovery"
 ~~~sh
 python3 scripts/check-layout.py --stage baseline --runtime
 python3 scripts/check-layout.py --stage migration --worktree --runtime
-node test/compat-decisions.mjs target/slim/before --bench
+node target/ts-runtime/test/compat-decisions.mjs target/slim/before --bench
 ~~~
 
 ## 上一轮的三项验收结论
@@ -252,9 +252,9 @@ node test/compat-decisions.mjs target/slim/before --bench
 
 [原生工单步骤](../native-host.md)使用 Codex CLI 0.178.0。allow 发出 4 次回环请求、1 张工单并验证重启续接。deny 发出 2 次回环请求、0 张工单。crash 在业务事务完成后强杀 Host，2 次回环请求、1 张工单，新持有者通过查询恢复回执。三个场景分别运行，业务库和 Host 库独立。未使用个人登录。
 
-[三引擎测试](../../test/managed-native.mjs)在本机给每个引擎创建隔离的 HOME、工作区、回环服务和两次独立的 Host 进程。每个引擎只发出两次合成推理请求。上游收到角色指令，第二轮还收到第一轮用户与助手的随机标记。重复提交同号请求不会增加模型调用。DSH 另验证了 modelRef 解析和 medium 思考强度。SDK 桥版本见[锁定清单](../../bridges/sdk-node/package.json)。Claude 和 DSH 仍需 Node 桥。原有 [Node 池化路径](../../test/runtime-pool-native.mjs)的三引擎并发、独立取消、复用、冷热续接也通过，另测 Codex 取消订阅失败、提交卡住和[隔离工作树](../../test/native-worktree.mjs)文件变更。所有这些验收均采用受控回环响应，不代表外部服务认证。
+[三引擎测试](../../test/managed-native.mts)在本机给每个引擎创建隔离的 HOME、工作区、回环服务和两次独立的 Host 进程。每个引擎只发出两次合成推理请求。上游收到角色指令，第二轮还收到第一轮用户与助手的随机标记。重复提交同号请求不会增加模型调用。DSH 另验证了 modelRef 解析和 medium 思考强度。SDK 桥版本见[锁定清单](../../bridges/sdk-node/package.json)。Claude 和 DSH 仍需 Node 桥。原有 [Node 池化路径](../../test/runtime-pool-native.mts)的三引擎并发、独立取消、复用、冷热续接也通过，另测 Codex 取消订阅失败、提交卡住和[隔离工作树](../../test/native-worktree.mts)文件变更。所有这些验收均采用受控回环响应，不代表外部服务认证。
 
-[格物测试](../../scripts/check-app-examples.mjs)核对 Node、TypeScript 与 Python 的真实 Worker 运行、子任务数据库记录和一次性工具引用。固定样本从 100,000 元降到 85,000 元，减少 15,000 元、下降 15%，没有证据时不推断原因。另有随机金额、基期零、缺证、口径冲突和无效数字。这些离线场景按脚本触发委派。另在安装版上由 [Luna 自主委派](live-models.md#格物自主委派)，用 DeepSeek 复核。没有邀请外部开发者计时。
+[格物测试](../../scripts/check-app-examples.mts)核对 Node、TypeScript 与 Python 的真实 Worker 运行、子任务数据库记录和一次性工具引用。固定样本从 100,000 元降到 85,000 元，减少 15,000 元、下降 15%，没有证据时不推断原因。另有随机金额、基期零、缺证、口径冲突和无效数字。这些离线场景按脚本触发委派。另在安装版上由 [Luna 自主委派](live-models.md#格物自主委派)，用 DeepSeek 复核。没有邀请外部开发者计时。
 
 ## 上一轮的本机负载校准
 

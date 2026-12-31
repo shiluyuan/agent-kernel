@@ -258,7 +258,7 @@
       "bindings/python/tests/",
       "examples/python/",
       "examples/typescript/",
-      "scripts/generate-managed-sdk.mjs"
+      "scripts/generate-managed-sdk.mts"
     ],
     "D06": [
       "crates/agent-kernel-host/src/app/factory.rs",
@@ -271,7 +271,7 @@
     "D07": [
       "examples/apps/gewu/",
       "crates/agent-kernel-host/tests/app_acceptance.rs",
-      "scripts/check-app-examples.mjs"
+      "scripts/check-app-examples.mts"
     ],
     "D08": [
       "crates/agent-kernel-host/tests/delegation_native.rs",
@@ -301,12 +301,12 @@
       "src/bin/pi_rpc_adapter.rs",
       "src/bin/pi_rpc_adapter/codec.rs",
       "src/bin/pi_rpc_adapter/turn.rs",
-      "test/pi-rpc.test.mjs",
+      "test/pi-rpc.test.mts",
       "docs/drivers/pi.md"
     ],
     "K08": [
       "docs/drivers/acp-certification.md",
-      "test/live-acp-drivers.mjs"
+      "test/live-acp-drivers.mts"
     ],
     "H04": [
       "crates/agent-kernel-host/src/manager/versions.rs",
@@ -321,7 +321,7 @@
     ],
     "H06": [
       "src/driver/terminal.rs",
-      "test/terminal-boundary.test.mjs"
+      "test/terminal-boundary.test.mts"
     ]
   },
   "files": [
@@ -469,7 +469,7 @@
       "area": "模型网关绑定",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/build-gateway.mjs"
+      "responsibilityTarget": "scripts/build-gateway.mts"
     },
     {
       "source": "bindings/gateway/dist/levels.mjs",
@@ -478,7 +478,7 @@
       "area": "模型网关绑定",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/build-gateway.mjs"
+      "responsibilityTarget": "scripts/build-gateway.mts"
     },
     {
       "source": "bindings/gateway/package.json",
@@ -488,9 +488,9 @@
       "action": "keep"
     },
     {
-      "source": "bindings/gateway/test.mjs",
+      "source": "bindings/gateway/test.mts",
       "blob": "1b6519723fe01c23cd65c1c3be8d4656e51d5bca",
-      "layoutPath": "bindings/gateway/test.mjs",
+      "layoutPath": "bindings/gateway/test.mts",
       "area": "模型网关绑定",
       "action": "keep"
     },
@@ -563,7 +563,7 @@
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/host/dist/core.d.ts",
@@ -597,7 +597,7 @@
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/host/dist/go-session.d.ts",
@@ -850,7 +850,7 @@
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/host/dist/rust-policy.mjs",
@@ -859,7 +859,7 @@
       "area": "Node Host 兼容层",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/host/dist/single-agent.d.ts",
@@ -1320,7 +1320,7 @@
       "area": "Node Client",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/node/dist/protocol.generated.mjs",
@@ -1329,7 +1329,7 @@
       "area": "Node Client",
       "action": "generate",
       "task": "K00",
-      "responsibilityTarget": "scripts/generate-protocol.mjs"
+      "responsibilityTarget": "scripts/generate-protocol.mts"
     },
     {
       "source": "bindings/node/dist/provider.d.ts",
@@ -2235,16 +2235,16 @@
       "action": "keep"
     },
     {
-      "source": "examples/agent-bundle.mjs",
+      "source": "examples/agent-bundle.mts",
       "blob": "681202bf23285714fd1a3796f6dbac5d7b0a28cb",
-      "layoutPath": "examples/agent-bundle.mjs",
+      "layoutPath": "examples/agent-bundle.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "examples/codex-worktree.mjs",
+      "source": "examples/codex-worktree.mts",
       "blob": "0649ca239d2ac87309671223faed48b9dc3c0b80",
-      "layoutPath": "examples/codex-worktree.mjs",
+      "layoutPath": "examples/codex-worktree.mts",
       "area": "消费者示例",
       "action": "keep"
     },
@@ -2256,9 +2256,9 @@
       "action": "keep"
     },
     {
-      "source": "examples/echo-bridge.mjs",
+      "source": "examples/echo-bridge.mts",
       "blob": "f791ee886c8fae5f01bf74ca85e8ff54dfab41f5",
-      "layoutPath": "examples/echo-bridge.mjs",
+      "layoutPath": "examples/echo-bridge.mts",
       "area": "消费者示例",
       "action": "keep"
     },
@@ -2270,121 +2270,121 @@
       "action": "keep"
     },
     {
-      "source": "examples/probe-codex.mjs",
+      "source": "examples/probe-codex.mts",
       "blob": "ba3cc1f100676d662c5d61ad0b859ee60861ae8a",
-      "layoutPath": "examples/probe-codex.mjs",
+      "layoutPath": "examples/probe-codex.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "examples/quickstart.mjs",
+      "source": "examples/quickstart.mts",
       "blob": "941801dcf7f2a1325e9916d92a048a7d05148ed0",
-      "layoutPath": "examples/quickstart.mjs",
+      "layoutPath": "examples/quickstart.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "examples/run.mjs",
+      "source": "examples/run.mts",
       "blob": "c20099d49e8afa2a6f8eac7602020c54d0e586a1",
-      "layoutPath": "examples/run.mjs",
+      "layoutPath": "examples/run.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "examples/verify-deployment.mjs",
+      "source": "examples/verify-deployment.mts",
       "blob": "e548e06e9cbd32ae6540107e33d955a10489e55d",
-      "layoutPath": "examples/verify-deployment.mjs",
+      "layoutPath": "examples/verify-deployment.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "examples/workflow.mjs",
+      "source": "examples/workflow.mts",
       "blob": "687f87eaa6492e29a51438cc40b02080daca3c2e",
-      "layoutPath": "examples/workflow.mjs",
+      "layoutPath": "examples/workflow.mts",
       "area": "消费者示例",
       "action": "keep"
     },
     {
-      "source": "scripts/bench-imports.mjs",
+      "source": "scripts/bench-imports.mts",
       "blob": "406567cecc08a9cad93382f293560bc5acbfd3cc",
-      "layoutPath": "scripts/bench-imports.mjs",
+      "layoutPath": "scripts/bench-imports.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/build-decisions.mjs",
+      "source": "scripts/build-decisions.mts",
       "blob": "c0632bfbc5a9b7c544cdbb9df34a837aa50fe5ad",
-      "layoutPath": "scripts/build-decisions.mjs",
+      "layoutPath": "scripts/build-decisions.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/build-gateway.mjs",
+      "source": "scripts/build-gateway.mts",
       "blob": "58537c0f874c9cc4cd151074f80f93c80df73813",
-      "layoutPath": "scripts/build-gateway.mjs",
+      "layoutPath": "scripts/build-gateway.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/build-policy.mjs",
+      "source": "scripts/build-policy.mts",
       "blob": "8533ee868b6530998d57cd6e4402c3268b0f723a",
-      "layoutPath": "scripts/build-policy.mjs",
+      "layoutPath": "scripts/build-policy.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/build-wasm.mjs",
+      "source": "scripts/build-wasm.mts",
       "blob": "d3b73332cdf4a7315d0023b9676785b3df54251e",
-      "layoutPath": "scripts/build-wasm.mjs",
+      "layoutPath": "scripts/build-wasm.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/check-release.mjs",
+      "source": "scripts/check-release.mts",
       "blob": "1c3dbbfc78029295b2c69f3bfd934b437d4a6347",
-      "layoutPath": "scripts/check-release.mjs",
+      "layoutPath": "scripts/check-release.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/component-versions.mjs",
+      "source": "scripts/component-versions.mts",
       "blob": "e4d5999eb080eb6af5896fb991539b8fee3b4052",
-      "layoutPath": "scripts/component-versions.mjs",
+      "layoutPath": "scripts/component-versions.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/engine-selection.mjs",
+      "source": "scripts/engine-selection.mts",
       "blob": "a3f3da4278c531a943616e4784accb6b64ae9634",
-      "layoutPath": "scripts/engine-selection.mjs",
+      "layoutPath": "scripts/engine-selection.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/generate-protocol.mjs",
+      "source": "scripts/generate-protocol.mts",
       "blob": "f7c1cd46d73064ca70825197107c1c097d111e96",
-      "layoutPath": "scripts/generate-protocol.mjs",
+      "layoutPath": "scripts/generate-protocol.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/install-engines.mjs",
+      "source": "scripts/install-engines.mts",
       "blob": "23adda5ba41bed4608eaa61e9d338bbfe1626ed7",
-      "layoutPath": "scripts/install-engines.mjs",
+      "layoutPath": "scripts/install-engines.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/install-local.mjs",
+      "source": "scripts/install-local.mts",
       "blob": "a37253e6acb69d1041dfa121543f71bd13fca312",
-      "layoutPath": "scripts/install-local.mjs",
+      "layoutPath": "scripts/install-local.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/local-cli.mjs",
+      "source": "scripts/local-cli.mts",
       "blob": "ded2e93542e5be505393e029e07963f376c286dd",
-      "layoutPath": "scripts/local-cli.mjs",
+      "layoutPath": "scripts/local-cli.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
@@ -2396,16 +2396,16 @@
       "action": "keep"
     },
     {
-      "source": "scripts/policy-layout.mjs",
+      "source": "scripts/policy-layout.mts",
       "blob": "707a078becef498e4a88386b926071bf4cd9bed6",
-      "layoutPath": "scripts/policy-layout.mjs",
+      "layoutPath": "scripts/policy-layout.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
     {
-      "source": "scripts/verify-engines.mjs",
+      "source": "scripts/verify-engines.mts",
       "blob": "f65476273c913e5896197dd2401f0785b7a34d65",
-      "layoutPath": "scripts/verify-engines.mjs",
+      "layoutPath": "scripts/verify-engines.mts",
       "area": "构建、生成和分发",
       "action": "keep"
     },
@@ -3317,373 +3317,373 @@
       "task": "L02"
     },
     {
-      "source": "test/acp-handshake.test.mjs",
+      "source": "test/acp-handshake.test.mts",
       "blob": "fbc4ac7834a0a7ef042838fd056cd40fc8d9fe41",
-      "layoutPath": "test/acp-handshake.test.mjs",
+      "layoutPath": "test/acp-handshake.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/acp-replay.test.mjs",
+      "source": "test/acp-replay.test.mts",
       "blob": "d34bbbb3978f00f490f96f84e55bd934a7bca8fc",
-      "layoutPath": "test/acp-replay.test.mjs",
+      "layoutPath": "test/acp-replay.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/acp.test.mjs",
+      "source": "test/acp.test.mts",
       "blob": "dfe020332946d519e942da7483196577a5417f25",
-      "layoutPath": "test/acp.test.mjs",
+      "layoutPath": "test/acp.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/admission.test.mjs",
+      "source": "test/admission.test.mts",
       "blob": "92c789d352a29f761d5095986f153594cd191bd4",
-      "layoutPath": "test/admission.test.mjs",
+      "layoutPath": "test/admission.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/agent-bundle.test.mjs",
+      "source": "test/agent-bundle.test.mts",
       "blob": "04470f467e20702ebf34fea9eafdd58a1e4e6e88",
-      "layoutPath": "test/agent-bundle.test.mjs",
+      "layoutPath": "test/agent-bundle.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/agent-turns.test.mjs",
+      "source": "test/agent-turns.test.mts",
       "blob": "69bc790071b10f017eae67660b6d10fc95f21447",
-      "layoutPath": "test/agent-turns.test.mjs",
+      "layoutPath": "test/agent-turns.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/answer-versions.test.mjs",
+      "source": "test/answer-versions.test.mts",
       "blob": "7e147ca25a1c74fab6b4989157edecfd0b72f314",
-      "layoutPath": "test/answer-versions.test.mjs",
+      "layoutPath": "test/answer-versions.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/backpressure.test.mjs",
+      "source": "test/backpressure.test.mts",
       "blob": "6adc3d6289a175983f868fa70013dd7b895a3319",
-      "layoutPath": "test/backpressure.test.mjs",
+      "layoutPath": "test/backpressure.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/capabilities.test.mjs",
+      "source": "test/capabilities.test.mts",
       "blob": "aba6a6ed4df45f8b3fdfc00435f9bac3452add90",
-      "layoutPath": "test/capabilities.test.mjs",
+      "layoutPath": "test/capabilities.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/capability-registry.test.mjs",
+      "source": "test/capability-registry.test.mts",
       "blob": "59b4d314a52bd317f4a6d865ff19b4f31e72b184",
-      "layoutPath": "test/capability-registry.test.mjs",
+      "layoutPath": "test/capability-registry.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/capacity.mjs",
+      "source": "test/capacity.mts",
       "blob": "9451cfb094c119b7a8896fc939a4220bc15aee43",
-      "layoutPath": "test/capacity.mjs",
+      "layoutPath": "test/capacity.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/claude-native.mjs",
+      "source": "test/claude-native.mts",
       "blob": "24ac53f1bab1fea83d8b6382d2eecea2c5243c15",
-      "layoutPath": "test/claude-native.mjs",
+      "layoutPath": "test/claude-native.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/client-scope.test.mjs",
+      "source": "test/client-scope.test.mts",
       "blob": "5c6582a77ecd609ec042312ea6d47b83c4ff8c1f",
-      "layoutPath": "test/client-scope.test.mjs",
+      "layoutPath": "test/client-scope.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/codex-native.mjs",
+      "source": "test/codex-native.mts",
       "blob": "47fd1827f1cd7de64c17500900de71f16e1702ab",
-      "layoutPath": "test/codex-native.mjs",
+      "layoutPath": "test/codex-native.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/codex-pool-load.mjs",
+      "source": "test/codex-pool-load.mts",
       "blob": "fe0e92ee22e8c1d487545fc408fb05fd73c9c75e",
-      "layoutPath": "test/codex-pool-load.mjs",
+      "layoutPath": "test/codex-pool-load.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/codex-pool-retire.mjs",
+      "source": "test/codex-pool-retire.mts",
       "blob": "09dcd399ff48296fc928f8ed4a54703d4d751e5c",
-      "layoutPath": "test/codex-pool-retire.mjs",
+      "layoutPath": "test/codex-pool-retire.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/codex.test.mjs",
+      "source": "test/codex.test.mts",
       "blob": "c62f8f993e6df36a33cb274ed6f2dc321ff2c9e5",
-      "layoutPath": "test/codex.test.mjs",
+      "layoutPath": "test/codex.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/context-plan.test.mjs",
+      "source": "test/context-plan.test.mts",
       "blob": "e3386bb5a62bfa990c66088e410540c61c8e7fa9",
-      "layoutPath": "test/context-plan.test.mjs",
+      "layoutPath": "test/context-plan.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/context-questions.test.mjs",
+      "source": "test/context-questions.test.mts",
       "blob": "09ba45df7fede50c4de598154662fb54eb343176",
-      "layoutPath": "test/context-questions.test.mjs",
+      "layoutPath": "test/context-questions.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/context-store.test.mjs",
+      "source": "test/context-store.test.mts",
       "blob": "b478bb4b1265dd3ce2cdcb1d97b993bd47a387ca",
-      "layoutPath": "test/context-store.test.mjs",
+      "layoutPath": "test/context-store.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/context.test.mjs",
+      "source": "test/context.test.mts",
       "blob": "a48dfb481a4bdd4314e3eeae1a345a36953a2a8c",
-      "layoutPath": "test/context.test.mjs",
+      "layoutPath": "test/context.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/contract-parity.test.mjs",
+      "source": "test/contract-parity.test.mts",
       "blob": "a69945c37dec39e385033e01133f97ccbba2654a",
-      "layoutPath": "test/contract-parity.test.mjs",
+      "layoutPath": "test/contract-parity.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/deadlines.test.mjs",
+      "source": "test/deadlines.test.mts",
       "blob": "3eb924f646598f6db6914d6958a79357a2731988",
-      "layoutPath": "test/deadlines.test.mjs",
+      "layoutPath": "test/deadlines.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/deployment-probe.mjs",
+      "source": "test/deployment-probe.mts",
       "blob": "854895a07fc41f5249d041b5ca408efe8f3d1ecd",
-      "layoutPath": "test/deployment-probe.mjs",
+      "layoutPath": "test/deployment-probe.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/driver-spi.test.mjs",
+      "source": "test/driver-spi.test.mts",
       "blob": "c30c7430fb63828c25809cb525100b7aa3185ae6",
-      "layoutPath": "test/driver-spi.test.mjs",
+      "layoutPath": "test/driver-spi.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/dsh-event-projection.test.mjs",
+      "source": "test/dsh-event-projection.test.mts",
       "blob": "43e2c996f98163cf6480e1480c16fb9e7ee5a522",
-      "layoutPath": "test/dsh-event-projection.test.mjs",
+      "layoutPath": "test/dsh-event-projection.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/dsh-handoff.test.mjs",
+      "source": "test/dsh-handoff.test.mts",
       "blob": "99df82a2f62dd0f5a67eecbfe552324956b187e5",
-      "layoutPath": "test/dsh-handoff.test.mjs",
+      "layoutPath": "test/dsh-handoff.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/dsh-host.test.mjs",
+      "source": "test/dsh-host.test.mts",
       "blob": "e6f6bbc36f1ac27dd76f6a928297181fd435b907",
-      "layoutPath": "test/dsh-host.test.mjs",
+      "layoutPath": "test/dsh-host.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/dsh-steering.test.mjs",
+      "source": "test/dsh-steering.test.mts",
       "blob": "fcb7f323b9ecc5948ec9a48f853d531f80ac50a3",
-      "layoutPath": "test/dsh-steering.test.mjs",
+      "layoutPath": "test/dsh-steering.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/engine-isolation.test.mjs",
+      "source": "test/engine-isolation.test.mts",
       "blob": "431ba307d5ce03904b0ed792f41b611c1aee7b81",
-      "layoutPath": "test/engine-isolation.test.mjs",
+      "layoutPath": "test/engine-isolation.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/evidence-gates.test.mjs",
+      "source": "test/evidence-gates.test.mts",
       "blob": "c732db135a1ae3640a237ab64939eae955f47893",
-      "layoutPath": "test/evidence-gates.test.mjs",
+      "layoutPath": "test/evidence-gates.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/extensions.test.mjs",
+      "source": "test/extensions.test.mts",
       "blob": "f512e548b8f7fd89739d60ceacada32a7d4c19a2",
-      "layoutPath": "test/extensions.test.mjs",
+      "layoutPath": "test/extensions.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/acp-cancel-mcp.mjs",
+      "source": "test/fixtures/acp-cancel-mcp.mts",
       "blob": "bfa10a7b6e5c48b2cfdd48e8bef55b0b8e17b350",
-      "layoutPath": "test/fixtures/acp-cancel-mcp.mjs",
+      "layoutPath": "test/fixtures/acp-cancel-mcp.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/acp-mcp.mjs",
+      "source": "test/fixtures/acp-mcp.mts",
       "blob": "dea22cc612e92312948ea18627c3ee7104d5f0a5",
-      "layoutPath": "test/fixtures/acp-mcp.mjs",
+      "layoutPath": "test/fixtures/acp-mcp.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/acp-peer.mjs",
+      "source": "test/fixtures/acp-peer.mts",
       "blob": "43aeb69ad3d07d73a8acb9b830ac3380c566d253",
-      "layoutPath": "test/fixtures/acp-peer.mjs",
+      "layoutPath": "test/fixtures/acp-peer.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/acp-structured-mcp.mjs",
+      "source": "test/fixtures/acp-structured-mcp.mts",
       "blob": "7aba2cb91cc1a762a365989aba35f2bcde6360a9",
-      "layoutPath": "test/fixtures/acp-structured-mcp.mjs",
+      "layoutPath": "test/fixtures/acp-structured-mcp.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/bridge-projection.mjs",
+      "source": "test/fixtures/bridge-projection.mts",
       "blob": "1030aabe5b2da7dfa6e333156afefcee7b85425d",
-      "layoutPath": "test/fixtures/bridge-projection.mjs",
+      "layoutPath": "test/fixtures/bridge-projection.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/claude-projection.mjs",
+      "source": "test/fixtures/claude-projection.mts",
       "blob": "613d7b00a53c5f8b9d59f3a46a553b572c4e9a45",
-      "layoutPath": "test/fixtures/claude-projection.mjs",
+      "layoutPath": "test/fixtures/claude-projection.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/claude-settlement.mjs",
+      "source": "test/fixtures/claude-settlement.mts",
       "blob": "639e01b76fb9fc691b093b349d3fa2d4c3e55f71",
-      "layoutPath": "test/fixtures/claude-settlement.mjs",
+      "layoutPath": "test/fixtures/claude-settlement.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/codex-eviction-peer.mjs",
+      "source": "test/fixtures/codex-eviction-peer.mts",
       "blob": "2f48532b93c50dd8e95f034d323e18b56108815b",
-      "layoutPath": "test/fixtures/codex-eviction-peer.mjs",
+      "layoutPath": "test/fixtures/codex-eviction-peer.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/codex-peer.mjs",
+      "source": "test/fixtures/codex-peer.mts",
       "blob": "a0aa77fc5666ae441816efe1d7a23dea00e1d358",
-      "layoutPath": "test/fixtures/codex-peer.mjs",
+      "layoutPath": "test/fixtures/codex-peer.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/codex-probe.mjs",
+      "source": "test/fixtures/codex-probe.mts",
       "blob": "33467cf5a2e0bbf1da07ed584a4498de5c73a257",
-      "layoutPath": "test/fixtures/codex-probe.mjs",
+      "layoutPath": "test/fixtures/codex-probe.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/codex-unsubscribe-fault.mjs",
+      "source": "test/fixtures/codex-unsubscribe-fault.mts",
       "blob": "d38ed51e8c6bba0b3ee84a13f63aebdbd969fcfa",
-      "layoutPath": "test/fixtures/codex-unsubscribe-fault.mjs",
+      "layoutPath": "test/fixtures/codex-unsubscribe-fault.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/custom-bridge.mjs",
+      "source": "test/fixtures/custom-bridge.mts",
       "blob": "e3363ce4f76ce8afa1d51525ef344e176dca8379",
-      "layoutPath": "test/fixtures/custom-bridge.mjs",
+      "layoutPath": "test/fixtures/custom-bridge.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/dsh-projection.mjs",
+      "source": "test/fixtures/dsh-projection.mts",
       "blob": "7974d895698b3545c5bd86d01ca0e52b1f2520e2",
-      "layoutPath": "test/fixtures/dsh-projection.mjs",
+      "layoutPath": "test/fixtures/dsh-projection.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/local-read.mjs",
+      "source": "test/fixtures/local-read.mts",
       "blob": "5f33012905c8dcfb6cc2b5cf1e724a78035db1c2",
-      "layoutPath": "test/fixtures/local-read.mjs",
+      "layoutPath": "test/fixtures/local-read.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/model-endpoint.mjs",
+      "source": "test/fixtures/model-endpoint.mts",
       "blob": "903910e380d20724a52b51b4ae4d3b38bf2e90b5",
-      "layoutPath": "test/fixtures/model-endpoint.mjs",
+      "layoutPath": "test/fixtures/model-endpoint.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/pool-peer.mjs",
+      "source": "test/fixtures/pool-peer.mts",
       "blob": "7f416381b331b9e648453b80f26aa593b14957b0",
-      "layoutPath": "test/fixtures/pool-peer.mjs",
+      "layoutPath": "test/fixtures/pool-peer.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/receipt-host.mjs",
+      "source": "test/fixtures/receipt-host.mts",
       "blob": "31d8dd8f85d7cb70a226e5780f2ee0b653630425",
-      "layoutPath": "test/fixtures/receipt-host.mjs",
+      "layoutPath": "test/fixtures/receipt-host.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/registered-mcp.mjs",
+      "source": "test/fixtures/registered-mcp.mts",
       "blob": "97b46fa69fe1a66e4d3f06e7bf4c109f591a5cb4",
-      "layoutPath": "test/fixtures/registered-mcp.mjs",
+      "layoutPath": "test/fixtures/registered-mcp.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/responses-stream.mjs",
+      "source": "test/fixtures/responses-stream.mts",
       "blob": "74652f617db85a77a1275afeae3187a6b764ea36",
-      "layoutPath": "test/fixtures/responses-stream.mjs",
+      "layoutPath": "test/fixtures/responses-stream.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/result-limits.mjs",
+      "source": "test/fixtures/result-limits.mts",
       "blob": "4c9b6cb62a94c8e6ea45c59403970941e0de412a",
-      "layoutPath": "test/fixtures/result-limits.mjs",
+      "layoutPath": "test/fixtures/result-limits.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/fixtures/runtime-manager-scenarios.mjs",
+      "source": "test/fixtures/runtime-manager-scenarios.mts",
       "blob": "437fd7f3048a1ac61dc9277b49f87688ad8c7cba",
-      "layoutPath": "test/fixtures/runtime-manager-scenarios.mjs",
+      "layoutPath": "test/fixtures/runtime-manager-scenarios.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
@@ -3695,646 +3695,646 @@
       "action": "keep"
     },
     {
-      "source": "test/fixtures/workspace-peer.mjs",
+      "source": "test/fixtures/workspace-peer.mts",
       "blob": "ca7316e7020eebdedb2831a88454d8d56a968c5b",
-      "layoutPath": "test/fixtures/workspace-peer.mjs",
+      "layoutPath": "test/fixtures/workspace-peer.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/gateway.test.mjs",
+      "source": "test/gateway.test.mts",
       "blob": "ef7c31663fffd825e9afd0b8329e345caf4e5237",
-      "layoutPath": "test/gateway.test.mjs",
+      "layoutPath": "test/gateway.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/go-gateway.test.mjs",
+      "source": "test/go-gateway.test.mts",
       "blob": "de9ff0a8346672cafd5c403ce9335e2e88efa1e8",
-      "layoutPath": "test/go-gateway.test.mjs",
+      "layoutPath": "test/go-gateway.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/host-resume-pool.test.mjs",
+      "source": "test/host-resume-pool.test.mts",
       "blob": "0627e0b074d0a28bf36523534d9fdb6c4a742a78",
-      "layoutPath": "test/host-resume-pool.test.mjs",
+      "layoutPath": "test/host-resume-pool.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/host-resume.test.mjs",
+      "source": "test/host-resume.test.mts",
       "blob": "20d91dbb70b4f170d4d86e966c320507620c474d",
-      "layoutPath": "test/host-resume.test.mjs",
+      "layoutPath": "test/host-resume.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/host-runtime.test.mjs",
+      "source": "test/host-runtime.test.mts",
       "blob": "befa21995e454116169152eae9526b226f603489",
-      "layoutPath": "test/host-runtime.test.mjs",
+      "layoutPath": "test/host-runtime.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/host-store.test.mjs",
+      "source": "test/host-store.test.mts",
       "blob": "46efce8bf2ec0613d401714fccfd20e7d7eabeb7",
-      "layoutPath": "test/host-store.test.mjs",
+      "layoutPath": "test/host-store.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/host-team.test.mjs",
+      "source": "test/host-team.test.mts",
       "blob": "a701a5020913679eba36ef7bb822f52100ac2178",
-      "layoutPath": "test/host-team.test.mjs",
+      "layoutPath": "test/host-team.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/kernel-server.test.mjs",
+      "source": "test/kernel-server.test.mts",
       "blob": "651a3dc06b95219c37ddf6906539360f8309cede",
-      "layoutPath": "test/kernel-server.test.mjs",
+      "layoutPath": "test/kernel-server.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/lease-deadline.test.mjs",
+      "source": "test/lease-deadline.test.mts",
       "blob": "878fdebb5274029d38e6ad37a5292c51f8e68833",
-      "layoutPath": "test/lease-deadline.test.mjs",
+      "layoutPath": "test/lease-deadline.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/live-codex.mjs",
+      "source": "test/live-codex.mts",
       "blob": "f9466163352a7079d2b94954b84d765b04054a6e",
-      "layoutPath": "test/live-codex.mjs",
+      "layoutPath": "test/live-codex.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-context.mjs",
+      "source": "test/live-context.mts",
       "blob": "5e1598918805f7c9d5e1f731b9eef15104d96038",
-      "layoutPath": "test/live-context.mjs",
+      "layoutPath": "test/live-context.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-engines.mjs",
+      "source": "test/live-engines.mts",
       "blob": "b2f940b4a43ece1a50a34a0b4cb8579a58f5334a",
-      "layoutPath": "test/live-engines.mjs",
+      "layoutPath": "test/live-engines.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-extensions.mjs",
+      "source": "test/live-extensions.mts",
       "blob": "5e4d5473bc82f9700d3f99f41d74d248b7d3675f",
-      "layoutPath": "test/live-extensions.mjs",
+      "layoutPath": "test/live-extensions.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-governance.mjs",
+      "source": "test/live-governance.mts",
       "blob": "faf38cea28a4c9d3b159e1b9248eeca6f7d38afe",
-      "layoutPath": "test/live-governance.mjs",
+      "layoutPath": "test/live-governance.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-host-policy.mjs",
+      "source": "test/live-host-policy.mts",
       "blob": "4036590c2c79c0505c6c2c04bda1b631c874b114",
-      "layoutPath": "test/live-host-policy.mjs",
+      "layoutPath": "test/live-host-policy.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-inbox.mjs",
+      "source": "test/live-inbox.mts",
       "blob": "70ee83ceaa6adf9cbcdc7615c344d8c8ee4971fa",
-      "layoutPath": "test/live-inbox.mjs",
+      "layoutPath": "test/live-inbox.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-queue.mjs",
+      "source": "test/live-queue.mts",
       "blob": "3d9772c44f41772b9d052a3cf21ede5ff8bcf2f2",
-      "layoutPath": "test/live-queue.mjs",
+      "layoutPath": "test/live-queue.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-scenarios.mjs",
+      "source": "test/live-scenarios.mts",
       "blob": "25b8de89dc2bc7ed682a66d9bc45dac7f109b5e4",
-      "layoutPath": "test/live-scenarios.mjs",
+      "layoutPath": "test/live-scenarios.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-server.mjs",
+      "source": "test/live-server.mts",
       "blob": "22fb05d32ddaa70da42af5c2116f01b6531d2b85",
-      "layoutPath": "test/live-server.mjs",
+      "layoutPath": "test/live-server.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-tool-deadline.mjs",
+      "source": "test/live-tool-deadline.mts",
       "blob": "a372fd9947da1fd5ea2d63d5921ba56a7fb8ab4f",
-      "layoutPath": "test/live-tool-deadline.mjs",
+      "layoutPath": "test/live-tool-deadline.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-vision.mjs",
+      "source": "test/live-vision.mts",
       "blob": "089874574e21e10e13051a209da3a49953ab06f0",
-      "layoutPath": "test/live-vision.mjs",
+      "layoutPath": "test/live-vision.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/live-worktree.mjs",
+      "source": "test/live-worktree.mts",
       "blob": "8723a9989cbc8891bdf8492a3273ed3b4a950505",
-      "layoutPath": "test/live-worktree.mjs",
+      "layoutPath": "test/live-worktree.mts",
       "area": "真实模型验收",
       "action": "keep"
     },
     {
-      "source": "test/local-cli.test.mjs",
+      "source": "test/local-cli.test.mts",
       "blob": "b3d9482bd0db8cfa0593b4c3ca637637001eaa5e",
-      "layoutPath": "test/local-cli.test.mjs",
+      "layoutPath": "test/local-cli.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/local-mcp.test.mjs",
+      "source": "test/local-mcp.test.mts",
       "blob": "1a2c0c37604fe02dfab8e6ac62a238d98c55c096",
-      "layoutPath": "test/local-mcp.test.mjs",
+      "layoutPath": "test/local-mcp.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/mcp-registry.test.mjs",
+      "source": "test/mcp-registry.test.mts",
       "blob": "0982868bc5ebd2e851ee871aaec5bc452e443577",
-      "layoutPath": "test/mcp-registry.test.mjs",
+      "layoutPath": "test/mcp-registry.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/mcp-snapshot.test.mjs",
+      "source": "test/mcp-snapshot.test.mts",
       "blob": "6d5093a1c8eed77132cf9171911d183fd96633b1",
-      "layoutPath": "test/mcp-snapshot.test.mjs",
+      "layoutPath": "test/mcp-snapshot.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/mcp-transports.test.mjs",
+      "source": "test/mcp-transports.test.mts",
       "blob": "f81edca742bf1354be2824930b43616a6a2fdfbb",
-      "layoutPath": "test/mcp-transports.test.mjs",
+      "layoutPath": "test/mcp-transports.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/memory-recall.test.mjs",
+      "source": "test/memory-recall.test.mts",
       "blob": "a5aeb3b7e132d65fc5ede26caed1fed8e208e3c3",
-      "layoutPath": "test/memory-recall.test.mjs",
+      "layoutPath": "test/memory-recall.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/native-cancellation.mjs",
+      "source": "test/native-cancellation.mts",
       "blob": "cb68285e6fea345a78cee8837de1dbfa5fdcebfc",
-      "layoutPath": "test/native-cancellation.mjs",
+      "layoutPath": "test/native-cancellation.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/native-worktree.mjs",
+      "source": "test/native-worktree.mts",
       "blob": "1e1e8f4d5d022b6a737bcc83ceced05459fe60f7",
-      "layoutPath": "test/native-worktree.mjs",
+      "layoutPath": "test/native-worktree.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/packaged.mjs",
+      "source": "test/packaged.mts",
       "blob": "e3a80822cdc636e198cb0f214abd7dcbded371fc",
-      "layoutPath": "test/packaged.mjs",
+      "layoutPath": "test/packaged.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/preferences.test.mjs",
+      "source": "test/preferences.test.mts",
       "blob": "e771bb9e9ad2cb59370dbf048199b45b6f8fa29c",
-      "layoutPath": "test/preferences.test.mjs",
+      "layoutPath": "test/preferences.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/process-recorder.test.mjs",
+      "source": "test/process-recorder.test.mts",
       "blob": "972896430a6ba61c60b744f99c645d9dccecb22c",
-      "layoutPath": "test/process-recorder.test.mjs",
+      "layoutPath": "test/process-recorder.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/provider.test.mjs",
+      "source": "test/provider.test.mts",
       "blob": "b391d72932ee3afde1ef9e86bc5eae9c984b0189",
-      "layoutPath": "test/provider.test.mjs",
+      "layoutPath": "test/provider.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/public-summary.test.mjs",
+      "source": "test/public-summary.test.mts",
       "blob": "122216e5cb309de0b11e4650798c9120870dd35f",
-      "layoutPath": "test/public-summary.test.mjs",
+      "layoutPath": "test/public-summary.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/queue-operations.test.mjs",
+      "source": "test/queue-operations.test.mts",
       "blob": "59ceaa3e602ec65ba14a5e00b64855e554da9d29",
-      "layoutPath": "test/queue-operations.test.mjs",
+      "layoutPath": "test/queue-operations.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/receipt-recovery.test.mjs",
+      "source": "test/receipt-recovery.test.mts",
       "blob": "ce4e1c4c95a67ca978fb61cdad001c098f4595d5",
-      "layoutPath": "test/receipt-recovery.test.mjs",
+      "layoutPath": "test/receipt-recovery.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/recovery-p0.test.mjs",
+      "source": "test/recovery-p0.test.mts",
       "blob": "bfe6fafabbd50300b3539bf3ef42758fd4a65feb",
-      "layoutPath": "test/recovery-p0.test.mjs",
+      "layoutPath": "test/recovery-p0.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/relay-cancellation.test.mjs",
+      "source": "test/relay-cancellation.test.mts",
       "blob": "74ce2b76c0e00db0b6c94a034958a8315b335eab",
-      "layoutPath": "test/relay-cancellation.test.mjs",
+      "layoutPath": "test/relay-cancellation.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/resource-manager.test.mjs",
+      "source": "test/resource-manager.test.mts",
       "blob": "3b1a18a6e194f251760cf6683ae0e63c2639c363",
-      "layoutPath": "test/resource-manager.test.mjs",
+      "layoutPath": "test/resource-manager.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/results-bridge.test.mjs",
+      "source": "test/results-bridge.test.mts",
       "blob": "425751e3486c16811f2981a7b5174a9273b13875",
-      "layoutPath": "test/results-bridge.test.mjs",
+      "layoutPath": "test/results-bridge.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/results-worker.test.mjs",
+      "source": "test/results-worker.test.mts",
       "blob": "da34f385206c3b23c78f2d015747df9e72a2d490",
-      "layoutPath": "test/results-worker.test.mjs",
+      "layoutPath": "test/results-worker.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/results.test.mjs",
+      "source": "test/results.test.mts",
       "blob": "8d55a13bec031c13e4035593dc4e8c93edb2537a",
-      "layoutPath": "test/results.test.mjs",
+      "layoutPath": "test/results.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/routing-decisions.test.mjs",
+      "source": "test/routing-decisions.test.mts",
       "blob": "ead7d4d9d618229de3111ccab2dbf09857f09a2b",
-      "layoutPath": "test/routing-decisions.test.mjs",
+      "layoutPath": "test/routing-decisions.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-manager-scenarios.test.mjs",
+      "source": "test/runtime-manager-scenarios.test.mts",
       "blob": "ba596fa3cca10779ab73ef01935885c218db0007",
-      "layoutPath": "test/runtime-manager-scenarios.test.mjs",
+      "layoutPath": "test/runtime-manager-scenarios.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-manager.test.mjs",
+      "source": "test/runtime-manager.test.mts",
       "blob": "fda12bb1a684aedffbc17d1edd030417ec3b231a",
-      "layoutPath": "test/runtime-manager.test.mjs",
+      "layoutPath": "test/runtime-manager.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool-frames.test.mjs",
+      "source": "test/runtime-pool-frames.test.mts",
       "blob": "966c0b776d99facd17d961c82964b24889440a14",
-      "layoutPath": "test/runtime-pool-frames.test.mjs",
+      "layoutPath": "test/runtime-pool-frames.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool-load.mjs",
+      "source": "test/runtime-pool-load.mts",
       "blob": "cb3fc383aa5d93058da9c40a0a35e7952df77017",
-      "layoutPath": "test/runtime-pool-load.mjs",
+      "layoutPath": "test/runtime-pool-load.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool-native.mjs",
+      "source": "test/runtime-pool-native.mts",
       "blob": "2e8a998474540193db8793fa5ec513f004c9c2c7",
-      "layoutPath": "test/runtime-pool-native.mjs",
+      "layoutPath": "test/runtime-pool-native.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool-policy.test.mjs",
+      "source": "test/runtime-pool-policy.test.mts",
       "blob": "47c2c3b4a22dfb6a630b385429e260128f69ca86",
-      "layoutPath": "test/runtime-pool-policy.test.mjs",
+      "layoutPath": "test/runtime-pool-policy.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool-timeout.test.mjs",
+      "source": "test/runtime-pool-timeout.test.mts",
       "blob": "c87b59bfa36c447205c1e0d6b0b1aaf30920c3cb",
-      "layoutPath": "test/runtime-pool-timeout.test.mjs",
+      "layoutPath": "test/runtime-pool-timeout.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-pool.test.mjs",
+      "source": "test/runtime-pool.test.mts",
       "blob": "417d88fa76a78ce83392ddff61f3ead0d7365517",
-      "layoutPath": "test/runtime-pool.test.mjs",
+      "layoutPath": "test/runtime-pool.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-profile.test.mjs",
+      "source": "test/runtime-profile.test.mts",
       "blob": "7a9c558029d664b729e16fd060683603ce475289",
-      "layoutPath": "test/runtime-profile.test.mjs",
+      "layoutPath": "test/runtime-profile.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-route.test.mjs",
+      "source": "test/runtime-route.test.mts",
       "blob": "4204133f6ad1f1a80fad5396b8a864d0bd5652d4",
-      "layoutPath": "test/runtime-route.test.mjs",
+      "layoutPath": "test/runtime-route.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/runtime-switch.test.mjs",
+      "source": "test/runtime-switch.test.mts",
       "blob": "19f92d2c596e2fefd6a4572e4cdd8858e41db7a4",
-      "layoutPath": "test/runtime-switch.test.mjs",
+      "layoutPath": "test/runtime-switch.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/sdk-entrypoints.test.mjs",
+      "source": "test/sdk-entrypoints.test.mts",
       "blob": "a9b6cbe736ac52d323731109cfb573dd58753af8",
-      "layoutPath": "test/sdk-entrypoints.test.mjs",
+      "layoutPath": "test/sdk-entrypoints.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/sdk-pool.test.mjs",
+      "source": "test/sdk-pool.test.mts",
       "blob": "732c39ac0706d8c620aebeeb7da75c520f54645a",
-      "layoutPath": "test/sdk-pool.test.mjs",
+      "layoutPath": "test/sdk-pool.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/sdk.test.mjs",
+      "source": "test/sdk.test.mts",
       "blob": "7cea13b4847931ad52ca81ac7e536be429576b81",
-      "layoutPath": "test/sdk.test.mjs",
+      "layoutPath": "test/sdk.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/server-native.mjs",
+      "source": "test/server-native.mts",
       "blob": "c36c60c548aa36c6e96aa9b559bfd2b8c10fbc64",
-      "layoutPath": "test/server-native.mjs",
+      "layoutPath": "test/server-native.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/settlement.test.mjs",
+      "source": "test/settlement.test.mts",
       "blob": "5e2f601c56d407b61439f6661324cba66c95f526",
-      "layoutPath": "test/settlement.test.mjs",
+      "layoutPath": "test/settlement.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/single-agent.test.mjs",
+      "source": "test/single-agent.test.mts",
       "blob": "289bcccad5fc5924dd5ff6af52db72717cb9e636",
-      "layoutPath": "test/single-agent.test.mjs",
+      "layoutPath": "test/single-agent.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/stdio-shutdown.test.mjs",
+      "source": "test/stdio-shutdown.test.mts",
       "blob": "b00ac6160bb39f01ad511a4f5c57eb944b200f68",
-      "layoutPath": "test/stdio-shutdown.test.mjs",
+      "layoutPath": "test/stdio-shutdown.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/supervisor.test.mjs",
+      "source": "test/supervisor.test.mts",
       "blob": "17940893bab0285723ea84e29734b4ea5547c9d8",
-      "layoutPath": "test/supervisor.test.mjs",
+      "layoutPath": "test/supervisor.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/support/attachments.mjs",
+      "source": "test/support/attachments.mts",
       "blob": "3d6dd91911398866be84e26f97a32aa5b35b7cd7",
-      "layoutPath": "test/support/attachments.mjs",
+      "layoutPath": "test/support/attachments.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/extensions.mjs",
+      "source": "test/support/extensions.mts",
       "blob": "cddf44c3e315568828354cb3ab8f9f4ee4ed445b",
-      "layoutPath": "test/support/extensions.mjs",
+      "layoutPath": "test/support/extensions.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/go-relay.mjs",
+      "source": "test/support/go-relay.mts",
       "blob": "0110e9084c5152247230438c9b5e4189669c7663",
-      "layoutPath": "test/support/go-relay.mjs",
+      "layoutPath": "test/support/go-relay.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/go-runtime.mjs",
+      "source": "test/support/go-runtime.mts",
       "blob": "8230c00fae462934c3c19626791fb4501464c145",
-      "layoutPath": "test/support/go-runtime.mjs",
+      "layoutPath": "test/support/go-runtime.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/journal-restart.mjs",
+      "source": "test/support/journal-restart.mts",
       "blob": "0e6babd128be87483b2eb93c180b00e59e80b321",
-      "layoutPath": "test/support/journal-restart.mjs",
+      "layoutPath": "test/support/journal-restart.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/native-pool-faults.mjs",
+      "source": "test/support/native-pool-faults.mts",
       "blob": "61a8bb6e2c0e634639451976051e202f0892cf67",
-      "layoutPath": "test/support/native-pool-faults.mjs",
+      "layoutPath": "test/support/native-pool-faults.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/streamed-receipts.mjs",
+      "source": "test/support/streamed-receipts.mts",
       "blob": "2fb8a58422ed89386d011cb1d3397a93799329a1",
-      "layoutPath": "test/support/streamed-receipts.mjs",
+      "layoutPath": "test/support/streamed-receipts.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/worker.mjs",
+      "source": "test/support/worker.mts",
       "blob": "7c28c6555dcee12337793f3da147b62945c82955",
-      "layoutPath": "test/support/worker.mjs",
+      "layoutPath": "test/support/worker.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/support/workspace-context.mjs",
+      "source": "test/support/workspace-context.mts",
       "blob": "1823c643201f714ad2c904bbd7168037d805fdb4",
-      "layoutPath": "test/support/workspace-context.mjs",
+      "layoutPath": "test/support/workspace-context.mts",
       "area": "测试辅助与样本",
       "action": "keep"
     },
     {
-      "source": "test/task-context.test.mjs",
+      "source": "test/task-context.test.mts",
       "blob": "cf7fee0f57f0805761dde13e24ca6760084dc1ce",
-      "layoutPath": "test/task-context.test.mjs",
+      "layoutPath": "test/task-context.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/telemetry-boundary.test.mjs",
+      "source": "test/telemetry-boundary.test.mts",
       "blob": "d8e56c512d65a25971b0b65d4e7bdfa12d2ff9f3",
-      "layoutPath": "test/telemetry-boundary.test.mjs",
+      "layoutPath": "test/telemetry-boundary.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/telemetry.test.mjs",
+      "source": "test/telemetry.test.mts",
       "blob": "5db5146f415451f5aad2aa95113c7f508bf45fb1",
-      "layoutPath": "test/telemetry.test.mjs",
+      "layoutPath": "test/telemetry.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/upgrade.mjs",
+      "source": "test/upgrade.mts",
       "blob": "e7d73314b80c31840db0bed5177e2e811b666ee6",
-      "layoutPath": "test/upgrade.mjs",
+      "layoutPath": "test/upgrade.mts",
       "area": "显式运行的专项测试与辅助",
       "action": "keep"
     },
     {
-      "source": "test/user-context-changes.test.mjs",
+      "source": "test/user-context-changes.test.mts",
       "blob": "66f59e427d532ce6de7b896eae89329a23a80123",
-      "layoutPath": "test/user-context-changes.test.mjs",
+      "layoutPath": "test/user-context-changes.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/user-digest.test.mjs",
+      "source": "test/user-digest.test.mts",
       "blob": "ab436904743ecb0c91c2f16ca688abbe7d263baf",
-      "layoutPath": "test/user-digest.test.mjs",
+      "layoutPath": "test/user-digest.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/verify-deployment.test.mjs",
+      "source": "test/verify-deployment.test.mts",
       "blob": "704546c9a4c422ce3100e67534f019f9e2f11e9a",
-      "layoutPath": "test/verify-deployment.test.mjs",
+      "layoutPath": "test/verify-deployment.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/verify-engines.test.mjs",
+      "source": "test/verify-engines.test.mts",
       "blob": "ecc82a970a98490d8b4732cc3436324f1f9dd258",
-      "layoutPath": "test/verify-engines.test.mjs",
+      "layoutPath": "test/verify-engines.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/worker-frames.test.mjs",
+      "source": "test/worker-frames.test.mts",
       "blob": "9cbd65196f83dabff11dc91091ec50f009c152c1",
-      "layoutPath": "test/worker-frames.test.mjs",
+      "layoutPath": "test/worker-frames.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/worker.test.mjs",
+      "source": "test/worker.test.mts",
       "blob": "7788c0a56371ba7e66958a9d22aa1f9a5a69f542",
-      "layoutPath": "test/worker.test.mjs",
+      "layoutPath": "test/worker.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workflow-compatibility.test.mjs",
+      "source": "test/workflow-compatibility.test.mts",
       "blob": "d15266569a08968fbadd62b23e41e09660bdc8a2",
-      "layoutPath": "test/workflow-compatibility.test.mjs",
+      "layoutPath": "test/workflow-compatibility.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workflow-controls.test.mjs",
+      "source": "test/workflow-controls.test.mts",
       "blob": "7f14ad0bbc20c7059875649a2d47c98d4e44328c",
-      "layoutPath": "test/workflow-controls.test.mjs",
+      "layoutPath": "test/workflow-controls.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workflow-crash.test.mjs",
+      "source": "test/workflow-crash.test.mts",
       "blob": "0e98e15bc990d2ad08c824d8879bca80f18c83eb",
-      "layoutPath": "test/workflow-crash.test.mjs",
+      "layoutPath": "test/workflow-crash.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workflow-extension.test.mjs",
+      "source": "test/workflow-extension.test.mts",
       "blob": "dc522f7a5b1485356e4b43c4f5c1d91f5c277fc0",
-      "layoutPath": "test/workflow-extension.test.mjs",
+      "layoutPath": "test/workflow-extension.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workflow.test.mjs",
+      "source": "test/workflow.test.mts",
       "blob": "a0b02d6d8af16f92ebdcea590254937144419d33",
-      "layoutPath": "test/workflow.test.mjs",
+      "layoutPath": "test/workflow.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workspace-context.test.mjs",
+      "source": "test/workspace-context.test.mts",
       "blob": "58bb6b16b9252eea62301115a328a28756db15f2",
-      "layoutPath": "test/workspace-context.test.mjs",
+      "layoutPath": "test/workspace-context.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workspace-process.test.mjs",
+      "source": "test/workspace-process.test.mts",
       "blob": "185d0000d86e689fe4b042473bc1ec8de4e23899",
-      "layoutPath": "test/workspace-process.test.mjs",
+      "layoutPath": "test/workspace-process.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workspace-service.test.mjs",
+      "source": "test/workspace-service.test.mts",
       "blob": "5518424af9c7ea15e0c58afe556bf1febd0ad332",
-      "layoutPath": "test/workspace-service.test.mjs",
+      "layoutPath": "test/workspace-service.test.mts",
       "area": "自动化测试",
       "action": "keep"
     },
     {
-      "source": "test/workspace-store.test.mjs",
+      "source": "test/workspace-store.test.mts",
       "blob": "e23a7edc3c88dc0c110c7809d946be8f3635a1f1",
-      "layoutPath": "test/workspace-store.test.mjs",
+      "layoutPath": "test/workspace-store.test.mts",
       "area": "自动化测试",
       "action": "keep"
     }

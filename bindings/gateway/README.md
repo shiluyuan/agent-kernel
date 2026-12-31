@@ -9,7 +9,7 @@ Rust 模型网关可以独立接入 Rust、Node.js 或支持标准输入输出�
 ```sh
 rustup target add wasm32-unknown-unknown
 npm run build:gateway
-node --test bindings/gateway/test.mjs
+node --test target/ts-runtime/bindings/gateway/test.mjs
 npm pack ./bindings/gateway
 ```
 

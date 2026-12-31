@@ -12,7 +12,8 @@ cargo build --locked --release
 # Keep the target-dir calculation compatible with both the default per-package
 # target directory and callers that set CARGO_TARGET_DIR for reproducible CI.
 cargo build --manifest-path crates/agent-kernel-host/Cargo.toml --locked --release
-node scripts/build-policy.mjs
+npm run build:scripts
+node target/ts-runtime/scripts/build-policy.mjs
 binary=${CARGO_TARGET_DIR:-target}/release/agent-kernel
 host_binary=${CARGO_TARGET_DIR:-crates/agent-kernel-host/target}/release/agent-kernel-host
 version=$("$binary" --version | cut -d' ' -f2)
@@ -24,7 +25,8 @@ mkdir -p "$base/bin" "$base/scripts" "$base/bridges/sdk-node" "$base/bridges/cod
 install -m 755 "$binary" "$base/bin/agent-kernel"
 install -m 755 "$host_binary" "$base/bin/agent-kernel-host"
 cp README.md LICENSE "$base/"
-cp scripts/verify-engines.mjs scripts/install-engines.mjs scripts/engine-selection.mjs scripts/component-versions.mjs "$base/scripts/"
+cp target/ts-runtime/scripts/verify-engines.mjs target/ts-runtime/scripts/install-engines.mjs \
+  target/ts-runtime/scripts/engine-selection.mjs target/ts-runtime/scripts/component-versions.mjs "$base/scripts/"
 # Pin the built worker and client separately. The target needs neither Cargo nor source.
 client_sha=$(sha256sum bindings/node/package.json | cut -d' ' -f1)
 printf '{"worker":"%s","clientManifestSha256":"%s"}\n' "$version" "$client_sha" > "$base/scripts/components.json"
@@ -51,7 +53,7 @@ done
 # Avoid shipping stale optional modules left by an earlier build.
 node --input-type=module - "$base" <<'JS'
 import { copyFileSync } from "node:fs";
-import { policyLayout } from "./scripts/policy-layout.mjs";
+import { policyLayout } from "./target/ts-runtime/scripts/policy-layout.mjs";
 for (const [binding, modules] of Object.entries(policyLayout)) {
   for (const feature of Object.keys(modules)) {
     const file = "bindings/" + binding + "/dist/" + feature + "-policy.wasm";
@@ -59,7 +61,7 @@ for (const [binding, modules] of Object.entries(policyLayout)) {
   }
 }
 JS
-cp examples/*.mjs "$base/examples/"
+cp target/ts-runtime/examples/*.mjs "$base/examples/"
 epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$stage/$name.tar.gz" "$name"
 mv "$stage/$name.tar.gz" "$out/$name.tar.gz"
