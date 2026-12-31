@@ -71,6 +71,22 @@ The OpenCode Go and SmartPaiPai runs also used temporary loopback relays. The
 upstream keys stayed in the launcher process and were never passed to a CLI,
 written to a runtime configuration, or included in the report.
 
+The TS rewrite follow-up reran the paid Harness matrix on the current release
+worker. OpenCode Go `deepseek-v4.1-flash` passed DSH, Claude and Codex with four
+HTTP 200 streamed and metered requests per Harness. Each route passed a new
+conversation, native resume, MCP lookup, exact tool arguments, stream
+concatenation and cleanup. Claude additionally passed one approval request and
+resolution, and Codex passed the same approval-bound MCP path.
+
+SmartPaiPai `gpt-5.6-luna` passed the managed Host controls path for DSH,
+Claude and Codex. The DSH and Codex paths passed two streamed requests each,
+replay and cancellation controls. The Claude path passed the temporary
+Responses-to-Messages converter using isolated `litellm 1.82.0`, one streamed
+request, approval cancellation, late approval rejection and replay. The
+dedicated stream path passed all three Harnesses. Successful runs reported
+wire-to-SDK replay, terminal events and cancellation acknowledgement. No model
+credential or response body was written to the repository.
+
 Ark product real-model checks were run separately. The SmartPaiPai Luna suite
 passed 12 requests with 69 live frames, two concurrent background tasks,
 natural-language cancellation and revision, artifact versions, group memory
