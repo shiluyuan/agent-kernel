@@ -158,3 +158,77 @@ fn resource_warning_is_emitted_before_a_limit_is_reached() {
         event.kind == FleetEventKind::ResourceWarning && event.run_id.as_deref() == Some("warning")
     }));
 }
+
+#[test]
+fn snapshot_restore_fences_old_leases_and_requeues_inflight_runs() {
+    let mut scheduler = scheduler();
+    register_node(&mut scheduler);
+    scheduler.create_run(run("restart")).unwrap();
+    let old_lease = admit_and_start(&mut scheduler, "restart");
+    let old_attempt = scheduler.run("restart").unwrap().attempt;
+    let snapshot = scheduler.snapshot();
+
+    let mut restored = agent_kernel_fleet::FleetScheduler::restore(snapshot).unwrap();
+    let record = restored.run("restart").unwrap();
+    assert_eq!(record.status, RunStatus::Queued);
+    assert_eq!(record.error_code.as_deref(), Some("HOST_RESTART"));
+    assert_eq!(record.node_id, None);
+    assert_eq!(record.attempt, old_attempt + 1);
+    assert_eq!(
+        restored.complete(&old_lease, Some("late-after-restart".into())),
+        Err(FleetError::StaleLease)
+    );
+
+    // The old registration is intentionally draining. Re-registering the
+    // same node creates a fresh ownership epoch and dispatches the requeued run.
+    register_node(&mut restored);
+    restored.admit_pending();
+    let current = restored.run("restart").unwrap().clone();
+    assert_eq!(current.status, RunStatus::Admitted);
+    let lease = RunLease {
+        run_id: "restart".into(),
+        node_id: current.node_id.unwrap(),
+        epoch: current.lease_epoch,
+        revision: current.spec.revision,
+    };
+    restored.start(&lease).unwrap();
+    restored.complete(&lease, Some("after-restart".into())).unwrap();
+    assert_eq!(
+        restored.run("restart").unwrap().result_ref.as_deref(),
+        Some("after-restart")
+    );
+}
+
+#[test]
+fn snapshot_restore_rejects_corrupt_queue_state() {
+    let mut scheduler = scheduler();
+    register_node(&mut scheduler);
+    scheduler.create_run(run("queued")).unwrap();
+    let mut snapshot = scheduler.snapshot();
+    snapshot.queue.push_back("missing".into());
+    assert!(matches!(
+        agent_kernel_fleet::FleetScheduler::restore(snapshot),
+        Err(FleetError::InvalidSnapshot("queue points to missing run"))
+    ));
+}
+
+#[test]
+fn snapshot_json_round_trip_preserves_facts_and_fences_on_restore() {
+    let mut scheduler = scheduler();
+    register_node(&mut scheduler);
+    scheduler.create_run(run("json-round-trip")).unwrap();
+    let old = admit_and_start(&mut scheduler, "json-round-trip");
+    let json = scheduler.snapshot_json().unwrap();
+    assert!(json.contains("\"format_version\":1"));
+
+    let mut restored = agent_kernel_fleet::FleetScheduler::restore_json(&json).unwrap();
+    assert_eq!(restored.run("json-round-trip").unwrap().status, RunStatus::Queued);
+    assert_eq!(
+        restored.complete(&old, Some("late".into())),
+        Err(FleetError::StaleLease)
+    );
+    assert!(matches!(
+        agent_kernel_fleet::FleetScheduler::restore_json("{}"),
+        Err(FleetError::InvalidSnapshot("invalid json"))
+    ));
+}

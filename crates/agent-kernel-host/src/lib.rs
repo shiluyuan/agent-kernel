@@ -3,6 +3,7 @@
 //! Use [AgentApp] directly, or serve the same runtime via [service] or [http].
 //! The independent Worker crate has no dependency on this crate or its store.
 pub mod app;
+pub mod ag_ui;
 pub mod capability;
 pub mod client;
 pub mod continuation;

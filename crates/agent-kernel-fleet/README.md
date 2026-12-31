@@ -18,6 +18,18 @@ keep the returned `RunLease` private to the assigned worker, and forward the
 result or receipt after validating the lease revision. A late worker receives
 `StaleLease` and cannot mutate a newer attempt.
 
+The host can persist the control-plane facts with `snapshot_json()` and restore
+them with `FleetScheduler::restore_json()`. Snapshots are versioned and are
+validated before restore. A restart fences every in-flight lease, marks old
+node registrations draining, and requeues non-terminal Runs. The host must
+re-register live nodes before dispatching restored work and should commit the
+snapshot atomically with its event journal.
+
+For cross-process projections, `event_page(after, limit, tenant_id)` returns a
+bounded, tenant-filtered page with a durable global cursor. Persist
+`next_cursor` only after the page has been handled. The scheduler keeps event
+ordering and tenant filtering in Rust, while the Host chooses the transport.
+
 ```rust
 use agent_kernel_fleet::{FleetQuotas, FleetScheduler};
 let scheduler = FleetScheduler::new(FleetQuotas::default());

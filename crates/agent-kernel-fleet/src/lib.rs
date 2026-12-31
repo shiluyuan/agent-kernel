@@ -347,6 +347,17 @@ pub struct FleetEvent {
     pub node_id: Option<NodeId>,
 }
 
+/// A bounded, tenant-filtered event page suitable for a Host transport.
+/// `next_cursor` is the last durable sequence returned, so a caller can
+/// persist it before acknowledging the page and resume without duplicates.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct FleetEventPage {
+    pub after: u64,
+    pub next_cursor: u64,
+    pub events: Vec<FleetEvent>,
+    pub has_more: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum JoinStrategy {
     All,
@@ -393,6 +404,8 @@ pub enum FleetError {
     NodeDraining,
     NotOwner,
     InvalidHeartbeat,
+    InvalidSnapshot(&'static str),
+    InvalidEventCursor,
 }
 
 impl fmt::Display for FleetError {
@@ -418,6 +431,8 @@ impl fmt::Display for FleetError {
             Self::NodeDraining => write!(f, "node is draining"),
             Self::NotOwner => write!(f, "run is owned by another node"),
             Self::InvalidHeartbeat => write!(f, "heartbeat is stale"),
+            Self::InvalidSnapshot(reason) => write!(f, "invalid fleet snapshot: {reason}"),
+            Self::InvalidEventCursor => write!(f, "invalid fleet event cursor or page size"),
         }
     }
 }
@@ -436,6 +451,28 @@ pub struct FleetScheduler {
     last_tenant: Option<TenantId>,
 }
 
+/// Versioned control-plane state that can be persisted by the trusted Host.
+///
+/// A snapshot contains scheduling facts only. Credentials, transport handles,
+/// process IDs and product records remain outside the fleet crate. Restoring a
+/// snapshot always fences leases from the previous process and queues any
+/// non-terminal run that was owned by a node, so a restarted host cannot accept
+/// late completions from the old process.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct FleetSnapshot {
+    pub format_version: u16,
+    pub quotas: FleetQuotas,
+    pub nodes: HashMap<NodeId, NodeRecord>,
+    pub runs: HashMap<RunId, RunRecord>,
+    pub idempotency: HashMap<String, RunId>,
+    pub queue: VecDeque<RunId>,
+    pub events: Vec<FleetEvent>,
+    pub sequence: u64,
+    pub last_tenant: Option<TenantId>,
+}
+
+pub const FLEET_SNAPSHOT_VERSION: u16 = 1;
+
 impl FleetScheduler {
     pub fn new(quotas: FleetQuotas) -> Self {
         Self {
@@ -453,6 +490,129 @@ impl FleetScheduler {
     pub fn quotas(&self) -> &FleetQuotas {
         &self.quotas
     }
+
+    /// Export the complete deterministic control-plane state.
+    pub fn snapshot(&self) -> FleetSnapshot {
+        FleetSnapshot {
+            format_version: FLEET_SNAPSHOT_VERSION,
+            quotas: self.quotas.clone(),
+            nodes: self.nodes.clone(),
+            runs: self.runs.clone(),
+            idempotency: self.idempotency.clone(),
+            queue: self.queue.clone(),
+            events: self.events.clone(),
+            sequence: self.sequence,
+            last_tenant: self.last_tenant.clone(),
+        }
+    }
+
+    /// Encode the control-plane snapshot for a Host-owned durable store.
+    ///
+    /// The returned JSON contains scheduling facts only. Callers must persist
+    /// it transactionally with their own run/event records and must never add
+    /// credentials or process handles to this payload.
+    pub fn snapshot_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&self.snapshot())
+    }
+
+    /// Restore a scheduler from a previously persisted JSON snapshot.
+    ///
+    /// Parsing and semantic validation are both performed before any state is
+    /// returned. A malformed or stale snapshot fails closed.
+    pub fn restore_json(input: &str) -> Result<Self, FleetError> {
+        let snapshot: FleetSnapshot = serde_json::from_str(input)
+            .map_err(|_| FleetError::InvalidSnapshot("invalid json"))?;
+        Self::restore(snapshot)
+    }
+
+    /// Restore a scheduler after a host restart.
+    ///
+    /// Nodes from the old process are marked draining and must register again
+    /// before they can receive work. Every non-terminal run that had an owner
+    /// is requeued with a bumped lease epoch and a new attempt. This makes the
+    /// old lease unusable while preserving idempotency and event history.
+    pub fn restore(snapshot: FleetSnapshot) -> Result<Self, FleetError> {
+        if snapshot.format_version != FLEET_SNAPSHOT_VERSION {
+            return Err(FleetError::InvalidSnapshot("unsupported format version"));
+        }
+        for (id, run) in &snapshot.runs {
+            if id != &run.spec.run_id {
+                return Err(FleetError::InvalidSnapshot("run map key mismatch"));
+            }
+        }
+        for (key, id) in &snapshot.idempotency {
+            let Some(run) = snapshot.runs.get(id) else {
+                return Err(FleetError::InvalidSnapshot("idempotency points to missing run"));
+            };
+            if key != &run.spec.idempotency_key {
+                return Err(FleetError::InvalidSnapshot("idempotency key mismatch"));
+            }
+        }
+        let mut queue_seen = HashSet::new();
+        for id in &snapshot.queue {
+            if !queue_seen.insert(id) {
+                return Err(FleetError::InvalidSnapshot("duplicate queue entry"));
+            }
+            let Some(run) = snapshot.runs.get(id) else {
+                return Err(FleetError::InvalidSnapshot("queue points to missing run"));
+            };
+            if run.status != RunStatus::Queued {
+                return Err(FleetError::InvalidSnapshot("queue contains non-queued run"));
+            }
+        }
+        if snapshot.sequence < snapshot.events.last().map_or(0, |event| event.sequence) {
+            return Err(FleetError::InvalidSnapshot("event sequence is ahead of cursor"));
+        }
+
+        let mut scheduler = Self {
+            quotas: snapshot.quotas,
+            nodes: snapshot.nodes,
+            runs: snapshot.runs,
+            idempotency: snapshot.idempotency,
+            queue: snapshot.queue,
+            events: snapshot.events,
+            sequence: snapshot.sequence,
+            last_tenant: snapshot.last_tenant,
+        };
+
+        // No process-owned lease survives a restart. Clear node accounting and
+        // fence every in-flight run before exposing the restored scheduler.
+        let node_ids = scheduler.nodes.keys().cloned().collect::<Vec<_>>();
+        for node_id in node_ids {
+            if let Some(node) = scheduler.nodes.get_mut(&node_id) {
+                node.active_runs = 0;
+                node.reserved_memory_mib = 0;
+                node.queue_len = 0;
+                node.draining = true;
+            }
+        }
+        let owned = scheduler
+            .runs
+            .values()
+            .filter(|run| run.node_id.is_some() && !run.status.terminal())
+            .map(|run| run.spec.run_id.clone())
+            .collect::<Vec<_>>();
+        for id in owned {
+            let old = scheduler.runs.get(&id).expect("owned run").clone();
+            let node_id = old.node_id.clone();
+            if let Some(run) = scheduler.runs.get_mut(&id) {
+                run.status = RunStatus::Queued;
+                run.node_id = None;
+                run.lease_epoch = run.lease_epoch.saturating_add(1);
+                run.attempt = run.attempt.saturating_add(1);
+                run.error_code = Some("HOST_RESTART".to_owned());
+                run.finished_seq = None;
+            }
+            scheduler.emit(
+                FleetEventKind::RunInterrupted,
+                scheduler.runs.get(&id).cloned(),
+                node_id,
+            );
+            scheduler.emit(FleetEventKind::RunQueued, scheduler.runs.get(&id).cloned(), None);
+            scheduler.queue.push_back(id);
+        }
+        Ok(scheduler)
+    }
     pub fn run(&self, id: &str) -> Option<&RunRecord> {
         self.runs.get(id)
     }
@@ -467,6 +627,44 @@ impl FleetScheduler {
     }
     pub fn events_since(&self, sequence: u64) -> impl Iterator<Item = &FleetEvent> {
         self.events.iter().filter(move |e| e.sequence > sequence)
+    }
+
+    /// Read a bounded event page for a transport or durable projection.
+    ///
+    /// Filtering happens before the page is returned, and a tenant filter is
+    /// mandatory for multi-tenant consumers. Sequence numbers remain global,
+    /// which lets a receiver persist one cursor while preventing events from a
+    /// different tenant from entering its projection.
+    pub fn event_page(
+        &self,
+        after: u64,
+        limit: usize,
+        tenant_id: Option<&str>,
+    ) -> Result<FleetEventPage, FleetError> {
+        if after > self.sequence || !(1..=1_000).contains(&limit) {
+            return Err(FleetError::InvalidEventCursor);
+        }
+        let mut selected = self
+            .events
+            .iter()
+            .filter(|event| {
+                event.sequence > after
+                    && tenant_id.is_none_or(|tenant| event.tenant_id == tenant)
+            })
+            .take(limit + 1)
+            .cloned()
+            .collect::<Vec<_>>();
+        let has_more = selected.len() > limit;
+        if has_more {
+            selected.pop();
+        }
+        let next_cursor = selected.last().map_or(after, |event| event.sequence);
+        Ok(FleetEventPage {
+            after,
+            next_cursor,
+            events: selected,
+            has_more,
+        })
     }
     pub fn queued_runs(&self) -> impl Iterator<Item = &RunRecord> {
         self.queue.iter().filter_map(|id| self.runs.get(id))

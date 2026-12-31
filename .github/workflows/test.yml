@@ -46,6 +46,7 @@ jobs:
           git diff --exit-code -- bindings/node bindings/host bridges/sdk-node
           npm run typecheck:strict
           npm run check:consumer
+          npm run check:public-api
       - name: Verify the portable Rust gateway and its Node binding
         run: |
           node scripts/build-gateway.mjs

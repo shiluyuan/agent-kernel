@@ -222,3 +222,31 @@ fn event_cursor_returns_only_new_sequences_without_duplicates() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn bounded_event_pages_keep_global_cursor_and_tenant_isolation() {
+    let mut scheduler = scheduler();
+    scheduler.register_node(node("node-a", 16 * 1024)).unwrap();
+    scheduler.create_run(spec("tenant-a-run", "tenant-a")).unwrap();
+    scheduler.create_run(spec("tenant-b-run", "tenant-b")).unwrap();
+
+    let first = scheduler.event_page(0, 1, Some("tenant-a")).unwrap();
+    assert_eq!(first.events.len(), 1);
+    assert!(!first.events.iter().any(|event| event.tenant_id == "tenant-b"));
+    assert!(first.has_more);
+    let second = scheduler
+        .event_page(first.next_cursor, 100, Some("tenant-a"))
+        .unwrap();
+    assert!(second
+        .events
+        .iter()
+        .all(|event| event.tenant_id == "tenant-a"));
+    assert!(second
+        .events
+        .windows(2)
+        .all(|events| events[0].sequence < events[1].sequence));
+    assert_eq!(
+        scheduler.event_page(scheduler.snapshot().sequence + 1, 10, None),
+        Err(FleetError::InvalidEventCursor)
+    );
+}

@@ -1,11 +1,9 @@
 # Agent Kernel P0, P1 and P2 acceptance
 
 This report applies the checks in `Agent-Kernel-P0-P2-Test-Plan.md` to the
-kernel implementation at `c642d0a614e00b369443abcbd91592af91ba0d2a` and the
-Ark product checks at `d35a8f9`. The documentation update itself is committed
-after these implementation checks.
-Deterministic evidence, real-process evidence and real-model evidence are
-reported separately.
+kernel implementation after the TypeScript packaging, Fleet persistence and
+AG-UI projection follow-up. Deterministic evidence, real-process evidence and
+real-model evidence are reported separately.
 
 ## Evidence collected
 
@@ -14,14 +12,16 @@ reported separately.
 | Kernel Rust | `cargo fmt --check` | Passed |
 | Kernel Rust | `cargo clippy --locked --all-targets --all-features -- -D warnings` | Passed |
 | Kernel Rust | `cargo test --workspace --locked --all-targets` | 326 library tests, 4 binary tests and 1 doctest passed |
-| Fleet | Fleet format, Clippy and tests | 11 unit, 2 P0 resource, 11 P1 integration and 4 extended P1 tests passed, 28 total |
+| Fleet | Fleet format, Clippy and tests | 11 unit, 5 P0 resource, 11 P1 integration and 5 extended P1 tests passed, 32 total |
+| Fleet restart handoff | Versioned scheduler snapshot, JSON round trip, corrupt-state rejection, stale-lease fencing and bounded tenant-filtered event pages | 5 P0 resource and 5 extended P1 matrix tests pass. Restored in-flight Runs are requeued, old node registrations drain, old leases return `StaleLease`, and event cursors remain global and ordered |
 | Managed Host | Host tests and managed Host Node tests | 85 Host tests passed with 5 expected ignored probes. 30 managed Node integration tests passed with a compiled release Host |
 | TypeScript and Python SDK | `AGENT_KERNEL_HOST=<release host> KERNEL_BIN=<release worker> node --test test/*.test.mjs` plus Python unittest suite | 640 Node tests, 638 passed, 2 platform-bound skips and 0 failures on the rerun. Python 6 passed with 1 environment-bound skip |
 | Kernel P0/P1 directed suite | Agent Bundle, runtime manager/pool, extensions, MCP, workflows, managed client, queue, registry and recovery scenarios | 103 subtests, 100 passed, 3 expected skips and 0 failures |
 | Load | Runtime pool and Codex pool load scripts | 120 sessions, 345 runs, 100 active streams and process cleanup passed |
 | Current real mode | Rust Kernel 0.8.0 → Codex app-server 0.178.0 → real model `gpt-6.2-sol` | Read-only probe passed chat and callback tool. Workspace-write probe passed chat, callback tool and native file-diffs. Live scenarios passed real tool, public stream, steer and input checks. Live resume passed same-session marker recall and cleanup |
-| OpenCode Go real mode | Rust Kernel → temporary relay → OpenCode Go API → `deepseek-v4.1-flash` | `test/live-engines.mjs dsh` passed new session, native resume and MCP tool. Four upstream requests were HTTP 200, streamed and metered. The DSH bridge received only a temporary relay token and did not use DSH login |
-| SmartPaiPai real mode | Rust Kernel → temporary relay → `https://coding.smartpaipai.com/v1` → `gpt-5.6-luna` | Two-step workflow, approval resume and cleanup passed. Both upstream requests were HTTP 200, streamed and metered |
+| OpenCode Go real mode | Rust Kernel → temporary relay → OpenCode Go API → `deepseek-v4.1-flash` | DSH, Claude and Codex all passed new session, native resume, MCP lookup, exact tool arguments, streaming replay, approval where supported and cleanup. Each Harness recorded four HTTP 200 streamed and metered upstream requests |
+| SmartPaiPai real mode | Rust Kernel → temporary relay → `https://coding.smartpaipai.com/v1` → `gpt-5.6-luna` | DSH, Claude and Codex all passed full Managed Host conversations with skills, tools, MCP, replay and cleanup. Controls and streaming cancellation suites passed for all three with terminal events, wire/SDK replay and cancellation acknowledgement |
+| AG-UI and product projection | Rust Host `ag_ui` projection plus UI Kit and Ark checkouts | Official UI Kit AG-UI checks passed 497 conformance, 463 fixture and 69 projection tests. Targeted Kernel/Ark projection suite passed 21/21. Ark targeted matrix passed 87 tests with 4 intentional skips |
 | Ark | `npm test` at `d35a8f9` | 235 files passed, 6 skipped. 1162 tests passed, 24 skipped and 0 failures |
 | Ark build | Typecheck, format check and production build | Passed |
 | TS rewrite release follow-up | Linux staging, release closure and package consumer checks | Runtime and storage groups are now staged in Linux packaging. The release checker validates exports and relative import closure. Clean consumer check passed 27 public imports with strict TypeScript and JavaScript runtime imports |
@@ -31,9 +31,10 @@ reported separately.
 
 The deterministic Node suite was run with Node `v24.24.0`, the release worker
 `target/release/agent-kernel`, and the release managed Host
-`crates/agent-kernel-host/target/release/agent-kernel-host`. The Host SHA-256 is
-`b4f1a24efcf3736fb304e7ed3493424efd74e7432b1536b2a7abb8562dd3f51c` and the
-worker SHA-256 is `28fcfdf9fb796ef829c3ec3ef3818a95080d98aa6674bdf63b0d0ded4f3ad63e`.
+`crates/agent-kernel-host/target/release/agent-kernel-host`. The latest rebuilt
+Host SHA-256 is
+`a7dd2f6df3abfbd7e9d1ba8e55e005b1dde5a7d6afcfdbbfc688ca7272cd1021` and the
+worker SHA-256 is `73e41c7d1e88de2ab46640f6083119f04703b2a708ed9fb24fa666b4e135de11`.
 
 The directed P0/P1 suite was rerun after the TypeScript module migration. It
 covered bundle assembly, custom-agent prompts, skills, callback tools, MCP
@@ -108,18 +109,18 @@ failure and is not counted as a passing product case.
 | P0-E Run and events | Pass for Kernel facts and replay | Canonical events, receipts, cursor replay and terminal fencing pass. Ark deterministic task, artifact and UI regression passes; full real AG-UI product projection remains partial |
 | P0-F Tools, MCP, Skills and Hooks | Pass for deterministic contracts and Ark regression | Permission, descriptor, callback, MCP, hook, bot-skill and custom-agent tests pass. External provider behavior remains dependent on Harness certification |
 | P0-G Context and recovery | Pass for deterministic and Host recovery | Snapshots, branch fencing, worker recovery and Host recovery pass |
-| P0-H Workspace and resources | Partial | Workspace leases, concurrency, quotas and cleanup pass. Rust now interrupts and fences a Run on reported CPU, memory, file-byte or file-count overage. OS-level CPU, RSS and file-limit enforcement is still unassessed |
-| P0-I SDK and Harness | Partial | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. Real-model evidence is recorded per Harness × Provider route. Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have current evidence. The remaining combinations still need their own route checks |
+| P0-H Workspace and resources | Partial | Workspace leases, concurrency, quotas and cleanup pass. Rust interrupts and fences a Run on reported CPU, memory, file-byte or file-count overage. OS-level CPU, RSS and file-limit enforcement is still unassessed |
+| P0-I SDK and Harness | Pass for the required OpenCode Go and SmartPaiPai routes | TS, Python, HTTP/NDJSON, Rust Host, ACP and Fake Harness paths pass. OpenCode Go `deepseek-v4.1-flash` and SmartPaiPai `gpt-5.6-luna` both passed DSH, Claude and Codex. ACP real-agent certification remains separate |
 
 ## P1 decision matrix
 
 | Group | Decision | Evidence and boundary |
 | --- | --- | --- |
-| P1-A Harness SPI | Partial | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have current real-model evidence. Certification remains per Harness × Provider combination, not per vendor login |
+| P1-A Harness SPI | Pass for the tested routes | Descriptor, negotiation, cancellation, approval and bridge fixture tests pass for Codex, DSH, Claude, ACP v1, ACP v2 and bridge-v1. OpenCode Go and SmartPaiPai real-model checks pass for DSH, Claude and Codex. ACP still needs a named real Agent route |
 | P1-B Parent and Child | Pass for Rust scheduler decisions | Join strategies, partial failure, cancellation cascade, depth, tenant and root fencing pass |
-| P1-C Fleet | Partial | Two-node capability routing, quotas, fairness, lost-node recovery, stale leases, heartbeat rejection, event cursor replay and resource backpressure pass in the deterministic scheduler. Persistent control-plane state, cross-node transport, restart takeover and real multi-node recovery are not implemented or tested |
+| P1-C Fleet | Partial | Two-node capability routing, quotas, fairness, lost-node recovery, stale leases, heartbeat rejection, event cursor replay, resource backpressure and versioned JSON snapshot restore pass. Restart restore fences old leases, drains old registrations and requeues in-flight Runs. Cross-node event transport and real multi-node recovery remain to be integrated with a production transport |
 | P1-D Security | Partial | Rust policy and receipt isolation tests pass. A complete authenticated HTTP and multi-tenant Fleet matrix has not been executed |
-| P1-E Canonical events and AG-UI | Partial | Canonical event ordering, replay and multi-Run association pass. Ark UI-facing deterministic regression passes, while a complete Ark and Agent UI Kit AG-UI product projection acceptance is still missing |
+| P1-E Canonical events and AG-UI | Pass for deterministic and product projection checks | Canonical event ordering, replay and multi-Run association pass. Rust Host now exposes a lossless AG-UI projection with sequence, run, message and tool fencing. Official UI Kit conformance and targeted Ark projection checks pass. Real-provider UI projection remains a product deployment check |
 | P1-F Load | Partial | Runtime and Codex pool load passes at the current local scale. The 100 to 500 multi-node profile and long soak are not complete |
 
 ## P2 status
@@ -129,19 +130,18 @@ failure and is not counted as a passing product case.
 | P2-A SDK and release artifacts | Partial | Rust, TypeScript, Python, HTTP/NDJSON and schema contract checks pass. Full clean-environment package publication and previous-version compatibility evidence are not complete |
 | P2-B production stability | Partial | Local pool and process-reclamation loads pass. The required 24-hour and 72-hour soak, connection-flood and larger multi-node profiles are not complete |
 | P2-C fault injection and disaster recovery | Partial | Worker, Host, SQLite and receipt-recovery tests pass deterministically. Persistent Fleet restart takeover, store failover, disk-full and disaster-restore evidence are not complete |
-| P2-D harness and ecosystem | Partial | Codex × operator route, OpenCode Go × DSH bridge and SmartPaiPai × DSH bridge have limited L3 evidence. Other Harness × Provider combinations still need independent route checks. No vendor login for DSH or Claude is required |
-| P2-E product E2E | Partial | Ark regression, typecheck, format and production build pass. Complete Ark and Agent UI Kit AG-UI projection acceptance is still missing |
+| P2-D harness and ecosystem | Partial | OpenCode Go and SmartPaiPai real-model routes have L3 evidence for DSH, Claude and Codex. Named ACP Agent routes and other external provider combinations still need independent certification. No vendor login for DSH or Claude is required |
+| P2-E product E2E | Partial | Ark regression, typecheck, production build and targeted UI Kit/Ark AG-UI projection checks pass. Full deployment-level product E2E is still separate |
 | P2-F security and compliance | Partial | Rust policy, receipt and isolation checks pass. A complete authenticated multi-tenant Fleet matrix and production audit evidence are not complete |
 
 ## Acceptance conclusion
 
 P0 and P1 deterministic acceptance is green for the Rust Kernel, Host, Fleet
-decision layer, SDK contracts and Ark product regression. A current real-model
-Codex path is also green. The overall P0/P1 release gate in the test plan is
-not green yet because it explicitly requires real model requests for each
-required Harness, persistent
-multi-node Fleet recovery, OS resource-limit enforcement and larger load and
-soak evidence.
+decision layer, SDK contracts, AG-UI projection and Ark product regression.
+The required real-model routes are green for OpenCode Go and SmartPaiPai across
+DSH, Claude and Codex. The overall production gate remains conditional on
+cross-node transport integration, OS resource-limit enforcement and the larger
+load and soak profiles listed in P2.
 
 The current real-model runs used the locally configured Codex route,
 OpenCode Go and SmartPaiPai through temporary isolated relays. They did not
