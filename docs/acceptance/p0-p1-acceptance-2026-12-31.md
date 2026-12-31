@@ -29,8 +29,10 @@ real-model evidence are reported separately.
 
 ## Reproducibility and current real evidence
 
-The deterministic Node suite was run with Node `v24.24.0`, the release worker
-`target/release/agent-kernel`, and the release managed Host
+The latest deterministic Node suite was rerun locally with Node `v22.18.0`.
+The package declares Node `>=24.9.0`, so the clean consumer check emitted the
+expected engine warning on this workstation. CI is pinned to Node 24. The
+suite used the release worker `target/release/agent-kernel` and the release managed Host
 `crates/agent-kernel-host/target/release/agent-kernel-host`. The latest rebuilt
 Host SHA-256 is
 `a7dd2f6df3abfbd7e9d1ba8e55e005b1dde5a7d6afcfdbbfc688ca7272cd1021` and the
