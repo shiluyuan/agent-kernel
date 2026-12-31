@@ -60,12 +60,18 @@
     "memory-policy.wasm",
     "*.mjs",
     "*.d.ts",
-    "README.md"
+    "README.md",
+    "dist"
   ],
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shiluyuan/agent-kernel.git",
     "directory": "bindings/host"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noCheck && node copy-static.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run build && npm run typecheck"
   }
 }

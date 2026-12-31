@@ -133,11 +133,18 @@
     "public-summary.mjs",
     "public-summary.d.ts",
     "provider.d.ts",
-    "telemetry.d.ts"
+    "telemetry.d.ts",
+    "dist"
   ],
   "license": "MIT",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noCheck && node scripts_copy_dist_resources.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:core": "tsc -p tsconfig.core.json",
+    "check": "npm run build && npm run typecheck:core"
   }
 }

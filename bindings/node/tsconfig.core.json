@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noCheck": false,
+    "noEmit": true,
+    "noImplicitAny": false
+  },
+  "include": [
+    "src/runtime-connection.mts",
+    "src/runtime-profile.mts",
+    "src/runtime-route.mts",
+    "src/runtime-pool.mts",
+    "src/runtime-supervisor.mts"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@shiluyuan/agent-kernel-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:node": "npm --prefix bindings/node run build",
+    "build:host": "npm --prefix bindings/host run build",
+    "build:bridge": "npm --prefix bridges/sdk-node run build",
+    "generate": "node scripts/generate-protocol.mjs && python3 scripts/generate-managed-types.py",
+    "build": "npm run build:node && npm run build:host && npm run build:bridge && npm run generate",
+    "typecheck:node": "tsc -p bindings/node/tsconfig.json --noEmit",
+    "typecheck:core": "tsc -p bindings/node/tsconfig.core.json",
+    "typecheck:host": "tsc -p bindings/host/tsconfig.json --noEmit",
+    "typecheck:bridge": "tsc -p bridges/sdk-node/tsconfig.json --noEmit",
+    "typecheck": "npm run typecheck:node && npm run typecheck:core && npm run typecheck:host && npm run typecheck:bridge",
+    "check": "npm run build && npm run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

@@ -17,5 +17,30 @@
     "fflate": "0.8.3",
     "undici@^8": "8.12.2",
     "zod@^4": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm run build"
+  },
+  "exports": {
+    ".": "./bridge.mjs",
+    "./bridge": "./bridge.mjs",
+    "./channel": "./bridge-channel.mjs",
+    "./claude": "./claude.mjs",
+    "./dsh": "./dsh.mjs",
+    "./handoff": "./dsh-handoff.mjs",
+    "./host": "./dsh-host.mjs",
+    "./plugin": "./dsh-host-plugin.mjs",
+    "./mcp": "./dsh-mcp.mjs",
+    "./messages": "./dsh-messages.mjs",
+    "./tools": "./dsh-tools.mjs",
+    "./pool": "./pool.mjs",
+    "./local-cli": "./local-cli.mjs",
+    "./package.json": "./package.json"
   }
 }

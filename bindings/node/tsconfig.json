@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "noEmitOnError": false,
+    "types": [
+      "node"
+    ],
+    "noCheck": true
+  },
+  "include": [
+    "src/**/*.mts"
+  ]
+}

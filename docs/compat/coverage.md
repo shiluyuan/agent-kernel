@@ -1,3 +1,13 @@
+# TypeScript 重写收尾（2026-12-31）
+
+本轮将可编辑的 Node Client、Rust Host 适配层和 SDK Bridge 运行时统一迁移到 TypeScript ESM 源码。当前 `src/` 下共有 103 个 `.mts` 文件、12,413 行，其中 Node Client 43 个文件/4,948 行、Host 47 个文件/5,752 行、SDK Bridge 13 个文件/1,713 行。仓库根部保留的 `.mjs` 是构建产物，用于兼容既有 npm 导出和直接文件入口，构建时由 `src/` 重新生成，不再作为第二份可编辑实现。构建产物按发布需要写入 `dist/`，未把凭据或临时运行文件纳入仓库。
+
+按 `scripts/check-layout.py --worktree --runtime` 的既有口径，当前可发布运行时产物为 106 个 `.mjs` 文件、567,112 字节、12,665 行，相对固定基线 `24af9f4` 的 99 个文件、590,852 字节、16,325 行，减少 23,740 字节和 3,660 行。该统计包含兼容入口生成物，不把 TypeScript 源码、声明、测试和脚本重复计入。Rust 侧的 Runtime Manager、Queue、Workflow、Storage 和恢复决策继续作为通用核心，宿主只保留连接、真实进程/网络、凭据、业务授权和厂商 SDK 回调。
+
+本轮收尾命令包括 `npm run check`、`node scripts/generate-protocol.mjs --check`、`python3 scripts/generate-managed-types.py --check` 和 `git diff --check`。确定性回归、Rust 测试/Clippy/fmt、Python 绑定和多 Harness Bridge 回归均在本轮工作树运行。真实模型验收使用 OpenCode Go 的 `deepseek-v4.1-flash` 路由，并覆盖 DSH、Claude、Codex 的多轮对话、工具/MCP、审批、取消、恢复和流式拼接；凭据只存在于测试进程环境。
+
+类型状态需按实际配置理解。核心 Runtime 模块启用了 `strict` 且 `noCheck: false`，完整机械迁移构建仍使用 `noCheck` 以兼容未完成的边缘类型补齐，因此不能把本轮描述为所有模块已达到严格类型零警告。后续应继续收紧 Host/Node 的边缘类型和 Bridge 厂商 SDK 类型，同时保持 `.mjs` 仅作为生成发布文件。
+
 # 本轮继续瘦身复核
 
 本轮在上次提交基础上继续把通用准入、运行失败分类、租约心跳、工作区插入权限、托管 Host 回放、MCP 只读校验以及 Claude/DSH 投影下沉到 Rust。宿主 JS 保留数据库连接、授权回调、进程、网络、密钥、私有内容和真实 SDK 调用。
