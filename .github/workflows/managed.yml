@@ -51,7 +51,6 @@ jobs:
           cargo clippy --locked --manifest-path "$fleet_manifest" --all-targets --all-features -- -D warnings
           cargo build --locked --manifest-path "$fleet_manifest"
           cargo test --locked --manifest-path "$fleet_manifest"
-          cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test legacy_store -- --ignored
           cargo build --locked --bin agent-kernel --features acp-v2
           REQUIRE_ACP_V2=1 node --test test/driver-conformance.test.mjs
       - name: Build the TypeScript runtime adapters
@@ -64,6 +63,7 @@ jobs:
           npm run typecheck:strict
           npm run check:consumer
           npm run check:public-api
+          cargo test --locked --manifest-path crates/agent-kernel-host/Cargo.toml --test legacy_store -- --ignored
       - name: Test the same Host with both clients
         run: |
           node --test test/managed-client.test.mjs test/sdk-entrypoints.test.mjs test/run-registry.test.mjs
