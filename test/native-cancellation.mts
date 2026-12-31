@@ -8,11 +8,10 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const binary = resolve(process.env.KERNEL_BIN ?? join(root, "target/release/agent-kernel"));
 const model = "deepseek-v4.1-flash";
 const input = "Wait for cancellation.";

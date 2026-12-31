@@ -11,7 +11,7 @@ import { AgentApp } from "../bindings/node/dist/managed/index.mjs";
 import { replyToEngine, sendTextResponse } from "./fixtures/responses-stream.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
 
-const repo = resolve(import.meta.dirname, "..");
+const repo = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const binary = process.env.AGENT_KERNEL_HOST ?? join(repo, "target/debug/agent-kernel-host");
 const codex = process.env.KERNEL_CODEX_BIN ?? join(repo, "bridges/codex-cli/node_modules/.bin/codex");
 

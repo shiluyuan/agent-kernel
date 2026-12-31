@@ -56,10 +56,7 @@ for (const backend of backends) {
       const detail =
         code === 0
           ? JSON.parse(out)
-          : err
-              .split("\n")
-              .filter((s) => s.includes("live-extensions.mjs:"))
-              .map((s) => s.match(/mjs:\d+/)?.[0]);
+          : err.trim() || out.trim() || `child exited with code ${code}`;
       console.log(
         JSON.stringify({
           provider,

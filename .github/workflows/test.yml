@@ -62,12 +62,13 @@ jobs:
       - run: node target/ts-runtime/scripts/generate-protocol.mjs --check
       - run: npm ci --prefix bridges/sdk-node
       - run: KERNEL_BIN="$PWD/target/release/agent-kernel" node --test target/ts-runtime/test/*.test.mjs
+      - name: Install Codex CLI for pooled runtime tests
+        run: npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
       - name: Verify a native Codex edit in an isolated Git worktree
         env:
           KERNEL_BIN: ${{ github.workspace }}/target/release/agent-kernel
           KERNEL_WORKTREE_PROOF: ${{ runner.temp }}/worktree-proof.json
         run: |
-          npm ci --prefix bridges/codex-cli --ignore-scripts --no-audit --no-fund
           KERNEL_CODEX_BIN="$PWD/bridges/codex-cli/node_modules/.bin/codex" node target/ts-runtime/test/native-worktree.mjs
       - name: Exercise pooled Codex, DSH and Claude against loopback responses
         env:

@@ -8,7 +8,12 @@ import { goRuntime } from "./go-runtime.mjs";
 import { liveRelay, model as flash } from "./go-relay.mjs";
 import { nativeCodex } from "../../scripts/local-cli.mjs";
 
-const repo = resolve(import.meta.dirname, "../..");
+// The acceptance files are compiled into target/ts-runtime before execution.
+// Resolving from import.meta.dirname would therefore point at the staged
+// runtime instead of the repository and make the default Codex launcher
+// unavailable. The test is always launched from the repository root, while
+// KERNEL_SOURCE_ROOT lets packaged runners provide an explicit checkout.
+const repo = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 
 export function selectRoutes(...providers) {
   const keys = new Map([

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { createKernelClient } from "../bindings/node/dist/index.mjs";
 import { goRuntime } from "./support/go-runtime.mjs";
@@ -21,7 +20,7 @@ const selected =
 if (!["opencode-go", "luna"].includes(provider) || !key ||
     selected.some((e) => !engines.includes(e)) || (provider === "luna" && !baseUrl))
   throw Error("Set the selected provider credentials and choose dsh, claude or codex");
-const kernel = fileURLToPath(new URL("../", import.meta.url));
+const kernel = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(kernel, "target/release/agent-kernel"),
 );

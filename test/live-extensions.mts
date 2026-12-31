@@ -23,7 +23,8 @@ const expectedTool =
 const config = JSON.parse(
   await readFile(process.env.KERNEL_LIVE_CONFIG, "utf8"),
 );
-const root = fileURLToPath(new URL("../", import.meta.url)),
+const root = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd()),
+  runtimeRoot = fileURLToPath(new URL("../", import.meta.url)),
   dir = await privateDir("ak-live-");
 const token = () => randomBytes(9).toString("hex"),
   injection = token(),
@@ -128,7 +129,7 @@ try {
             server: {
               type: "stdio",
               command: process.execPath,
-              args: [join(root, "test/fixtures/registered-mcp.mjs"), trace],
+              args: [join(runtimeRoot, "test/fixtures/registered-mcp.mjs"), trace],
               env: { KERNEL_TEST_RECEIPT: toolReceipt },
             },
             tools: [descriptor],
