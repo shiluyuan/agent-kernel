@@ -27,6 +27,8 @@ async function mirror(directory, target) {
       // Keep generated imports valid in both dist/ and the public package root.
       if (!relative.includes("/")) {
         source = source.replaceAll("../protocol.generated.mjs", "./protocol.generated.mjs");
+      } else if (relative.startsWith("runtime/")) {
+        source = source.replaceAll("../../protocol.generated.mjs", "../protocol.generated.mjs");
       } else if (relative === "managed/index.mjs") {
         source = source.replaceAll("../../managed/wire.generated.mjs", "./wire.generated.mjs");
       }

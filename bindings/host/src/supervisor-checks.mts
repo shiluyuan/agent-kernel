@@ -1,5 +1,5 @@
 import { decide } from "./rust-policy.mjs";
-import { digest, fail, id, number } from "./store-values.mjs";
+import { digest, fail, id, number } from "./storage/store-values.mjs";
 import { coordinates } from "./results-data.mjs";
 import { draft } from "./workspace-validation.mjs";
 

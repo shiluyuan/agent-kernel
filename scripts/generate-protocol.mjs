@@ -2,7 +2,7 @@
 // Only the checked schema subset used by the public execution API is emitted.
 // Bounds, conditionals and authorization are always enforced by the worker.
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const manifest = JSON.parse(
@@ -68,10 +68,15 @@ function type(s, depth = 0) {
 }
 
 function save(file, data, binding = "node") {
-  const path = "bindings/" + binding + "/" + file;
-  if (process.argv.includes("--check")) {
-    assert.equal(readFileSync(path, "utf8"), preamble + data, "stale " + path);
-  } else writeFileSync(path, preamble + data);
+  const rootPath = "bindings/" + binding + "/" + file;
+  const paths = [rootPath];
+  const distPath = "bindings/" + binding + "/dist/" + file;
+  if (existsSync(distPath)) paths.push(distPath);
+  for (const path of paths) {
+    if (process.argv.includes("--check")) {
+      assert.equal(readFileSync(path, "utf8"), preamble + data, "stale " + path);
+    } else writeFileSync(path, preamble + data);
+  }
 }
 // The host and client ship independently. Keep route selection and envelope
 // checks identical without an import of an unpublished sibling directory.
@@ -82,7 +87,12 @@ save(
     '\nexport const memoryPolicy = () => policy("memory");\n',
   "host",
 );
-save("runtime-binding.generated.mjs", readFileSync("bindings/node/runtime-binding.mjs", "utf8"), "host");
+// The Node public entrypoint is a compatibility facade after the runtime
+// module split. Copy the implementation and rebase its local policy import
+// for the independently published Host package.
+const runtimeBinding = readFileSync("bindings/node/runtime/runtime-binding.mjs", "utf8")
+  .replaceAll('"../rust-policy.mjs"', '"./rust-policy.mjs"');
+save("runtime-binding.generated.mjs", runtimeBinding, "host");
 
 const sourceValidation = `
 export function sourceError(event, binding, legacy = false) {

@@ -1,0 +1,5 @@
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    includeRuntimeContext: false
+    personaPrefix: !!js process.env.AGENT_KERNEL_DSH_PROMPT

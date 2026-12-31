@@ -1,6 +1,6 @@
 // A revision starts a fresh model turn. A branch copies no native session,
 // files, tool credentials, operation bodies or mutable source pointers.
-import { digest, fail, id, number, scope } from "./store-values.mjs";
+import { digest, fail, id, number, scope } from "./storage/store-values.mjs";
 import { deliveryPlan } from "./results-data.mjs";
 import { checkDelivery } from "./results-tasks.mjs";
 import { readAnswer } from "./workspace-store.mjs";

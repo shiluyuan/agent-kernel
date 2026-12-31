@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { digest, fail, id, identity, json, key, scope } from "./store-values.mjs";
+import { digest, fail, id, identity, json, key, scope } from "./storage/store-values.mjs";
 import { deliveryPlan, lookupRun, toolPayload } from "./results-data.mjs";
 import { settleLocked } from "./store-tools.mjs";
 

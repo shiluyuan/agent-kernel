@@ -1,5 +1,5 @@
 // The SQL transaction owns reservation and settlement. No engine calls in a transaction.
-import { digest, fail, id, json, scope, key } from "./store-values.mjs";
+import { digest, fail, id, json, scope, key } from "./storage/store-values.mjs";
 import { createResults } from "./results.mjs";
 
 import { verifyRevision, versionQueries } from "./answer-versions.mjs";

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { decide } from "./rust-policy.mjs";
 import { accessPolicy, boundedBody } from "./workspace-validation.mjs";
-import { fail } from "./store-values.mjs";
+import { fail } from "./storage/store-values.mjs";
 
 let rules;
 const policy = () => (rules ??= decide("workspace", "http", null));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
+  cp,
   copyFile,
   mkdir,
   mkdtemp,
@@ -129,6 +130,8 @@ for (const [backend, pooled] of [
       if (pooled) files.push("pool.mjs");
       for (const name of files)
         await copyFile(join(sdk, name), join(dir, name));
+      if (backend === "dsh")
+        await cp(join(sdk, "dsh"), join(dir, "dsh"), { recursive: true });
       const fixture = join(
         import.meta.dirname,
         "fixtures",

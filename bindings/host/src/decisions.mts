@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { questionKinds } from "../contracts.generated.mjs";
 import { decide, policy } from "./rust-policy.mjs";
-import { fail } from "./store-values.mjs";
+import { fail } from "./storage/store-values.mjs";
 
 // Keep custom event names and request bodies outside the decision boundary.
 let kinds;

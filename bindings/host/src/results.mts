@@ -1,4 +1,4 @@
-import { identity, key } from "./store-values.mjs";
+import { identity, key } from "./storage/store-values.mjs";
 import { encodeFile, grouped, lookupRun, readFile, saveFile } from "./results-data.mjs";
 import { shareMethods } from "./results-shares.mjs";
 import { loadDeliveries, taskMethods } from "./results-tasks.mjs";

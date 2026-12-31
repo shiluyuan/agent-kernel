@@ -1,4 +1,4 @@
-import { fail, id, textSize, validId } from "./store-values.mjs";
+import { fail, id, textSize, validId } from "./storage/store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 import { checkResponse } from "./decisions.mjs";
 

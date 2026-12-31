@@ -3,7 +3,7 @@ import {
   requireExtensionSelection,
   resolveCapabilities,
 } from "./capabilities.mjs";
-import { digest, fail, id } from "./store-values.mjs";
+import { digest, fail, id } from "./storage/store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 import { allowed } from "./workspace-validation.mjs";
 

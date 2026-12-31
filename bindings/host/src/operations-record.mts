@@ -1,4 +1,4 @@
-import { fail, id, scope } from "./store-values.mjs";
+import { fail, id, scope } from "./storage/store-values.mjs";
 
 export const args = (s, r) => [...scope(s), id(s.actorId), id(r.clientRequestId)];
 export const find = (q, s, r) => q.one("op.find", ...args(s, r));

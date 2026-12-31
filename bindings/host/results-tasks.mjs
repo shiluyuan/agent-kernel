@@ -1,4 +1,4 @@
-import { fail, id, identity, json, key, number, scope } from "./store-values.mjs";
+import { fail, id, identity, json, key, number, scope } from "./storage/store-values.mjs";
 import { queries } from "./store-sql.mjs";
 import { coordinates, deliveryPlan, encodeFile, grouped, readFile, saveFile, unavailable, } from "./results-data.mjs";
 import { readAnswer } from "./workspace-store.mjs";

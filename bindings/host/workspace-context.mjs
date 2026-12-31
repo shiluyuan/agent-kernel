@@ -4,7 +4,7 @@ import { recallRanker, skipSavedMemories } from "./recall.mjs";
 import { decide } from "./rust-policy.mjs";
 import { prepareContext, excerpts, fitTokens } from "./long-context.mjs";
 import { accessPolicy } from "./workspace-validation.mjs";
-import { digest, fail, id } from "./store-values.mjs";
+import { digest, fail, id } from "./storage/store-values.mjs";
 function principal(scope, session = false) {
     const s = { ownerId: id(scope.ownerId), actorId: id(scope.actorId) };
     if (session) {

@@ -1,5 +1,5 @@
 import { decide } from "./rust-policy.mjs";
-import { digest, fail, json } from "./store-values.mjs";
+import { digest, fail, json } from "./storage/store-values.mjs";
 import { lookupWithDeadline, matchesReceipt, receiptPolicy } from "./receipt-policy.mjs";
 // All downstream identifiers are derived from trusted persisted operations.
 // The browser only chooses a run. It cannot submit an outcome or a tool ID.

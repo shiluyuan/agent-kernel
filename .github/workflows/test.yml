@@ -37,6 +37,11 @@ jobs:
             cargo clippy --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir "target/$crate" --release -- -D warnings
           done
       - run: node scripts/build-policy.mjs
+      - name: Build the TypeScript runtime adapters
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix bridges/sdk-node --no-audit --no-fund
+          npm run build
       - name: Verify the portable Rust gateway and its Node binding
         run: |
           node scripts/build-gateway.mjs

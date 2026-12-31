@@ -1,6 +1,6 @@
 // Lock order: session (when admitting), queue clock, operation. A worker
 // may spend arbitrary time preparing an item before entering this transaction.
-import { fail, id, json, scope } from "./store-values.mjs";
+import { fail, id, json, scope } from "./storage/store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 import { args, find, read, inboxItem } from "./operations-record.mjs";
 const queuePlan = (op, facts) => decide("inbox", "queue", { op, facts });

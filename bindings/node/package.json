@@ -121,6 +121,7 @@
     "task-context",
     "local-mcp",
     "managed",
+    "runtime",
     "run-registry.mjs",
     "run-registry.d.ts",
     "telemetry.mjs",

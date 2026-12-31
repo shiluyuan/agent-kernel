@@ -3,7 +3,7 @@ import { periodic, workspaceAccess } from "./workspace-access.mjs";
 import { revisionPolicy, validateRevision } from "./answer-versions.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveDecision } from "./decisions.mjs";
-import { digest, fail, id, json, key } from "./store-values.mjs";
+import { digest, fail, id, json, key } from "./storage/store-values.mjs";
 import { accessPolicy, validateControl, validateDecision, validateReorder, validateTurn } from "./workspace-validation.mjs";
 export { workspaceAccess };
 export { createWorkspaceApi } from "./http.mjs";

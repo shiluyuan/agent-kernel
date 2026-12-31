@@ -1,5 +1,5 @@
 import { decide } from "./rust-policy.mjs";
-import { envelope, textSize } from "./store-values.mjs";
+import { envelope, textSize } from "./storage/store-values.mjs";
 import { periodic, workspaceAccess } from "./workspace-access.mjs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";

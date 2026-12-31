@@ -61,7 +61,8 @@
     "*.mjs",
     "*.d.ts",
     "README.md",
-    "dist"
+    "dist",
+    "storage"
   ],
   "license": "MIT",
   "repository": {

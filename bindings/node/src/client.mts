@@ -1,11 +1,11 @@
 import { bindSource, validateSource } from "./event-scope.mjs";
 import { policy } from "./rust-policy.mjs";
-import { checked, openRuntime, spawnWorker, wire } from "./runtime-connection.mjs";
+import { checked, openRuntime, spawnWorker, wire } from "./runtime/runtime-connection.mjs";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { dispatchHostTool } from "./host-tool.mjs";
 import { stdioFrames } from "./worker-frames.mjs";
-import { runtimeProfileOptions } from "./runtime-profile.mjs";
+import { runtimeProfileOptions } from "./runtime/runtime-profile.mjs";
 
 export class KernelCloseTimeoutError extends Error {
   constructor(lease, committed, acknowledged) {

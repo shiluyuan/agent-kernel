@@ -29,6 +29,8 @@ async function mirror(directory, target) {
           .replaceAll("../contracts.generated.mjs", "./contracts.generated.mjs")
           .replaceAll("../runtime-binding.generated.mjs", "./runtime-binding.generated.mjs")
           .replaceAll("../exchange.generated.mjs", "./exchange.generated.mjs");
+      } else if (relative.startsWith("storage/")) {
+        source = source.replaceAll("../../contracts.generated.mjs", "../contracts.generated.mjs");
       }
       await writeFile(to, source);
     }

@@ -1,0 +1,12 @@
+- id: sandbox-policy
+  config:
+    mode: read-only
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: tool-fs
+  disabled: true
+# Keep the session's cwd for local validation, but omit it from model context.
+- id: working-directory-context
+  disabled: true

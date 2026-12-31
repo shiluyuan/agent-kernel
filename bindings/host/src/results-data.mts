@@ -1,4 +1,4 @@
-import { digest, fail, id, json, key, scope } from "./store-values.mjs";
+import { digest, fail, id, json, key, scope } from "./storage/store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 
 // File contents and credentials never enter a decision.

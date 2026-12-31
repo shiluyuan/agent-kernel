@@ -1,6 +1,6 @@
 // SQL chooses and locks the relevant generation. The Rust reducer decides
 // which transitions are legal for the stored phase and the observed event.
-import { fail, id, json, scope, key } from "./store-values.mjs";
+import { fail, id, json, scope, key } from "./storage/store-values.mjs";
 import { decide } from "./rust-policy.mjs";
 import { args, read, inboxItem } from "./operations-record.mjs";
 // RPC replies, committed facts, adapter receipts and recovery all pass

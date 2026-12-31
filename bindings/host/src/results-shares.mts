@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { digest, fail, id, json, number, scope } from "./store-values.mjs";
+import { digest, fail, id, json, number, scope } from "./storage/store-values.mjs";
 import { coordinates, deliveryPlan, lookupRun, readFile } from "./results-data.mjs";
 import { checkDelivery } from "./results-tasks.mjs";
 import { readAnswer } from "./workspace-store.mjs";

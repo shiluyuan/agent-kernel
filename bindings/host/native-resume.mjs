@@ -3,7 +3,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { policy } from "./rust-policy.mjs";
-import { digest, fail, id, key, scope } from "./store-values.mjs";
+import { digest, fail, id, key, scope } from "./storage/store-values.mjs";
 import { routePlan, runtimeBinding, steeringKeys } from "./runtime-binding.generated.mjs";
 // Clients without a configuration file supply their own service/account
 // generation via resumeRevision.
