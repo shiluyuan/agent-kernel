@@ -18,7 +18,10 @@ import { createAgentHost, openSqliteStore } from "../bindings/host/dist/index.mj
 import { goRuntime } from "./support/go-runtime.mjs";
 import { replyToEngine as reply } from "./fixtures/responses-stream.mjs";
 
-const source = resolve(import.meta.dirname, "..");
+// The acceptance files run from target/ts-runtime after staging. Resolve
+// repository assets from the checkout root so pooled engines and binaries are
+// found in both source and packaged runners.
+const source = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(source, "target/release/agent-kernel"),
 );

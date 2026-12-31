@@ -16,7 +16,7 @@ import { goRuntime } from "./support/go-runtime.mjs";
 import { model } from "./support/go-relay.mjs";
 import { sendTextResponse } from "./fixtures/responses-stream.mjs";
 
-const base = resolve(import.meta.dirname, "..");
+const base = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(base, "target/release/agent-kernel"),
 );
