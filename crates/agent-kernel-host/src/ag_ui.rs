@@ -47,7 +47,9 @@ struct MessageState {
 
 impl Projection {
     fn event(&mut self, event: &Value) -> Result<Vec<Value>> {
-        let object = event.as_object().ok_or_else(|| anyhow::anyhow!("AG_UI_INVALID_EVENT"))?;
+        let object = event
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("AG_UI_INVALID_EVENT"))?;
         let kind = object
             .get("type")
             .and_then(Value::as_str)
@@ -99,7 +101,10 @@ impl Projection {
                 if let Some(text) = data.get("text").and_then(Value::as_str)
                     && !text.is_empty()
                 {
-                    self.messages.get_mut(&id).expect("message inserted").content = true;
+                    self.messages
+                        .get_mut(&id)
+                        .expect("message inserted")
+                        .content = true;
                     frames.push(json!({
                         "type": "TEXT_MESSAGE_CONTENT",
                         "messageId": id,
@@ -166,7 +171,10 @@ impl Projection {
                     }
                 }
                 ensure!(self.tools.is_empty(), "AG_UI_OPEN_TOOL_CALL");
-                let status = data.get("status").and_then(Value::as_str).unwrap_or("failed");
+                let status = data
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("failed");
                 if matches!(status, "succeeded" | "completed") {
                     frames.push(json!({"type":"RUN_FINISHED", "runId":run_id}));
                 } else {
@@ -228,7 +236,17 @@ mod tests {
     fn projects_stream_without_duplicate_terminal_or_completed_text() {
         let frames = project(&stream()).unwrap();
         let types: Vec<_> = frames.iter().map(|v| v["type"].as_str().unwrap()).collect();
-        assert_eq!(types, ["RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_FINISHED"]);
+        assert_eq!(
+            types,
+            [
+                "RUN_STARTED",
+                "TEXT_MESSAGE_START",
+                "TEXT_MESSAGE_CONTENT",
+                "TEXT_MESSAGE_CONTENT",
+                "TEXT_MESSAGE_END",
+                "RUN_FINISHED"
+            ]
+        );
         assert_eq!(frames[2]["delta"], "hel");
         assert_eq!(frames[3]["delta"], "lo");
     }

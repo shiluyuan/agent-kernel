@@ -8,8 +8,8 @@
 use crate::client::LaneSender;
 use crate::run_registry::{
     ContextSnapshotCreate, ContextSnapshotFork, ContextSnapshotMerge, ContextSnapshotReconcile,
-    LaneBind, LaneClose, LaneEventAck, LaneEventAppend, LaneEventNext, RunCreate, RunJoin, RunList,
-    RunFinish, RunHeartbeat, RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire,
+    LaneBind, LaneClose, LaneEventAck, LaneEventAppend, LaneEventNext, RunCreate, RunFinish,
+    RunHeartbeat, RunJoin, RunList, RunRegistry, RunState, RunTransition, WorkspaceLeaseAcquire,
     WorkspaceLeaseRelease,
 };
 use crate::runtime_service::{RuntimeHandle, RuntimeService};
@@ -473,12 +473,8 @@ async fn dispatch(
             );
             Ok(json!({"run": registry.start(input).await?}))
         }
-        Request::RunHeartbeat { input } => {
-            Ok(json!({"run": registry.heartbeat(input).await?}))
-        }
-        Request::RunFinish { input } => {
-            Ok(json!({"run": registry.finish(input).await?}))
-        }
+        Request::RunHeartbeat { input } => Ok(json!({"run": registry.heartbeat(input).await?})),
+        Request::RunFinish { input } => Ok(json!({"run": registry.finish(input).await?})),
         Request::RunRecover { input } => {
             ensure!(
                 input.runtime_revision.is_some(),

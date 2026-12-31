@@ -658,13 +658,11 @@ impl RuntimeService {
         else {
             return;
         };
-        let wait_ms = admission
-            .get("waitMs")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        let wait_ms = admission.get("waitMs").and_then(Value::as_u64).unwrap_or(0);
         if wait_ms > 0 {
             self.queue_waited.fetch_add(1, Ordering::AcqRel);
-            self.queue_total_wait_ms.fetch_add(wait_ms, Ordering::AcqRel);
+            self.queue_total_wait_ms
+                .fetch_add(wait_ms, Ordering::AcqRel);
             let mut current = self.queue_max_wait_ms.load(Ordering::Acquire);
             while wait_ms > current {
                 match self.queue_max_wait_ms.compare_exchange_weak(
@@ -899,7 +897,9 @@ mod tests {
             }
         }));
         // Non-terminal and malformed frames must not affect queue metrics.
-        service.record_queue_event(&json!({"method": "runtime.event", "params": {"type": "run.input_accepted"}}));
+        service.record_queue_event(
+            &json!({"method": "runtime.event", "params": {"type": "run.input_accepted"}}),
+        );
         let stats = service.stats();
         assert_eq!(stats["queue"]["waited"], 1);
         assert_eq!(stats["queue"]["totalWaitMs"], 42);
