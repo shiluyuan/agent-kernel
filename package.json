@@ -21,7 +21,7 @@
     "typecheck:gateway": "npm --prefix bindings/gateway run typecheck",
     "typecheck:strict:node": "tsc -p bindings/node/tsconfig.strict.json",
     "typecheck:strict:host": "tsc -p bindings/host/tsconfig.strict.json",
-    "typecheck:strict:bridge": "tsc -p bridges/sdk-node/tsconfig.json --noEmit",
+    "typecheck:strict:bridge": "tsc -p bridges/sdk-node/tsconfig.strict.json",
     "typecheck:strict": "npm run typecheck:strict:node && npm run typecheck:strict:host && npm run typecheck:strict:bridge",
     "check:consumer": "npm run build:runtime && node target/ts-runtime/scripts/check-ts-consumer.mjs",
     "check:public-api": "npm run build:runtime && node target/ts-runtime/scripts/check-public-api.mjs",

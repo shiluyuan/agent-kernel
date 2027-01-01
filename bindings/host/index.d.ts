@@ -292,3 +292,5 @@ export * from "./results.js";
 export * from "./workspace-service.js";
 export * from "./supervisor.js";
 export * from "./workspace-context.js";
+export * from "./event-archive.js";
+export * from "./memory-provider.js";

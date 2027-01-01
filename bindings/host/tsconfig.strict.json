@@ -10,6 +10,8 @@
     "skipLibCheck": false
   },
   "include": [
-    "src/storage/store-values.mts"
+    "src/storage/store-values.mts",
+    "src/event-archive.mts",
+    "src/memory-provider.mts"
   ]
 }

@@ -46,6 +46,14 @@
       "types": "./context.d.ts",
       "import": "./dist/context.mjs"
     },
+    "./context-controller": {
+      "types": "./dist/context-controller.d.mts",
+      "import": "./dist/context-controller.mjs"
+    },
+    "./context-manifest": {
+      "types": "./dist/context-manifest.d.mts",
+      "import": "./dist/context-manifest.mjs"
+    },
     "./local-mcp": {
       "types": "./local-mcp/index.d.ts",
       "import": "./dist/local-mcp/index.mjs"

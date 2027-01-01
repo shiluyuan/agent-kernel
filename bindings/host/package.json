@@ -47,6 +47,14 @@
     "./workspace-context": {
       "types": "./workspace-context.d.ts",
       "import": "./dist/workspace-context.mjs"
+    },
+    "./event-archive": {
+      "types": "./event-archive.d.ts",
+      "import": "./dist/event-archive.mjs"
+    },
+    "./memory-provider": {
+      "types": "./memory-provider.d.ts",
+      "import": "./dist/memory-provider.mjs"
     }
   },
   "engines": {

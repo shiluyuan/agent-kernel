@@ -13,7 +13,9 @@ export * from "./preferences.mjs";
 export * from "./agent-turns.mjs";
 export * from "./model-step.mjs";
 export { memoryBank } from "./memory-bank.mjs";
+export * from "./memory-provider.mjs";
 
 export { createWorkspaceService, createWorkspaceApi } from "./workspace-service.mjs";
 export * from "./supervisor.mjs";
 export * from "./workspace-context.mjs";
+export * from "./event-archive.mjs";

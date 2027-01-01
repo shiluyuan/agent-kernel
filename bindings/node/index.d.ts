@@ -883,6 +883,8 @@ export function createKernelClient(options: KernelClientOptions): Promise<Kernel
 export * from "./workflow.js";
 export * from "./evidence-gates.js";
 export * from "./context.js";
+export * from "./dist/context-manifest.mjs";
+export * from "./dist/context-controller.mjs";
 export * from "./task-context/index.js";
 export * from "./local-mcp/index.js";
 export * from "./telemetry.js";
