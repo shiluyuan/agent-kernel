@@ -6,59 +6,59 @@
 
 **选择下面一条路径**。以下命令在同一个 shell 中运行。`KERNEL_DIR` 指向示例、Node 客户端与引擎目录，`KERNEL_BIN` 单独指向 worker。本例使用同一版本的 worker 和客户端。
 
-- 只需验证对话与过程计时，使用 Linux 归档自带的 0.8.0 客户端即可。
-- 需要在已有服务中使用独立安装包，参考[下载与核验](releases/v0.8.0.md#下载与核验)。切换版本前先阅读[升级与回退](releases/v0.8.0.md#升级与回退)。
+- 只需验证对话与过程计时，使用 Linux 归档自带的 0.8.1 客户端即可。
+- 需要在已有服务中使用独立安装包，参考[下载与核验](releases/v0.8.1.md#下载与核验)。切换版本前先阅读[升级与回退](releases/v0.8.1.md#升级与回退)。
 - 需要修改 Rust 代码，选[从源码构建](#从源码构建)。
 
 ### 从 GitHub Release 下载
 
-使用 GitHub CLI 在空目录下载 [v0.8.0 全部附件](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0)。校验清单包含 Linux 归档和两个 Node 安装包。
+使用 GitHub CLI 在空目录下载 [v0.8.1 全部附件](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.1)。校验清单包含 Linux 归档和两个 Node 安装包。
 
 ```sh
 set -e
-gh release download v0.8.0 --repo shiluyuan/agent-kernel
+gh release download v0.8.1 --repo shiluyuan/agent-kernel
 sha256sum -c SHA256SUMS
-export KERNEL_CLIENT_ARCHIVE="$PWD/shiluyuan-agent-kernel-client-0.8.0.tgz"
-sha256sum -c agent-kernel-0.8.0-linux-x86_64.tar.gz.sha256
-tar -xzf agent-kernel-0.8.0-linux-x86_64.tar.gz
-export KERNEL_DIR="$PWD/agent-kernel-0.8.0-linux-x86_64"
+export KERNEL_CLIENT_ARCHIVE="$PWD/shiluyuan-agent-kernel-client-0.8.1.tgz"
+sha256sum -c agent-kernel-0.8.1-linux-x86_64.tar.gz.sha256
+tar -xzf agent-kernel-0.8.1-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.8.1-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
 ### 已有 Linux 归档
 
-将 `agent-kernel-0.8.0-linux-x86_64.tar.gz` 与同名的 `.sha256` 校验文件放在一个空目录中，在该目录运行以下命令。预编译文件适用于兼容的 Linux x86_64 环境。
+将 `agent-kernel-0.8.1-linux-x86_64.tar.gz` 与同名的 `.sha256` 校验文件放在一个空目录中，在该目录运行以下命令。预编译文件适用于兼容的 Linux x86_64 环境。
 
 ```sh
 unset KERNEL_CLIENT_ARCHIVE
-sha256sum -c agent-kernel-0.8.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf agent-kernel-0.8.0-linux-x86_64.tar.gz
-export KERNEL_DIR="$PWD/agent-kernel-0.8.0-linux-x86_64"
+sha256sum -c agent-kernel-0.8.1-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf agent-kernel-0.8.1-linux-x86_64.tar.gz
+export KERNEL_DIR="$PWD/agent-kernel-0.8.1-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 ```
 
 ### 搭配源码客户端
 
-先完成上面任一下载或解压路径，保留 `KERNEL_BIN`。在解压目录的上一级执行以下命令。已有 v0.8.0 源码时，跳过克隆，将 `KERNEL_DIR` 改成源码仓库的绝对路径。
+先完成上面任一下载或解压路径，保留 `KERNEL_BIN`。在解压目录的上一级执行以下命令。已有 v0.8.1 源码时，跳过克隆，将 `KERNEL_DIR` 改成源码仓库的绝对路径。
 
 ```sh
 unset KERNEL_CLIENT_ARCHIVE
-git clone --depth 1 --branch v0.8.0 https://github.com/shiluyuan/agent-kernel.git
+git clone --depth 1 --branch v0.8.1 https://github.com/shiluyuan/agent-kernel.git
 export KERNEL_DIR="$PWD/agent-kernel"
 git -C "$KERNEL_DIR" rev-parse HEAD:bindings/node
 node -p 'require(process.env.KERNEL_DIR + "/bindings/node/package.json").version'
 "$KERNEL_BIN" --version
 ```
 
-当前组合应分别输出客户端源码树、`0.8.0` 和 `agent-kernel 0.8.0`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
+当前组合应分别输出客户端源码树、`0.8.1` 和 `agent-kernel 0.8.1`。如需精确复用现有项目，按项目记录的提交和归档校验值选择客户端。切换到源码目录后，`examples`、`bindings/node` 和 `bridges` 都取自源码。
 
 ### 从源码构建
 
-需要 Git 和稳定版 Rust 工具链。下面构建 v0.8.0 标签。构建当前开发版时把 `--branch v0.8.0` 换为 `--branch main`。已有源码时跳过克隆，直接进入源码根目录并分别确认 `Cargo.toml` 和 `bindings/node/package.json` 的版本。
+需要 Git 和稳定版 Rust 工具链。下面构建 v0.8.1 标签。构建当前开发版时把 `--branch v0.8.1` 换为 `--branch main`。已有源码时跳过克隆，直接进入源码根目录并分别确认 `Cargo.toml` 和 `bindings/node/package.json` 的版本。
 
 ```sh
 unset KERNEL_CLIENT_ARCHIVE
-git clone --branch v0.8.0 --depth 1 https://github.com/shiluyuan/agent-kernel.git
+git clone --branch v0.8.1 --depth 1 https://github.com/shiluyuan/agent-kernel.git
 cd agent-kernel
 cargo build --locked --release
 if test -f scripts/build-policy.mts; then
@@ -84,7 +84,7 @@ node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 预期看到版本、回显字符串以及最后的执行结果。
 
 ```text
-agent-kernel 0.8.0
+agent-kernel 0.8.1
 Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
@@ -112,7 +112,7 @@ mkdir "$DEMO_DIR/host"
 cd "$DEMO_DIR/host"
 npm init -y
 if [ -n "${KERNEL_CLIENT_ARCHIVE:-}" ]; then
-  CLIENT_ARCHIVE=shiluyuan-agent-kernel-client-0.8.0.tgz
+  CLIENT_ARCHIVE=shiluyuan-agent-kernel-client-0.8.1.tgz
   cp "$KERNEL_CLIENT_ARCHIVE" "$CLIENT_ARCHIVE"
 else
   CLIENT_ARCHIVE="$(npm pack "$KERNEL_DIR/bindings/node" --ignore-scripts --silent)"
@@ -179,7 +179,7 @@ else
 fi
 ```
 
-当前源码及其 Linux 归档支持 Claude 与 DSH 分开安装。安装器在临时目录选取对应的直接依赖，通过 `npm ci` 按原锁文件安装，不改动项目清单和锁文件。若目标目录已有 `node_modules`，安装器拒绝覆盖。升级或从单 SDK 改为双 SDK 时，使用新部署目录。上面的后两个分支适用于没有新安装器的 v0.8.0 归档，其中 Claude 和 DSH 仍一起安装。
+当前源码及其 Linux 归档支持 Claude 与 DSH 分开安装。安装器在临时目录选取对应的直接依赖，通过 `npm ci` 按原锁文件安装，不改动项目清单和锁文件。若目标目录已有 `node_modules`，安装器拒绝覆盖。升级或从单 SDK 改为双 SDK 时，使用新部署目录。上面的后两个分支适用于没有新安装器的 v0.8.1 归档，其中 Claude 和 DSH 仍一起安装。
 
 新安装器与配套校验器都接受 `--sdk-only`（Claude 和 DSH）或 `--engine all`（三个引擎）。省略参数也会选择全部引擎。校验器核对所选引擎、Worker 和客户端的版本，不发起模型请求。源码构建需先导出前文的 `KERNEL_BIN`。
 

@@ -1,6 +1,6 @@
 # Agent Kernel
 
-[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![Release](https://img.shields.io/badge/release-v0.8.0-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
+[![CI](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/shiluyuan/agent-kernel/actions/workflows/test.yml) [![Release](https://img.shields.io/badge/release-v0.8.1-0969da)](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.1) [![MIT](https://img.shields.io/badge/license-MIT-18794e)](LICENSE)
 
 [English](README.en.md) · [本地运行](#先跑通一次对话) · [接入 Node 服务](docs/host-sdk.md) · [创建 React 或 Vue 应用](docs/product-quickstart.md) · [文档索引](docs/README.md) · [MIT](LICENSE)
 
@@ -10,7 +10,7 @@
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
-**[稳定版 v0.8.0](docs/releases/v0.8.0.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一稳定版本。Runtime Supervisor 统一管理通道和租约，Node 入口只保留参数校验与协议适配。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
+**[稳定版 v0.8.1](docs/releases/v0.8.1.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一稳定版本。Runtime Supervisor 统一管理通道和租约，Node 入口只保留参数校验与协议适配。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
 
 例如，在文档侧栏里，用户可以选中一段文字请助手改写。后端核对文档权限后只发送选区，收到结果后把预览交给用户。要让工程师和评审助手同时分析这段文字，可以给两位助手各开一个会话，单独订阅或取消其中一位。
 
@@ -24,7 +24,7 @@ Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的�
 
 **升级顺序**　Rust 负责 [DSH](docs/dsh-event-projection.md) 和 [Claude Code](docs/runtime-events.md) 的原生活动映射。先升级 Worker，再更新 SDK 桥。回滚时先降级桥。事件和 ACK 继续使用 v1。旧版配置文件选模的原生绑定缺少路由证明，升级前请阅读[续接迁移说明](docs/host-native-resume.md)，避免自动重置后重复写入。
 
-**轻量接入**　[SDK 分入口与性能测量](docs/sdk-entrypoints.md) · [v0.8.0 升级与回退](docs/releases/v0.8.0.md)
+**轻量接入**　[SDK 分入口与性能测量](docs/sdk-entrypoints.md) · [v0.8.1 升级与回退](docs/releases/v0.8.1.md)
 
 ## 在 macOS 或 Linux 准备本机 CLI
 
@@ -46,7 +46,7 @@ cat target/local-worker/cli-sources.json
 
 ## 使用当前 main 快速开发
 
-**v0.8.0 变更**　[排队与插入](docs/workspace-service.md)在认领时复查队首，结束时收口待处理请求。[运行时](docs/runtime-pool.md)在切换前验证目标配置、权限和容量。[长会话](docs/context.md)可以分页读取、追加单轮并复用摘要。升级 SQLite 上下文库前请先备份，停用旧写入方。旧标签不含这些变更。
+**v0.8.1 变更**　[排队与插入](docs/workspace-service.md)在认领时复查队首，结束时收口待处理请求。[运行时](docs/runtime-pool.md)在切换前验证目标配置、权限和容量。[长会话](docs/context.md)可以分页读取、追加单轮并复用摘要。升级 SQLite 上下文库前请先备份，停用旧写入方。旧标签不含这些变更。
 
 在 Linux x86_64 的仓库根目录，使用 Rust 1.92 和 Node.js 24.9+。以下命令使用本地构建的 Rust worker，不依赖历史发布包。
 
@@ -73,23 +73,23 @@ Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)
 
 ## 先跑通一次对话
 
-在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.8.0 稳定版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
+在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.8.1 稳定版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.1)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
 
 ```bash
 set -e
-WORKER=agent-kernel-0.8.0-linux-x86_64.tar.gz
-gh release download v0.8.0 --repo shiluyuan/agent-kernel \
+WORKER=agent-kernel-0.8.1-linux-x86_64.tar.gz
+gh release download v0.8.1 --repo shiluyuan/agent-kernel \
   --pattern "$WORKER" --pattern "$WORKER.sha256" --dir worker
 (cd worker && sha256sum -c "$WORKER.sha256")
 tar -xzf "worker/$WORKER" -C worker
-export KERNEL_DIR="$PWD/worker/agent-kernel-0.8.0-linux-x86_64"
+export KERNEL_DIR="$PWD/worker/agent-kernel-0.8.1-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 "$KERNEL_BIN" --version
 node "$KERNEL_DIR/target/ts-runtime/examples/quickstart.mjs"
 ```
 
 ```text
-agent-kernel 0.8.0
+agent-kernel 0.8.1
 Hello from Agent Kernel
 {"outcome":"succeeded","cleanup":"confirmed"}
 ```
@@ -111,14 +111,14 @@ Hello from Agent Kernel
 
 | 用途 | Linux worker | Node Client | 其他组件 |
 | --- | --- | --- | --- |
-| [稳定版 v0.8.0](docs/releases/v0.8.0.md) | 0.8.0 | 0.8.0 | Host SDK 0.5.0，配套 UI Kit 0.24.0 |
+| [稳定版 v0.8.1](docs/releases/v0.8.1.md) | 0.8.1 | 0.8.1 | Host SDK 0.8.1，配套 UI Kit 0.24.0 |
 | [上一稳定版 v0.6.4](docs/releases/v0.6.4.md) | 0.6.4 | 0.6.4 | 保留原部署和锁文件用于回退 |
 
-通过 GitHub Release 下载 Linux 归档和两个服务端包。Host SDK 精确依赖同一版本的客户端。[下载与核验](docs/releases/v0.8.0.md#下载与核验) · [核对实际加载的客户端](docs/product-quickstart.md#核对部署版本) · [升级与回退](docs/releases/v0.8.0.md#升级与回退)
+通过 GitHub Release 下载 Linux 归档和两个服务端包。Host SDK 精确依赖同一版本的客户端。[下载与核验](docs/releases/v0.8.1.md#下载与核验) · [核对实际加载的客户端](docs/product-quickstart.md#核对部署版本) · [升级与回退](docs/releases/v0.8.1.md#升级与回退)
 
 ## 选择执行引擎
 
-| 后端 | v0.8.0 的引擎基线 | 适用能力 |
+| 后端 | v0.8.1 的引擎基线 | 适用能力 |
 | --- | --- | --- |
 | `codex` | Codex CLI 0.178.0 | app-server、原生续接、审批、宿主工具、MCP、代码差异 |
 | `claude` | Claude Agent SDK 0.3.348，CLI 2.1.348 | 流式回复、用量、工作区会话续接、受限 MCP 工具与审批 |

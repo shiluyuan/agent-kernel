@@ -8,12 +8,12 @@
 
 | 组件 | 版本 | 在哪里运行 |
 | --- | --- | --- |
-| [Linux x86_64 worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.0) | 0.8.0 | 每轮一个进程，启动与清理引擎 |
-| [Node Client](../bindings/node/package.json) | 0.8.0 | 宿主侧控制协议和事件确认 |
-| [Host SDK](../bindings/host/package.json) | 0.8.0 | 宿主侧处理会话、去重、公开历史、控制和工具回执 |
+| [Linux x86_64 worker](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.1) | 0.8.1 | 每轮一个进程，启动与清理引擎 |
+| [Node Client](../bindings/node/package.json) | 0.8.1 | 宿主侧控制协议和事件确认 |
+| [Host SDK](../bindings/host/package.json) | 0.8.1 | 宿主侧处理会话、去重、公开历史、控制和工具回执 |
 | [UI Kit 与 CLI](https://github.com/shiluyuan/agent-ui-kit/blob/main/cli/compatibility.json) | 0.24.0 | 可选的 React 和 Vue 3 界面及示例服务 |
 
-Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。从 [Kernel v0.8.0](releases/v0.8.0.md#下载与核验) 下载全部附件，校验后从本地安装两个 Node 包。
+Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。从 [Kernel v0.8.1](releases/v0.8.1.md#下载与核验) 下载全部附件，校验后从本地安装两个 Node 包。
 
 ## 独立验证后端
 
@@ -21,15 +21,15 @@ Host SDK 的 `peerDependencies` 要求精确匹配 Client 版本。从 [Kernel v
 
 ```bash
 set -e
-WORKER=agent-kernel-0.8.0-linux-x86_64.tar.gz
-gh release download v0.8.0 --repo shiluyuan/agent-kernel --dir packages
+WORKER=agent-kernel-0.8.1-linux-x86_64.tar.gz
+gh release download v0.8.1 --repo shiluyuan/agent-kernel --dir packages
 (cd packages && sha256sum -c SHA256SUMS && sha256sum -c "$WORKER.sha256")
 tar -xzf "packages/$WORKER" -C packages
-export KERNEL_DIR="$PWD/packages/agent-kernel-0.8.0-linux-x86_64"
+export KERNEL_DIR="$PWD/packages/agent-kernel-0.8.1-linux-x86_64"
 export KERNEL_BIN="$KERNEL_DIR/bin/agent-kernel"
 npm init -y >/dev/null
-npm install ./packages/shiluyuan-agent-kernel-client-0.8.0.tgz \
-  ./packages/shiluyuan-agent-host-0.8.0.tgz
+npm install ./packages/shiluyuan-agent-kernel-client-0.8.1.tgz \
+  ./packages/shiluyuan-agent-host-0.8.1.tgz
 npm ls @shiluyuan/agent-kernel-client @shiluyuan/agent-host --depth=0
 ```
 
@@ -175,4 +175,4 @@ KERNEL_BIN="$KERNEL_BIN" node --test target/ts-runtime/test/host*.test.mjs targe
 node --test target/ts-runtime/test/agent-turns.test.mjs target/ts-runtime/test/receipt-recovery.test.mjs target/ts-runtime/test/recovery-p0.test.mjs
 ```
 
-若另有两个完整的 Linux 解压目录，可执行 `node target/ts-runtime/test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。发布前按[升级与回退](releases/v0.8.0.md#升级与回退)验证整套组件。
+若另有两个完整的 Linux 解压目录，可执行 `node target/ts-runtime/test/upgrade.mjs "$PREVIOUS_DIR" "$CANDIDATE_DIR"` 检查跨版本切换。发布前按[升级与回退](releases/v0.8.1.md#升级与回退)验证整套组件。
