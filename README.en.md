@@ -8,7 +8,7 @@
 
 [Conversation workspaces, receipts and sharing](docs/workspace-service.md) · [Context and personal memory](docs/workspace-context.md) · [Answer versions](docs/answer-versions.md) · [Recovery and delivery checks](docs/workspace-supervisor.md)
 
-**[Stable v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md)** · The Rust Worker, Host Supervisor, Node Client, Host SDK and SDK Bridge use one version. Runtime supervision now owns channel admission, leases, queueing and worker reuse, with the Node entry retaining validation and protocol adaptation. Read [verified native resume](docs/host-native-resume.md) before upgrading.
+**[Release candidate v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md)** · The Rust Worker, Host Supervisor, Node Client, Host SDK and SDK Bridge use one candidate version. Runtime supervision now owns channel admission, leases, queueing and worker reuse, with the Node entry retaining validation and protocol adaptation. Read [verified native resume](docs/host-native-resume.md) before upgrading.
 
 Run Codex, Claude, DeepSeek Harness or a custom agent behind your own API. By default, Agent Kernel starts one Linux worker per turn. The worker launches the selected engine, binds its native session, streams events over standard I/O and cleans up child processes. Your application controls identity, workspace access, model selection and tool permissions.
 
@@ -46,7 +46,7 @@ These checks use local fixtures. For application development see [Agent Bundle](
 
 ## Run a local echo
 
-Start in an empty directory on a compatible Linux x86_64 machine with Node.js 24.9+, Bash, GitHub CLI, tar and sha256sum. The [stable distribution](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.2-rc.1) includes the worker, Rust Host Supervisor, Node client and a local echo process. No Rust toolchain or model credentials are required.
+Start in an empty directory on a compatible Linux x86_64 machine with Node.js 24.9+, Bash, GitHub CLI, tar and sha256sum. The [release candidate distribution](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.2-rc.1) includes the worker, Rust Host Supervisor, Node client and a local echo process. No Rust toolchain or model credentials are required.
 
 ```bash
 set -e

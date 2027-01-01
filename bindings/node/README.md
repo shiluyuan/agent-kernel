@@ -6,7 +6,7 @@ For a source checkout, run `rustup target add wasm32-unknown-unknown && node tar
 
 On main, [createKernelServer](https://github.com/shiluyuan/agent-kernel/blob/main/docs/kernel-server.md) delegates bounded engine scheduling and idle eviction to Rust. Use a matched source build and one server per trusted configuration.
 
-**Stable release** · This client (0.8.2-rc.1) ships with the matching Rust worker, Rust Host Supervisor and Host SDK. See the [native session migration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md) before upgrading.
+**Release candidate** · This client (0.8.2-rc.1) ships with the matching Rust worker, Rust Host Supervisor and Host SDK. See the [native session migration guide](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md) before upgrading.
 
 Use `@shiluyuan/agent-kernel-client` on a Node.js 24.9+ backend to start a Linux worker, persist events, invoke approved tools and control one execution. The ESM package includes TypeScript declarations. The optional [Host SDK](https://github.com/shiluyuan/agent-kernel/blob/v0.8.2-rc.1/bindings/host/README.md) uses the same Node.js version.
 

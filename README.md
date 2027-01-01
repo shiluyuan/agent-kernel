@@ -10,7 +10,7 @@
 
 Agent Kernel 把 Codex、Claude、DeepSeek Harness 和其他 Agent 接到你的后端。默认每轮请求启动一个 Linux worker，负责启动引擎、绑定原生会话、转发事件和回收进程。你的服务决定谁能访问哪个工作区、允许执行哪些工具，以及哪些结果可以发给浏览器。
 
-**[稳定版 v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一稳定版本。Runtime Supervisor 统一管理通道和租约，Node 入口只保留参数校验与协议适配。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
+**[候选版 v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md)**　Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 使用同一候选版本。Runtime Supervisor 统一管理通道和租约，Node 入口只保留参数校验与协议适配。升级前请阅读[原生续接、取消恢复与旧会话迁移](docs/host-native-resume.md)。
 
 例如，在文档侧栏里，用户可以选中一段文字请助手改写。后端核对文档权限后只发送选区，收到结果后把预览交给用户。要让工程师和评审助手同时分析这段文字，可以给两位助手各开一个会话，单独订阅或取消其中一位。
 
@@ -73,7 +73,7 @@ Node 通过进程内 Wasm 复用 Rust 的[多账号调度](docs/runtime-pool.md)
 
 ## 先跑通一次对话
 
-在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.8.2-rc.1 稳定版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.2-rc.1)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
+在兼容的 Linux x86_64 主机上准备 Node.js 24.9+、Bash、GitHub CLI、tar 和 sha256sum。在空目录执行。这个例子使用 [v0.8.2-rc.1 候选版](https://github.com/shiluyuan/agent-kernel/releases/tag/v0.8.2-rc.1)自带的客户端和本地回显进程，无需编译 Rust 或提供模型密钥。
 
 ```bash
 set -e
@@ -111,7 +111,7 @@ Hello from Agent Kernel
 
 | 用途 | Linux worker | Node Client | 其他组件 |
 | --- | --- | --- | --- |
-| [稳定版 v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md) | 0.8.2-rc.1 | 0.8.2-rc.1 | Host SDK 0.8.2-rc.1，配套 UI Kit 0.24.0 |
+| [候选版 v0.8.2-rc.1](docs/releases/v0.8.2-rc.1.md) | 0.8.2-rc.1 | 0.8.2-rc.1 | Host SDK 0.8.2-rc.1，配套 UI Kit 0.24.0 |
 | [上一稳定版 v0.6.4](docs/releases/v0.6.4.md) | 0.6.4 | 0.6.4 | 保留原部署和锁文件用于回退 |
 
 通过 GitHub Release 下载 Linux 归档和两个服务端包。Host SDK 精确依赖同一版本的客户端。[下载与核验](docs/releases/v0.8.2-rc.1.md#下载与核验) · [核对实际加载的客户端](docs/product-quickstart.md#核对部署版本) · [升级与回退](docs/releases/v0.8.2-rc.1.md#升级与回退)

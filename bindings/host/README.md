@@ -2,7 +2,7 @@
 
 从仓库源码运行时，先在根目录执行 `rustup target add wasm32-unknown-unknown && node target/ts-runtime/scripts/build-policy.mjs`。安装包已包含本地 Rust 策略模块，无需用户安装 Rust。
 
-**稳定版**　Host 0.8.2-rc.1 搭配 Worker、Client 和 Rust Host Supervisor 0.8.2-rc.1，支持[按需复用进程](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md)。开启原生续接前请阅读[取消恢复与升级迁移](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md)。
+**候选版**　Host 0.8.2-rc.1 搭配 Worker、Client 和 Rust Host Supervisor 0.8.2-rc.1，支持[按需复用进程](https://github.com/shiluyuan/agent-kernel/blob/main/docs/runtime-pool.md)。开启原生续接前请阅读[取消恢复与升级迁移](https://github.com/shiluyuan/agent-kernel/blob/main/docs/host-native-resume.md)。
 
 用 `@shiluyuan/agent-host` 为已有 Node.js 服务增加会话历史、SSE 重连、独立取消、审批、追问和工具回执。Host SDK **0.8.2-rc.1** 精确依赖 Node Client **0.8.2-rc.1**，配套 Linux worker **0.8.2-rc.1**。服务端示例使用 Node.js 24.9+。
 
