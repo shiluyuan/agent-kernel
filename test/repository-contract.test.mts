@@ -57,13 +57,13 @@ test("outbox claims are fenced, retryable and idempotently acknowledged", async 
   assert.equal((await store.outbox.claim("worker-a"))[0].outbox_id, row.outbox_id);
   assert.deepEqual(await store.outbox.claim("worker-b"), []);
   assert.equal(await store.outbox.acknowledge("worker-b", row.outbox_id), false);
-  assert.equal(await store.outbox.fail("worker-a", row.outbox_id, 1), true);
+  assert.equal(await store.outbox.fail("worker-a", row.outbox_id, 50), true);
   const retried = await store.outbox.read(row.outbox_id);
   assert.equal(retried.status, "pending");
   assert.equal(Number(retried.attempts), 1);
   // The same event cannot be claimed until its retry delay expires.
   assert.deepEqual(await store.outbox.claim("worker-b"), []);
-  await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal((await store.outbox.claim("worker-b"))[0].outbox_id, row.outbox_id);
   assert.equal(await store.outbox.acknowledge("worker-b", row.outbox_id), true);
   assert.equal((await store.outbox.read(row.outbox_id)).status, "delivered");
