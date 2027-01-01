@@ -1,15 +1,15 @@
 # 接入与发布验证
 
-[稳定版 v0.8.1](releases/v0.8.1.md) · [按需接入](sdk-entrypoints.md)
+[稳定版 v0.8.2-rc.1](releases/v0.8.2-rc.1.md) · [按需接入](sdk-entrypoints.md)
 [历史候选版 v0.8.0-rc.5](releases/v0.8.0-rc.5.md)
 
 [稳定版 v0.7.0](releases/v0.7.0.md) · [首次运行](first-run.md) · [历史引擎基线](engines-0.6.4.md) · [源码模块](modules.md)
 
 ## 当前发布范围
 
-v0.8.1 提供 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 的配套稳定版本。Linux x86_64 归档包含 `bin/agent-kernel` 与 `bin/agent-kernel-host`，两个 Node tarball 与归档使用同一份 SHA256SUMS。Runtime admission、进程复用、队列、取消和 drain 由 Rust Host Supervisor 负责，Node Runtime Pool 只保留 Rust 服务 facade。
+v0.8.2-rc.1 提供 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 的配套稳定版本。Linux x86_64 归档包含 `bin/agent-kernel` 与 `bin/agent-kernel-host`，两个 Node tarball 与归档使用同一份 SHA256SUMS。Runtime admission、进程复用、队列、取消和 drain 由 Rust Host Supervisor 负责，Node Runtime Pool 只保留 Rust 服务 facade。
 
-v0.7.0 是上一代稳定版本。升级到 v0.8.1 前，按[升级与回退](releases/v0.8.1.md#升级与回滚)保留数据库、锁文件和旧归档。
+v0.7.0 是上一代稳定版本。升级到 v0.8.2-rc.1 前，按[升级与回退](releases/v0.8.2-rc.1.md#升级与回滚)保留数据库、锁文件和旧归档。
 
 重点复验会话隔离、回执幂等、上下文授权、修订与分支、部分交付和工具对账。具体操作见[工作区服务](workspace-service.md)与[交付验证](workspace-supervisor.md)。本地模型和回显测试均无法替代目标账号的额度、权限及原生引擎部署检查。
 

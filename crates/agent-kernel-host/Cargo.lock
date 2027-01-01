@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "agent-kernel"
-version = "0.8.1"
+version = "0.8.2-rc.1"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "agent-kernel-host"
-version = "0.8.1"
+version = "0.8.2-rc.1"
 dependencies = [
  "agent-kernel",
  "anyhow",

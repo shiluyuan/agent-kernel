@@ -45,6 +45,7 @@ for name in ("hello/agent.yaml", "hello/AGENTS.md", "gewu/agent.yaml", "gewu/AGE
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
 PY
+
 # The existing npm package contains legacy entry points as well as /managed.
 # Refuse to ship an incomplete client if the generated Wasm assets are absent.
 node --input-type=module <<'JS'
@@ -70,16 +71,22 @@ else
 fi
 python3 - "$base" "$out" <<'PY'
 from pathlib import Path
-import gzip, hashlib, json, os, platform, subprocess, sys, tarfile, tomllib, zipfile
+import gzip, hashlib, json, os, platform, re, subprocess, sys, tarfile, zipfile
 
 base, out = map(Path, sys.argv[1:])
 def digest(path):
+    hasher = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 def version(crate):
-    with open(f"crates/{crate}/Cargo.toml", "rb") as f:
-        return tomllib.load(f)["package"]["version"]
+    text = Path(f"crates/{crate}/Cargo.toml").read_text(encoding="utf8")
+    match = re.search(r"^\s*version\s*=\s*\"([^\"]+)\"", text, re.MULTILINE)
+    if not match:
+        raise SystemExit(f"Missing package version in {crate}")
+    return match.group(1)
 
 system, cpu = platform.system().lower(), platform.machine().lower()
 arch = {"arm64":"aarch64", "aarch64":"aarch64", "x86_64":"x86_64"}.get(cpu)
@@ -129,3 +136,9 @@ path.replace(out / path.name)
 sidecar.replace(out / sidecar.name)
 print(out / path.name)
 PY
+
+# Keep the checksum manifest outside the archive so it can contain the
+# archive's own SHA-256 without a self-referential hash.
+managed_artifact=$(ls -t "$out"/agent-kernel-managed-*.tar.gz 2>/dev/null | head -n 1 || true)
+test -n "$managed_artifact"
+python3 scripts/build-manifest.py "$out" --strict --artifact "$managed_artifact"

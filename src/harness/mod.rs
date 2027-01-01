@@ -6,6 +6,7 @@
 
 mod acp;
 mod codex;
+mod lifecycle;
 mod registry;
 
 pub(crate) use registry::{ProbeKind, ProgramSource};
@@ -13,6 +14,7 @@ pub(crate) use registry::{ProbeKind, ProgramSource};
 // The executable registry consumes the shared decision-layer inventory. This
 // keeps the WASM decision crate and the native worker on one descriptor list.
 pub use crate::decisions::assembly::{DRIVERS, DriverDescriptor};
+pub use lifecycle::{LifecycleGuard, LifecycleIdentity, LifecyclePhase};
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -93,6 +95,8 @@ pub struct ValidatedRun {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessBinding {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner_id: String,
     pub run_id: String,
     pub runtime_revision: String,
     pub model_ref: String,
@@ -103,7 +107,11 @@ pub struct HarnessBinding {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResumeBinding {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner_id: String,
     pub run_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session_id: String,
     pub runtime_revision: String,
     #[serde(default)]
     pub checkpoint: Option<String>,
@@ -120,6 +128,8 @@ pub struct RunInput {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessSession {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner_id: String,
     pub session_id: String,
     pub run_id: String,
     pub runtime_revision: String,
@@ -421,6 +431,7 @@ mod tests {
         }
         fn open<'a>(&'a self, binding: HarnessBinding) -> HarnessFuture<'a, HarnessSession> {
             Box::pin(ready(Ok(HarnessSession {
+                owner_id: binding.owner_id,
                 session_id: format!("session:{}", binding.run_id),
                 run_id: binding.run_id,
                 runtime_revision: binding.runtime_revision,
@@ -438,6 +449,7 @@ mod tests {
         }
         fn resume<'a>(&'a self, binding: ResumeBinding) -> HarnessFuture<'a, HarnessSession> {
             Box::pin(ready(Ok(HarnessSession {
+                owner_id: binding.owner_id,
                 session_id: format!("resume:{}", binding.run_id),
                 run_id: binding.run_id,
                 runtime_revision: binding.runtime_revision,
@@ -512,6 +524,7 @@ mod tests {
             let adapter = catalog.get("fixture").unwrap();
             let context = AdapterContext {
                 binding: HarnessBinding {
+                    owner_id: "owner-1".into(),
                     run_id: "run-1".into(),
                     runtime_revision: "rev-1".into(),
                     model_ref: "fixture-model".into(),

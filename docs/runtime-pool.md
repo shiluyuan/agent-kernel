@@ -2,7 +2,7 @@
 
 同一可信身份和不可变配置可选 [Rust 常驻服务](kernel-server.md)，由一个 Rust 进程完成引擎选择、限流和回收。下文介绍 Node facade 如何接入 Rust Host 的多配置运行池。
 
-稳定版使用 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 0.8.1。三个运行组件需配套使用。Runtime admission、进程复用、队列、取消和 drain 都由 Rust Host Supervisor 负责。`createRuntimePool` 是 Node 对 Rust Supervisor 的轻量 facade，`createRuntimeSupervisorPool` 可用于显式共享同一个 Host 实例。默认 RuntimeManager 不再启动 JavaScript 调度器，也不再回退到旧的 JS Pool。
+稳定版使用 Rust Worker、Rust Host Supervisor、Node Client、Host SDK 和 SDK Bridge 0.8.2-rc.1。三个运行组件需配套使用。Runtime admission、进程复用、队列、取消和 drain 都由 Rust Host Supervisor 负责。`createRuntimePool` 是 Node 对 Rust Supervisor 的轻量 facade，`createRuntimeSupervisorPool` 可用于显式共享同一个 Host 实例。默认 RuntimeManager 不再启动 JavaScript 调度器，也不再回退到旧的 JS Pool。
 
 **进程复用**减少每轮启动引擎的开销。**原生续接**让同一会话在取消、空闲回收或重启后继续使用引擎历史。两者可以独立启用。未显式传入 `runtimePool` 时，`RuntimeManager` 会创建 Rust Host Supervisor。Host 不可用会明确返回 `RUNTIME_SUPERVISOR_UNAVAILABLE`，不会悄悄切换到另一套 JavaScript 执行路径。请先阅读[旧会话迁移与取消恢复](host-native-resume.md)。`ephemeral`、每执行凭据和产品级动态回调通过 Rust Host 的模式和 route fence 处理。
 

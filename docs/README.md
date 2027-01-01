@@ -12,14 +12,14 @@
 
 [事件选择与过程计时](process-recorder.md) · 按产品选取事件、重放工具耗时和公开摘要时间。
 
-**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。[v0.8.1 下载与核验](releases/v0.8.1.md#下载与核验)包括 Linux 归档和两个独立的服务端安装包。
+**多会话应用**　[Host SDK 接入](host-sdk.md)提供可选的服务端模块，支持历史、SSE、单独取消、审批与追问。已有业务后端可只选择 [SQLite 或 PostgreSQL 存储](host-store.md)。[v0.8.2-rc.1 下载与核验](releases/v0.8.2-rc.1.md#下载与核验)包括 Linux 归档和两个独立的服务端安装包。
 
 想在浏览器里试用，先打开[产品快速接入](product-quickstart.md)。只接后端时，先完成[本地回显](first-run.md)，再选择一个真实引擎。需要修改代码时，按[源码模块目录](modules.md)找到处理这项能力的文件。
 
 | 开发任务 | 先读 | 接着做 |
 | --- | --- | --- |
 | 工作台、侧栏与多 Bot | [产品快速接入](product-quickstart.md) | [切换引擎](first-run.md#配置真实引擎) · [事件投影](runtime-events.md) |
-| 安装与选版本 | [从空目录启动](first-run.md) | [0.8.1 版本说明](releases/v0.8.1.md) · [升级与回退](releases/v0.8.1.md#升级与回滚) |
+| 安装与选版本 | [从空目录启动](first-run.md) | [0.8.2-rc.1 版本说明](releases/v0.8.2-rc.1.md) · [升级与回退](releases/v0.8.2-rc.1.md#升级与回滚) |
 | 复用宿主服务 | [接入流程](integration.md) · [架构和生命周期](architecture.md) | [Loom 与 Ark](host-scenarios.md) · [接入配套界面](first-run.md#启动配套界面) |
 | 实现其他语言的客户端 | [双向控制协议](host-protocol.md) | [事件与字段](runtime-events.md) · [中断、恢复与对账](operations.md) |
 | 选择引擎和模型服务 | [后端配置](backends.md) · [模型网关与 Harness 解耦](model-routing.md) · [能力矩阵](external-apps.md) | [Codex](codex-native.md) · [Claude](claude-native.md) · [0.6.4 三引擎实测](engines-0.6.4.md) |

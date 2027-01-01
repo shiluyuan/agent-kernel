@@ -1,6 +1,6 @@
 {
   "name": "@shiluyuan/agent-host",
-  "version": "0.8.1",
+  "version": "0.8.2-rc.1",
   "description": "Durable, owner-scoped session host for Agent Kernel",
   "type": "module",
   "exports": {
@@ -61,7 +61,7 @@
     "node": ">=24.9.0"
   },
   "peerDependencies": {
-    "@shiluyuan/agent-kernel-client": "0.8.1"
+    "@shiluyuan/agent-kernel-client": "0.8.2-rc.1"
   },
   "files": [
     "dist",

@@ -731,6 +731,10 @@ impl RuntimeAdapter for AcpV2Adapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::{
+        AdapterOutcome, CleanupReceipt, InjectionRequest, InputEnvelope, LifecycleGuard,
+        LifecycleIdentity, LifecyclePhase, ResumeBinding,
+    };
 
     #[test]
     fn registry_has_one_factory_per_compatibility_backend() {
@@ -932,5 +936,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn assert_lifecycle_conformance(descriptor: &'static AdapterDescriptor) {
+        let identity = LifecycleIdentity::new(
+            "tenant-conformance",
+            format!("run:{}", descriptor.harness_id()),
+            format!("session:{}", descriptor.harness_id()),
+            "runtime-revision-conformance",
+            descriptor.harness_id(),
+        );
+        let capabilities = descriptor
+            .capabilities()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let required = capabilities
+            .first()
+            .cloned()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let mut guard = LifecycleGuard::new(identity.clone(), capabilities).unwrap();
+
+        // Capability negotiation is explicit, including unsupported features.
+        assert!(matches!(
+            guard.prepare(&["__conformance_missing_capability__".into()]),
+            Err(crate::harness::HarnessError::MissingCapability(capability))
+                if capability == "__conformance_missing_capability__"
+        ));
+        guard.prepare(&required).unwrap();
+        guard.start().unwrap();
+        assert_eq!(guard.phase(), LifecyclePhase::Running);
+        guard.send_input(&InputEnvelope::default()).unwrap();
+        guard.inject(&InjectionRequest::default()).unwrap();
+        guard.deliver_body().unwrap();
+
+        // Interrupt fences output and is safe to repeat. A matching resume
+        // restores delivery while preserving all execution identity fields.
+        guard.interrupt().unwrap();
+        guard.interrupt().unwrap();
+        assert!(guard.deliver_body().is_err());
+        let mismatched = ResumeBinding {
+            owner_id: "wrong-owner".into(),
+            run_id: identity.run_id.clone(),
+            session_id: identity.session_id.clone(),
+            runtime_revision: identity.runtime_revision.clone(),
+            checkpoint: None,
+        };
+        assert!(guard.resume(&mismatched).is_err());
+        let matching = ResumeBinding {
+            owner_id: identity.owner_id.clone(),
+            run_id: identity.run_id.clone(),
+            session_id: identity.session_id.clone(),
+            runtime_revision: identity.runtime_revision.clone(),
+            checkpoint: None,
+        };
+        guard.resume(&matching).unwrap();
+        guard.send_input(&InputEnvelope::default()).unwrap();
+
+        let terminal = AdapterOutcome {
+            cleanup: CleanupReceipt {
+                process_reaped: true,
+                channels_closed: true,
+                leases_released: true,
+                ..CleanupReceipt::default()
+            },
+            status: Some("succeeded".into()),
+        };
+        let first = guard.finish(terminal.clone()).unwrap();
+        assert_eq!(first, terminal);
+        assert_eq!(guard.phase(), LifecyclePhase::Finished);
+        // A second finish cannot replace the first terminal outcome.
+        let second = guard
+            .finish(AdapterOutcome {
+                cleanup: CleanupReceipt::default(),
+                status: Some("failed".into()),
+            })
+            .unwrap();
+        assert_eq!(second, terminal);
+        assert!(guard.send_input(&InputEnvelope::default()).is_err());
+        assert!(guard.inject(&InjectionRequest::default()).is_err());
+        assert!(guard.deliver_body().is_err());
+    }
+
+    #[test]
+    fn every_builtin_harness_passes_lifecycle_conformance() {
+        for descriptor in registry().descriptors() {
+            assert_lifecycle_conformance(descriptor);
+        }
+    }
+
+    #[test]
+    fn lifecycle_conformance_names_all_builtin_adapters() {
+        let mut names = registry()
+            .descriptors()
+            .map(|item| item.harness_id())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert!(names.contains(&"codex"));
+        assert!(names.contains(&"claude"));
+        assert!(names.contains(&"dsh"));
+        assert!(names.contains(&"bridge-v1"));
+        assert!(names.contains(&"acp-v1"));
+        #[cfg(feature = "acp-v2")]
+        assert!(names.contains(&"acp-v2"));
     }
 }
