@@ -93,12 +93,17 @@ function fakeHarness({ routes, injections, inFlight, maxInFlight, gates }) {
               await sleep(1);
             }
             if (next.input === "hold") await gates.get(next.sessionId).promise;
+            const outcome = next.input === "fail"
+              ? "failed"
+              : cancelled
+                ? "cancelled"
+                : "succeeded";
             await emit("message.completed", {
               messageId,
               role: "assistant",
-              text: cancelled ? "已取消" : "片段一片段二片段三",
+              text: outcome === "failed" ? "失败回执" : outcome === "cancelled" ? "已取消" : "片段一片段二片段三",
             });
-            await finish(cancelled ? "cancelled" : "succeeded");
+            await finish(outcome);
           } catch (error) {
             completion.reject(error);
           } finally {
@@ -234,6 +239,44 @@ test("single Bot supports running-turn insertion and queued background work", as
   }, "held chat run did not release");
   const insertRows = (await host.history(chat)).events.filter((event) => event.type === "message.delta");
   assert.equal(insertRows.length, 3, "insertion must not create a second turn");
+});
+
+test("one Bot keeps foreground chat isolated from multiple background task outcomes", async (t) => {
+  const fixture = await hostFixture(t, { hold: ["conversation:foreground", "task:cancel"] });
+  const { host, gates } = fixture;
+  const foreground = { ...principal, sessionId: "conversation:foreground" };
+  const cancelled = { ...principal, sessionId: "task:cancel" };
+  const failed = { ...principal, sessionId: "task:failed" };
+  const succeeded = { ...principal, sessionId: "task:succeeded" };
+
+  const [chatRun, cancelledRun, failedRun, succeededRun] = await Promise.all([
+    host.start(foreground, { clientRequestId: "chat-long", input: "hold" }),
+    host.start(cancelled, { clientRequestId: "task-cancel", input: "hold" }),
+    host.start(failed, { clientRequestId: "task-fail", input: "fail" }),
+    host.start(succeeded, { clientRequestId: "task-success", input: "short" }),
+  ]);
+  await eventually(async () => (await host.history(foreground)).active?.runId === chatRun.runId);
+  await eventually(async () => (await host.history(cancelled)).active?.runId === cancelledRun.runId);
+
+  await host.cancel(cancelled, cancelledRun.runId);
+  const failedPage = await eventually(async () => {
+    const page = await host.history(failed);
+    return !page.active && page.events.at(-1)?.data?.status === "failed" ? page : null;
+  }, "failed background task did not settle");
+  const succeededPage = await fixture.waitForDone(succeeded);
+  const cancelledPage = await eventually(async () => {
+    const page = await host.history(cancelled);
+    return !page.active && page.events.at(-1)?.data?.status === "cancelled" ? page : null;
+  }, "cancelled background task did not settle");
+
+  assert.equal(failedPage.events.at(-1).runId, failedRun.runId);
+  assert.equal(succeededPage.events.at(-1).runId, succeededRun.runId);
+  assert.equal(cancelledPage.events.at(-1).runId, cancelledRun.runId);
+  assert.equal((await host.history(foreground)).active?.runId, chatRun.runId);
+  for (const page of [failedPage, succeededPage, cancelledPage])
+    assert.ok(page.events.every((event) => event.sessionId !== foreground.sessionId));
+  gates.get(foreground.sessionId).resolve();
+  await fixture.waitForDone(foreground);
 });
 
 test("single Bot recovery replays durable session events without cross-session leakage", async (t) => {
