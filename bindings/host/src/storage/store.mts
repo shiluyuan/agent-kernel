@@ -55,12 +55,57 @@ function checkFact(lease, fact) {
   return fact.runtimeSequence;
 }
 
+function outboxId(ownerId, sessionId, seq) {
+  return digest({ ownerId, sessionId, seq });
+}
+
+function createOutbox(tx) {
+  return {
+    async pending(limit = 100) {
+      if (!number(limit) || limit > 1000) fail("INVALID_LIMIT");
+      return tx(async q => q.all("outbox.pending", limit), true);
+    },
+    async claim(workerId, limit = 100) {
+      id(workerId);
+      if (!number(limit) || limit > 1000) fail("INVALID_LIMIT");
+      return tx(async q => {
+        const rows = await q.all("outbox.ready", limit);
+        const claimed = [];
+        for (const row of rows) {
+          const result = await q.run("outbox.claim", workerId, row.outbox_id);
+          if (result.length === 1) claimed.push({ ...row, status: "claimed", claimed_by: workerId });
+        }
+        return claimed;
+      });
+    },
+    async acknowledge(workerId, outboxIdValue) {
+      id(workerId);
+      id(outboxIdValue);
+      return tx(async q => (await q.run("outbox.ack", outboxIdValue, workerId)).length === 1);
+    },
+    async fail(workerId, outboxIdValue, retryAfterMs = 1000) {
+      id(workerId);
+      id(outboxIdValue);
+      if (!number(retryAfterMs) || retryAfterMs > 86400000) fail("INVALID_RETRY");
+      return tx(async q => (await q.run("outbox.fail", retryAfterMs, outboxIdValue, workerId)).length === 1);
+    },
+    async read(outboxIdValue) {
+      id(outboxIdValue);
+      return tx(async q => await q.one("outbox.read", outboxIdValue), true);
+    },
+  };
+}
+
 // Only advance the cursor after projecting the complete batch. Terminal ACKs
 // also cover tool settlement, inbox retirement and the resume binding.
 async function persist(q, row, lease, events, plan) {
   const ids = scope(lease), { request, status, retired } = plan;
   let next = cursor(row);
-  await q.batch("event.append", events, payload => [...ids, number(++next), payload]);
+  const appended = events.map(payload => ({ seq: number(++next), payload }));
+  await q.batch("event.append", appended, item => [...ids, item.seq, item.payload]);
+  await q.batch("outbox.enqueue", appended, item => [
+    outboxId(ids[0], ids[1], item.seq), ids[0], ids[1], item.seq, "kernel.event", item.payload,
+  ]);
   if (events.length || request || status || retired)
     await projectWorkspace(q, row, lease, events, plan);
   if (request) return q.run("session.start", json(lease), request.leaseMs ?? null, next, ...ids);
@@ -99,6 +144,7 @@ function create(db) {
     ...createOperations(tx, lockSession),
     workspace: createWorkspaceStore(tx),
     supervisor: createSupervisorStore(tx, locked),
+    outbox: createOutbox(tx),
     memories: createMemoryStore(tx),
     async begin(ref) {
       const lease = identity(ref);

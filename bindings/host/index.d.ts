@@ -120,6 +120,31 @@ export interface StoreEvent {
   runId?: string | null;
   createdAt?: string;
 }
+export type OutboxStatus = "pending" | "claimed" | "delivered";
+export interface OutboxRow {
+  outbox_id: string;
+  owner_id: string;
+  session_id: string;
+  seq: number;
+  topic: string;
+  payload: string;
+  status: OutboxStatus;
+  attempts: number;
+  available_at: number;
+  claimed_by: string | null;
+  claimed_at: number | null;
+  created_at: number;
+}
+export interface OutboxStore {
+  pending(limit?: number): Promise<OutboxRow[]>;
+  claim(
+    workerId: string,
+    limit?: number,
+  ): Promise<Array<OutboxRow & { status: "claimed"; claimed_by: string }>>;
+  acknowledge(workerId: string, outboxId: string): Promise<boolean>;
+  fail(workerId: string, outboxId: string, retryAfterMs?: number): Promise<boolean>;
+  read(outboxId: string): Promise<OutboxRow | undefined>;
+}
 export interface WorkspaceHostStore extends HostStore {
   readonly results: import("./results.js").ResultsStore;
   readonly memories: import("./workspace-context.js").WorkspaceMemoryStore;
@@ -127,6 +152,8 @@ export interface WorkspaceHostStore extends HostStore {
   readonly workspace: import("./workspace-store.js").WorkspaceStore;
 }
 export interface HostStore extends ToolStore {
+  /** Durable event delivery projection, fenced by worker identity. */
+  readonly outbox: OutboxStore;
   /** Durable, lease-fenced native identity verification. Required for native resume. */
   readonly scopedNativeResume?: true;
   /** Persist the admitting Host's TTL and use it in relative recovery sweeps. */

@@ -29,3 +29,23 @@ CREATE TABLE IF NOT EXISTS ak_host_v1_events (
 CREATE TABLE IF NOT EXISTS ak_host_v1_tools (
     lease_key TEXT NOT NULL, operation_id TEXT NOT NULL, request_hash TEXT NOT NULL,
     status TEXT NOT NULL, result TEXT, PRIMARY KEY (lease_key, operation_id));
+
+-- Durable event delivery is a projection of the authoritative event journal.
+-- The unique scope/sequence key makes enqueue idempotent when a transaction
+-- is retried after the business event has already committed.
+CREATE TABLE IF NOT EXISTS ak_host_v1_outbox (
+    outbox_id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    seq BIGINT NOT NULL,
+    topic TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts BIGINT NOT NULL DEFAULT 0,
+    available_at BIGINT NOT NULL,
+    claimed_by TEXT,
+    claimed_at BIGINT,
+    created_at BIGINT NOT NULL,
+    UNIQUE (owner_id, session_id, seq));
+CREATE INDEX IF NOT EXISTS ak_host_v1_outbox_ready
+    ON ak_host_v1_outbox(status, available_at, owner_id, session_id, seq);

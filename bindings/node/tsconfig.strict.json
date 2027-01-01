@@ -26,6 +26,7 @@
     "src/canonical-json.mts",
     "src/host-callback.mts",
     "src/runtime/runtime-route.mts",
+    "src/history-text.mts",
     "src/context-manifest.mts",
     "src/context-controller.mts"
   ]

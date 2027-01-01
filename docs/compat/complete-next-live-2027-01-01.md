@@ -12,11 +12,28 @@ output.
 - `npm run build` passed with the rustup toolchain selected for the wasm build.
 - `npm run check:generated` passed with 31 required generated runtime files.
 - `npm run typecheck:strict` passed for Node, Host and SDK Bridge.
-- Node regression passed with 664 tests, 8 intentional skips and 0 failures
-  across 672 subtests (including nested contract cases).
+- Node regression passed with 668 tests, 6 intentional skips and 0 failures
+  across 674 subtests (including nested contract cases).
 - Gateway, managed SDK, entrypoint and public-export checks passed with 24
   passing tests and 4 intentional skips.
 - New Context, archive and memory tests passed with 27 tests and 0 failures.
+
+### Repository and outbox rerun
+
+The Rust storage planner now handles nested SQL expressions while batching
+trusted `VALUES` rows and keeps the `ON CONFLICT` suffix outside the repeated
+rows. The Host persists each journal event and its durable outbox projection in
+the same transaction. Outbox claims are fenced by worker identity, retries are
+delayed, acknowledgements are idempotent, and pending rows are ordered by the
+owner, session and journal sequence.
+
+- Rust storage planner regression passed.
+- SQLite Repository contract passed 2/2, including a 251-event batch split into
+  250 plus 1, duplicate commit idempotency, claim fencing, retry and ACK.
+- A temporary PostgreSQL 16 instance passed the outbox enqueue, ordered pending
+  read, claim fencing and idempotent acknowledgement smoke contract.
+- The generated Host policy was rebuilt after the SQL change and the full Node
+  regression passed with the counts above.
 
 ## Real model checks
 
@@ -68,8 +85,9 @@ Harness startup failure into a passing certification.
 ## Scope decision
 
 The new P2 modules are production-shaped and covered by deterministic contract
-tests. Full Repository outbox integration, Pi/ACP production certification,
-and long-duration soak remain separate release gates. Cross-process archive
-locking, stale-writer fencing and incomplete-compression recovery are covered
-by the archive tests in this revision. They are not represented as proof of
-the remaining release gates.
+tests. SQLite outbox integration and a PostgreSQL outbox smoke contract are
+covered. A single full contract matrix across PostgreSQL and PGlite, object
+storage delivery, Pi/ACP production certification and long-duration soak remain
+separate release gates. Cross-process archive locking, stale-writer fencing and
+incomplete-compression recovery are covered by the archive tests in this
+revision. They are not represented as proof of the remaining release gates.

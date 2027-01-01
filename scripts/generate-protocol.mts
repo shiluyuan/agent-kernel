@@ -118,7 +118,7 @@ export function sourceError(event, binding, legacy = false) {
   if (event.executionId !== binding.executionId || event.epoch !== binding.epoch ||
       event.sessionId !== binding.sessionId ||
       !(scope === "run"
-        ? event.runId === binding.runId && !sessionOnly.includes(event.type)
+      ? event.runId === binding.runId && !(typeof event.type === "string" && sessionOnly.includes(event.type))
         : scope === "session" && event.runId === null && sessionKinds.includes(event.type)))
     return "scope";
   const seq = event.runtimeSequence;
@@ -126,15 +126,25 @@ export function sourceError(event, binding, legacy = false) {
       BigInt(seq) > 18446744073709551615n) return "sequence";
 }
 `;
-function constants(values) {
-  return `function freeze(value) {
+function constants(values, typed = false) {
+  const freeze = typed
+    ? `function freeze(value: any): any {
   if (value && typeof value === "object") {
     for (const entry of Object.values(value)) freeze(entry);
     Object.freeze(value);
   }
   return value;
 }
-` + Object.entries(values).map(([name, value]) => {
+`
+    : `function freeze(value) {
+  if (value && typeof value === "object") {
+    for (const entry of Object.values(value)) freeze(entry);
+    Object.freeze(value);
+  }
+  return value;
+}
+`;
+  return freeze + Object.entries(values).map(([name, value]) => {
     const data = JSON.stringify(value, null, 2);
     return "export const " + name + " = " +
       (typeof value === "object" ? "freeze(" + data + ")" : data) + ";\n";
@@ -145,7 +155,14 @@ const protocolRuntime = constants({
   cleanups: closed.properties.cleanup.enum,
 }) + sourceValidation;
 save("protocol.generated.mjs", protocolRuntime);
-saveSource("protocol.generated.mts", protocolRuntime);
+const protocolRuntimeSource = constants({
+  ...manifest, drivers, sessionKinds, sessionOnly, restrictedCleanup, restrictedOutcome,
+  cleanups: closed.properties.cleanup.enum,
+}, true) + sourceValidation.replace(
+  "export function sourceError(event, binding, legacy = false) {",
+  "export function sourceError(event: any, binding: any, legacy = false): string | undefined {",
+);
+saveSource("protocol.generated.mts", protocolRuntimeSource);
 
 assert.deepEqual(manifest.questionKinds, schema.$defs.question.properties.kind.enum);
 const reply = defs["result.host.tool.invoke"];

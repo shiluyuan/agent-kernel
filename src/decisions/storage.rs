@@ -28,6 +28,7 @@ const SOURCES: &[&str] = &[
     include_str!("storage/supervisor.sql"),
     include_str!("storage/memory.sql"),
     include_str!("storage/results.sql"),
+    include_str!("storage/outbox.sql"),
 ];
 
 static STATEMENTS: LazyLock<BTreeMap<&str, &str>> = LazyLock::new(|| {
@@ -155,14 +156,60 @@ impl Dialect {
         let arity = sql.matches('?').count();
         // Both streams are ordered. Batch at most 250 rows, with the
         // template defining the row width, never the caller.
-        if matches!(name, "turn.details" | "event.append") {
+        if matches!(name, "turn.details" | "event.append" | "outbox.enqueue") {
             ensure!(
                 count.is_multiple_of(arity) && (1..=250).contains(&(count / arity)),
                 "invalid row batch"
             );
-            let (prefix, row) = sql.split_once("VALUES").context("row template")?;
-            let rows = std::iter::repeat_n(row.trim(), count / arity).collect::<Vec<_>>();
-            return Ok(self.bind(format!("{prefix}VALUES {}", rows.join(","))));
+            let (prefix, values) = sql.split_once("VALUES").context("row template")?;
+            // Keep a trusted suffix such as `ON CONFLICT ...` after the
+            // repeated VALUES rows. The old implementation repeated the
+            // suffix for every row, which produced invalid SQL for idempotent
+            // outbox inserts as soon as a commit contained more than one
+            // event.
+            let mut depth = 0usize;
+            let mut quoted = false;
+            let mut row_end = None;
+            let mut chars = values.char_indices().peekable();
+            while let Some((index, ch)) = chars.next() {
+                if ch == '\'' {
+                    // SQL escapes a quote by doubling it. Do not let a
+                    // parenthesis inside a literal affect row matching.
+                    if quoted && chars.peek().is_some_and(|(_, next)| *next == '\'') {
+                        chars.next();
+                    } else {
+                        quoted = !quoted;
+                    }
+                    continue;
+                }
+                if quoted {
+                    continue;
+                }
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth = depth.checked_sub(1).context("row template")?;
+                        if depth == 0 {
+                            row_end = Some(index + 1);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let row_end = row_end.context("row template")?;
+            let row = values[..row_end].trim();
+            let suffix = values[row_end..].trim();
+            let rows = std::iter::repeat_n(row, count / arity).collect::<Vec<_>>();
+            return Ok(self.bind(format!(
+                "{prefix}VALUES {}{}",
+                rows.join(","),
+                if suffix.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {suffix}")
+                }
+            )));
         }
         if sql.contains("?*") {
             ensure!((arity..=65535).contains(&count), "invalid list size");
@@ -243,11 +290,25 @@ mod tests {
                 assert!(Sqlite.statement(name, arity - 1).is_err(), "{name}");
             }
         }
+        let outbox_batch = Sqlite.statement("outbox.enqueue", 6 * 2).unwrap();
+        assert_eq!(outbox_batch.matches("ON CONFLICT").count(), 1);
+        assert_eq!(outbox_batch.matches("VALUES").count(), 1);
+        let ready = call(
+            "query",
+            json!({"pg": false, "key": "outbox.ready", "count": 1}),
+        )
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+        assert!(ready.contains("ORDER BY owner_id,session_id,seq LIMIT ?"));
         assert!(Sqlite.statement("SELECT ?", 1).is_err());
         for db in [Sqlite, Postgres] {
-            assert!(db.statement("event.append", 6).is_err());
-            assert!(db.statement("event.append", 1004).is_err());
-            assert!(db.statement("event.append", 1000).is_ok());
+            for (name, width) in [("event.append", 4), ("outbox.enqueue", 6)] {
+                assert!(db.statement(name, width).is_ok());
+                assert!(db.statement(name, width * 251).is_err());
+                assert!(db.statement(name, width * 250).is_ok());
+            }
         }
         assert!(Postgres.statement("turn.details", 501).is_err());
         assert!(Postgres.statement("turn.details", 3).is_err());
