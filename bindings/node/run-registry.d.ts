@@ -19,6 +19,8 @@ export interface RunRegistry {
   listRuns(filter?: Record<string, unknown>): Promise<any>;
   admitRun(input: Record<string, unknown>): Promise<any>;
   startRun(input: Record<string, unknown>): Promise<any>;
+  heartbeatRun(input: Record<string, unknown>): Promise<any>;
+  finishRun(input: Record<string, unknown>): Promise<any>;
   recoverRun(input: Record<string, unknown>): Promise<any>;
   pauseRun(input: Record<string, unknown>): Promise<any>;
   resumeRun(input: Record<string, unknown>): Promise<any>;
@@ -44,6 +46,8 @@ export interface BotRun {
   join(strategy?: "all" | "anySuccess" | "collectSuccess" | "failFast"): Promise<any>;
   ack(sequence: number): Promise<any>;
   appendEvent(payload: unknown): Promise<any>;
+  heartbeat(): Promise<any>;
+  finish(status?: "succeeded" | "completed" | "failed" | "cancelled" | "canceled" | "interrupted", reason?: string): Promise<any>;
   cancel(): Promise<any>;
   pause(): Promise<any>;
   resume(): Promise<any>;

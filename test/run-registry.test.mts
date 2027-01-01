@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
-import { createRunRegistry } from "../bindings/node/dist/run-registry.mjs";
+import { createBotRuntime, createRunRegistry } from "../bindings/node/dist/run-registry.mjs";
 
 const binary = process.env.AGENT_KERNEL_HOST || "agent-kernel-host";
 let available = Boolean(process.env.AGENT_KERNEL_HOST);
@@ -22,6 +22,7 @@ test("Rust Run Registry owns lifecycle, lane events and parent join", { skip: !a
     sessionId: "session",
     taskId: "task",
     harnessId: "codex",
+    laneKind: "foregroundChat",
     runtimeRevision: "runtime",
     resourceBudget: { maxChildRuns: 2 },
   };
@@ -37,8 +38,10 @@ test("Rust Run Registry owns lifecycle, lane events and parent join", { skip: !a
       idempotencyKey: "node-test-child-key",
       taskId: "child-task",
       parentRunId: parent.runId,
+      laneKind: "backgroundTask",
     });
     assert.equal(child.rootRunId, parent.runId);
+    assert.equal(child.laneKind, "backgroundTask");
     const { snapshot: childSnapshot } = await registry.forkContextSnapshot({
       sourceSnapshotId: rootSnapshot.snapshotId, snapshotId: "node-test-context-child",
       runId: child.runId, runtimeRevision: "runtime", digest: "digest-child",
@@ -69,5 +72,35 @@ test("Rust Run Registry owns lifecycle, lane events and parent join", { skip: !a
     assert.equal((await registry.joinRuns({ parentRunId: parent.runId, strategy: "all" })).join.status, "pending");
   } finally {
     await registry.close();
+  }
+});
+
+test("BotRuntime exposes fenced heartbeat and terminal finish", { skip: !available }, async () => {
+  const runtime = await createBotRuntime({ binary });
+  const suffix = Date.now().toString(36);
+  const run = await runtime.start({
+    runId: `node-bot-${suffix}`,
+    idempotencyKey: `node-bot-key-${suffix}`,
+    tenantId: "tenant",
+    botId: "single-bot",
+    botRevision: "bot-rev-1",
+    sessionId: `session-${suffix}`,
+    taskId: `task-${suffix}`,
+    harnessId: "codex",
+    modelRef: "deepseek-v4.1-flash",
+    runtimeRevision: "runtime-1",
+    laneKind: "foregroundChat",
+  });
+  try {
+    assert.equal(run.run.state, "active");
+    const heartbeat = await run.heartbeat();
+    assert.equal(heartbeat.run.state, "active");
+    const finished = await run.finish("succeeded");
+    assert.equal(finished.run.state, "completed");
+    assert.equal((await runtime.registry.getRun(run.run.runId)).run.state, "completed");
+    await assert.rejects(run.heartbeat(), { code: "RUN_NOT_LIVE" });
+  } finally {
+    await run.close();
+    await runtime.close();
   }
 });

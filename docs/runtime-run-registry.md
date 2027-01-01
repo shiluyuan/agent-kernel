@@ -37,3 +37,12 @@ The Node and Python SDKs are protocol facades. They do not keep a second
 lifecycle state machine. The Fleet crate adds placement, fair queueing,
 multi-level quotas, node leases, parent-child budgets and recovery above this
 Host boundary.
+
+The Node `createBotRuntime` helper exposes the same fenced lifecycle for a
+single Bot. `start` returns a run handle with `events`, `spawn`, `join`,
+`heartbeat`, `finish`, `cancel`, `pause`, `resume` and `recover`. Chat runs
+should use `laneKind: "foregroundChat"`; product-owned background work should
+use `laneKind: "backgroundTask"` and keep its own `taskId` while sharing the
+Bot and tenant identity. `heartbeat` refreshes the Rust lease and `finish`
+commits the terminal state. Both calls carry the immutable runtime revision,
+so an old session cannot update a newer Bot deployment.
