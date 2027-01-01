@@ -236,7 +236,14 @@ pub struct Input {
     pub epoch: String,
     pub session_id: String,
     pub run_id: String,
+    /// v1 compatibility alias for `harnessId`. New callers should prefer
+    /// `harnessId`; the admission boundary normalizes both to one identity.
+    #[serde(default)]
     pub backend: String,
+    #[serde(default)]
+    pub harness_id: Option<String>,
+    #[serde(default)]
+    pub transport_id: Option<String>,
     pub agent_ref: Option<String>,
     pub workspace_ref: String,
     pub policy_ref: String,
@@ -249,6 +256,10 @@ pub struct Input {
     /// Explicit gateway/provider reference, overriding the selected profile's
     /// gateway when policy permits it.
     pub provider_ref: Option<String>,
+    /// Provider identity may be supplied independently from the configured
+    /// gateway key. The gateway is resolved by its declared provider ID.
+    #[serde(default)]
+    pub provider_id: Option<String>,
     /// Provider-neutral thinking budget. The selected model gateway maps this
     /// to the harness/provider request field.
     pub reasoning_effort: Option<String>,
@@ -329,18 +340,11 @@ impl Config {
     pub fn prepare(&self, spec: Input) -> Result<Launch> {
         let (mut launch, extensions) = self.admit(spec)?;
         // Only a real start may read the API key or reserve a relay socket.
-        if let Some(source) = launch.model.as_ref().and_then(|m| m.api_key_env.as_ref()) {
-            let target = match launch.spec.backend.as_str() {
-                "dsh" => Some("DSH_OPENAI_API_KEY"),
-                "claude" => Some("ANTHROPIC_API_KEY"),
-                "codex" => Some("OPENAI_API_KEY"),
-                _ => None,
-            };
-            if let Some(target) = target
-                && let Ok(value) = std::env::var(source)
-            {
-                launch.program.env.insert(target.into(), value);
-            }
+        if let Some(source) = launch.model.as_ref().and_then(|m| m.api_key_env.as_ref())
+            && let Some(target) = crate::harness::model_api_key_env(&launch.spec.backend)?
+            && let Ok(value) = std::env::var(source)
+        {
+            launch.program.env.insert(target.into(), value);
         }
         if !extensions.relay.is_empty() {
             let endpoint = crate::relay::Endpoint::new(extensions.relay)?;
@@ -354,6 +358,21 @@ impl Config {
     }
 
     fn admit(&self, mut spec: Input) -> Result<(Launch, crate::extensions::Resolution)> {
+        if let Some(harness_id) = spec.harness_id.take() {
+            ensure!(!harness_id.trim().is_empty(), "harnessId is empty");
+            ensure!(
+                spec.backend.is_empty() || spec.backend == harness_id,
+                "backend and harnessId conflict"
+            );
+            spec.backend = harness_id;
+        }
+        ensure!(!spec.backend.trim().is_empty(), "missing harnessId");
+        if let Some(transport_id) = &spec.transport_id {
+            ensure!(
+                crate::harness::transport_id(&spec.backend)? == transport_id,
+                "transportId is incompatible with the selected harness"
+            );
+        }
         let mut policy = self
             .policies
             .get(&spec.policy_ref)
@@ -377,11 +396,12 @@ impl Config {
         ensure!(dir.is_absolute(), "workspace must be absolute");
         let dir = dir.canonicalize()?;
         ensure!(dir.is_dir(), "workspace is not a directory");
-        let bridge = if spec.backend == "bridge-v1" {
+        let program_source = crate::harness::program_source(&spec.backend)?;
+        let bridge = if matches!(program_source, crate::harness::ProgramSource::BridgeAgent) {
             let name = spec
                 .agent_ref
                 .as_ref()
-                .context("bridge-v1 requires agentRef")?;
+                .context("harness requires agentRef")?;
             ensure!(
                 policy.bridge_agents.contains(name),
                 "bridge agent not permitted"
@@ -398,19 +418,42 @@ impl Config {
             &bridge.program
         } else if let Some(agent) = &spec.agent_ref {
             ensure!(
-                matches!(spec.backend.as_str(), "acp-v1" | "acp-v2")
+                matches!(program_source, crate::harness::ProgramSource::AcpAgent)
                     && policy.acp_agents.contains(agent),
-                "ACP agent not permitted"
+                "harness agent not permitted"
             );
             self.acp_agents
                 .get(agent)
                 .context("ACP agent not configured")?
         } else {
+            ensure!(
+                matches!(
+                    program_source,
+                    crate::harness::ProgramSource::Backend
+                        | crate::harness::ProgramSource::AcpAgent
+                ),
+                "harness requires agentRef"
+            );
             self.backends
                 .get(&spec.backend)
                 .context("backend not configured")?
         }
         .clone();
+        if spec.provider_ref.is_none()
+            && let Some(provider_id) = &spec.provider_id
+        {
+            let matches = self
+                .model_gateways
+                .iter()
+                .filter(|(_, gateway)| gateway.provider.as_deref() == Some(provider_id.as_str()))
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>();
+            ensure!(
+                matches.len() == 1,
+                "providerId must resolve to one model gateway"
+            );
+            spec.provider_ref = matches.into_iter().next();
+        }
         let model = crate::model::resolve(
             &self.model_profiles,
             &self.model_gateways,
@@ -419,6 +462,13 @@ impl Config {
             spec.model.as_deref(),
             spec.reasoning_effort.as_deref(),
         )?;
+        if let Some(provider_id) = &spec.provider_id {
+            ensure!(
+                model.as_ref().and_then(|route| route.provider.as_deref())
+                    == Some(provider_id.as_str()),
+                "providerId does not match the selected model gateway"
+            );
+        }
         // Legacy "model" also resolves configured profile names. Apply the
         // same allow-list regardless of how the profile was selected.
         if let Some(model_ref) = spec.model_ref.as_ref().or_else(|| {
@@ -449,11 +499,7 @@ impl Config {
                     .get(gateway_name)
                     .context("unknown model gateway")?;
                 ensure!(
-                    match spec.backend.as_str() {
-                        "codex" | "dsh" => gateway.protocol == "openai-responses",
-                        "claude" => gateway.protocol == "anthropic-messages",
-                        _ => true,
-                    },
+                    crate::harness::model_gateway_compatible(&spec.backend, &gateway.protocol),
                     "model gateway protocol is incompatible with the selected harness"
                 );
                 if let Some(credential) = &gateway.credential_ref {
@@ -465,50 +511,7 @@ impl Config {
                         program.inherit_env.extend(names.iter().cloned());
                     }
                 }
-                for (key, value) in &gateway.env {
-                    program.env.insert(key.clone(), value.clone());
-                }
-                program.env.insert(
-                    "AGENT_KERNEL_MODEL_GATEWAY_URL".into(),
-                    gateway.base_url.clone(),
-                );
-                program.env.insert(
-                    "AGENT_KERNEL_MODEL_PROTOCOL".into(),
-                    gateway.protocol.clone(),
-                );
-                if let Some(provider) = &gateway.provider {
-                    program
-                        .env
-                        .insert("AGENT_KERNEL_MODEL_PROVIDER".into(), provider.clone());
-                }
-                if let Some(source) = &gateway.api_key_env {
-                    program
-                        .env
-                        .insert("AGENT_KERNEL_MODEL_API_KEY_ENV".into(), source.clone());
-                }
-                match (spec.backend.as_str(), gateway.protocol.as_str()) {
-                    ("dsh", "openai-responses" | "openai-chat") => {
-                        program
-                            .env
-                            .insert("DSH_OPENAI_BASE_URL".into(), gateway.base_url.clone());
-                    }
-                    ("claude", "anthropic-messages") => {
-                        program
-                            .env
-                            .insert("ANTHROPIC_BASE_URL".into(), gateway.base_url.clone());
-                    }
-                    ("codex", "openai-responses" | "openai-chat") => {
-                        program
-                            .env
-                            .insert("OPENAI_BASE_URL".into(), gateway.base_url.clone());
-                    }
-                    _ => {}
-                }
-                program
-                    .inherit_env
-                    .extend(gateway.inherit_env.iter().cloned());
-                program.inherit_env.sort();
-                program.inherit_env.dedup();
+                crate::harness::configure_model_gateway(&spec.backend, gateway, &mut program)?;
             }
             // A legacy model alias can select a different profile or gateway
             // while resolving to the same wire model. Retain both identities
@@ -523,8 +526,8 @@ impl Config {
             spec.reasoning_effort = route.reasoning_effort.clone();
         }
         ensure!(
-            spec.backend != "acp-v2" || spec.model.is_none(),
-            "v2 model selection unsupported"
+            crate::harness::supports_model_selection(&spec.backend)? || spec.model.is_none(),
+            "model selection unsupported by harness"
         );
         ensure!(
             executable(&program.command),
@@ -538,7 +541,8 @@ impl Config {
         }
         if let Some(mode) = &spec.mode_id {
             ensure!(
-                spec.backend == "acp-v1" && features.iter().any(|f| f == "session-options"),
+                crate::harness::supports_mode(&spec.backend, mode)?
+                    && features.iter().any(|f| f == "session-options"),
                 "session mode unsupported"
             );
             ensure!(
@@ -553,8 +557,9 @@ impl Config {
             "image input unsupported"
         );
         ensure!(
-            spec.attachments.is_empty() || spec.backend != "acp-v2",
-            "structured attachments unsupported by ACP v2 adapter"
+            spec.attachments.is_empty()
+                || crate::harness::supports_structured_attachments(&spec.backend)?,
+            "structured attachments unsupported by harness"
         );
         ensure!(
             spec.required_capabilities

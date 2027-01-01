@@ -1,6 +1,9 @@
 //! Private, session-bound Claude observations. Never deserialize arbitrary SDK
 //! objects, include provider errors in a diagnostic or expose child transcripts.
-use super::{bounded, limit, tools::Tools};
+use crate::{
+    bridge::{bounded, limit},
+    harness_sdk::Tools,
+};
 use crate::{decisions::routing::sdk::CLAUDE_ERRORS, session::Session};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -45,7 +48,7 @@ enum Notice {
 }
 
 #[derive(Default)]
-pub(super) struct NativeActivity {
+pub(crate) struct NativeActivity {
     tasks: HashMap<String, Task>,
 }
 
@@ -62,7 +65,7 @@ fn valid(value: &Option<String>, size: usize) -> bool {
 }
 
 impl NativeActivity {
-    pub(super) async fn observe(
+    pub(crate) async fn observe(
         &mut self,
         s: &Session,
         tools: &mut Tools,
@@ -235,7 +238,7 @@ struct Usage {
     cache_creation_input_tokens: Option<u64>,
 }
 
-pub(super) async fn finish(s: &Session, result: Value) -> Result<&'static str> {
+pub(crate) async fn finish(s: &Session, result: Value) -> Result<&'static str> {
     let f: Finish =
         serde_json::from_value(result).map_err(|_| anyhow::anyhow!("invalid Claude finish"))?;
     ensure!(

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, sync::LazyLock};
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverDescriptor {
     pub backend: &'static str,
@@ -209,6 +209,7 @@ impl DriverDescriptor {
     pub fn harness_descriptor(&self, harness_id: &str) -> Value {
         json!({
             "harnessId": harness_id,
+            "transportId": self.transport(),
             "transport": self.transport(),
             "version": 1,
             "sessionStrategy": self.session_strategy,

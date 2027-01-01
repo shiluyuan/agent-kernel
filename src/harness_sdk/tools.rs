@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(super) struct Tools {
+pub(crate) struct Tools {
     calls: HashMap<String, Call>,
 }
 
@@ -55,7 +55,7 @@ impl ToolResult {
 }
 
 impl Tools {
-    pub(super) fn result(&mut self, session: &str, mut packet: Value) -> Result<Option<Value>> {
+    pub(crate) fn result(&mut self, session: &str, mut packet: Value) -> Result<Option<Value>> {
         ensure!(
             packet["sessionId"] == session && packet.as_object().is_some_and(|o| o.len() == 3),
             "invalid SDK tool envelope"
@@ -71,9 +71,9 @@ impl Tools {
             .map(|emit| emit.then_some(data))
     }
 
-    pub(super) fn observe(&mut self, kind: &str, data: &mut Value) -> Result<bool> {
+    pub(crate) fn observe(&mut self, kind: &str, data: &mut Value) -> Result<bool> {
         let id = data["callId"].as_str().context("missing SDK call ID")?;
-        ensure!(super::bounded(id, 512), "invalid SDK call ID");
+        ensure!(crate::bridge::bounded(id, 512), "invalid SDK call ID");
         // Keep terminal markers. Dropping one could reopen the same card. At
         // capacity, fail rather than lose evidence of a dispatched operation.
         ensure!(
@@ -108,7 +108,7 @@ impl Tools {
         if let Some(name) = call.name.as_ref() {
             data["name"] = json!(name);
         } else if let Some(name) = data["name"].as_str() {
-            ensure!(super::bounded(name, 512), "invalid SDK tool name");
+            ensure!(crate::bridge::bounded(name, 512), "invalid SDK tool name");
             call.name = Some(name.to_owned());
         } else if call.ended {
             data["name"] = json!("tool");

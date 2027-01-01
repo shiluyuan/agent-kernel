@@ -1,10 +1,11 @@
-#[path = "acp_startup.rs"]
+mod events;
+mod options;
 mod startup;
-use crate::{
-    acp_events::{Projection, outcome},
-    process::Pipes,
-    session::Session,
-};
+mod transport;
+#[cfg(feature = "acp-v2")]
+pub(crate) mod v2;
+use self::events::{Projection, outcome};
+use crate::{process::Pipes, session::Session};
 use agent_client_protocol::{
     Agent, Client, Error,
     schema::ProtocolVersion,
@@ -66,7 +67,7 @@ enum LiveUpdate {
     SealInput(String),
 }
 
-pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
+pub(crate) async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let active = State::default();
     let notified = active.clone();
     let asked = active.clone();
@@ -74,7 +75,7 @@ pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let next = AtomicU64::new(0);
     let (tx, rx) = mpsc::channel(128);
     let approvals = tx.clone();
-    let (transport, _reader) = crate::acp_transport::bounded(p);
+    let (transport, _reader) = transport::bounded(p);
     Client
         .v1()
         .on_receive_notification(

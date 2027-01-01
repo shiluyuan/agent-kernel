@@ -46,9 +46,12 @@ impl Config {
         launch.with_context_report(json!({
             "valid":true,
             "backend":launch.spec.backend,
+            "harnessId":launch.spec.backend,
+            "transportId":crate::harness::transport_id(&launch.spec.backend).ok(),
             "capabilities":launch.features,
             "modelRef":model_ref,
             "providerRef":provider_ref,
+            "providerId":model.and_then(|m| m.provider.as_deref()),
             "reasoningEffort":launch.spec.reasoning_effort,
             "extensions":routes,
             "extensionRevision":extensions.revision,

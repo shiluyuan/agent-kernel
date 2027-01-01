@@ -3,11 +3,8 @@
 mod connection;
 pub(crate) use connection::Connection;
 
-pub(crate) async fn run_codex(
-    session: &crate::session::Session,
-    rpc: crate::native::Native,
-) -> anyhow::Result<&'static str> {
-    crate::codex::run(&Connection::new(session), rpc).await
-}
+// Keep the pre-adapter public discovery API available for existing hosts.
+// Execution itself is resolved by `crate::harness::registry`; these modules
+// only expose passive registration and probe contracts.
 pub mod probe;
 pub mod registry;

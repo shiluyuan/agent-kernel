@@ -1,5 +1,13 @@
-use super::Command;
+mod claude;
+mod dsh;
+mod projection;
+mod tools;
+
+pub(crate) use projection::Projection;
+pub(crate) use tools::Tools;
+
 use crate::native::Native;
+use crate::runtime::{Command, inbox::Inbox};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
@@ -28,7 +36,7 @@ fn reusable(frame: &Value) -> bool {
 
 // Never block sibling sessions on a stalled SDK consumer. A full inbox drops
 // only that route. Release still travels over the control channel.
-pub(super) async fn serve(
+pub(crate) async fn serve(
     mut rpc: Native,
     mut commands: mpsc::Receiver<Command>,
     retired: watch::Sender<bool>,
@@ -40,7 +48,7 @@ pub(super) async fn serve(
             command = commands.recv() => match command {
                 None => return Ok(()),
                 Some(Command::Open { channel, sink }) => {
-                    routes.insert(channel, super::inbox::Inbox::new(sink));
+                    routes.insert(channel, Inbox::new(sink));
                 }
                 Some(Command::Write { channel, frame }) => {
                     if routes.contains_key(&channel) {

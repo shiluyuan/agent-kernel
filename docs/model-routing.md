@@ -2,9 +2,10 @@
 
 Agent Kernel 把 Harness 和模型路由分成两层。
 
-- `backend` 选择执行 Harness。当前包括 `codex`、`claude` 和 `dsh`。
+- `harnessId` 选择执行 Harness，`backend` 是兼容别名。`transportId` 由注册表声明，不能由请求伪造。
 - `modelRef` 选择一个模型配置。配置中包含真实发送的 `model`、`gateway` 和可选的思考强度集合。
 - `providerRef` 可以在单次执行中显式覆盖模型配置使用的网关。
+- `providerId` 表示网关声明的提供方标签。省略 `providerRef` 时，Kernel 只接受唯一匹配的网关，避免把提供方名称误当成 Harness。
 - `reasoningEffort` 是 Kernel 的统一字段。Kernel 将它传到 Codex 的 `turn/start.effort`、Claude SDK 的 `effort` 和 DSH SDK 的 `reasoningEffort`。
 
 LiteLLM 作为独立的模型网关运行在 Kernel 外部。Kernel 不把 LiteLLM 进程嵌入 Harness，也不把 API key 写进配置。一个典型配置如下。

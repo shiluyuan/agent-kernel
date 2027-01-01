@@ -4,6 +4,16 @@
 //! translates the vendor protocol and reports the capabilities it really
 //! supports. Adapters must not manufacture completion or side-effect receipts.
 
+mod acp;
+mod codex;
+mod registry;
+
+pub(crate) use registry::{ProbeKind, ProgramSource};
+
+// The executable registry consumes the shared decision-layer inventory. This
+// keeps the WASM decision crate and the native worker on one descriptor list.
+pub use crate::decisions::assembly::{DRIVERS, DriverDescriptor};
+
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -188,8 +198,14 @@ impl HarnessDescriptor {
 
 pub type HarnessFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, HarnessError>> + Send + 'a>>;
 
-/// Vendor-specific protocol implementation. Admission and resource limits are
-/// intentionally outside this trait and remain owned by the Rust Host.
+/// Compatibility control-plane contract for external hosts and SDKs.
+///
+/// The process-owning execution path uses the executable registry in
+/// `registry.rs` and its `RuntimeAdapter` boundary. This trait remains the
+/// stable declarative open/resume/close contract used by existing integrations
+/// while those callers migrate to the executable registry. Keeping that
+/// distinction explicit prevents a new adapter from being registered here and
+/// then accidentally bypassing the process lifecycle owner.
 pub trait HarnessAdapter: Send + Sync {
     fn descriptor(&self) -> &HarnessDescriptor;
     fn validate(&self, request: &RunRequest) -> Result<ValidatedRun, HarnessError> {
@@ -235,7 +251,15 @@ impl HarnessCatalog {
     }
 }
 
+/// Product-facing descriptors from the executable adapter registry. Keeping
+/// this projection here makes the advertised inventory and the actual factory
+/// registrations come from one source of truth.
+pub fn executable_descriptors() -> Vec<Value> {
+    registry::descriptor_values()
+}
+
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
     use std::future::ready;
@@ -346,4 +370,106 @@ mod tests {
             Err(HarnessError::InvalidDescriptor("transport"))
         ));
     }
+}
+
+/// Configure the child process through the resolved Harness adapter.
+pub(crate) fn configure_process(
+    launch: &crate::config::Launch,
+    command: &mut tokio::process::Command,
+    pooled: bool,
+) -> anyhow::Result<()> {
+    let adapter = registry::resolve(&launch.spec.backend)?;
+    adapter.configure_process(launch, command, pooled);
+    Ok(())
+}
+
+pub(crate) fn model_gateway_compatible(backend: &str, protocol: &str) -> bool {
+    registry::model_gateway_compatible(backend, protocol)
+}
+
+pub(crate) fn configure_model_gateway(
+    backend: &str,
+    gateway: &crate::model::ModelGateway,
+    program: &mut crate::config::Program,
+) -> anyhow::Result<()> {
+    registry::configure_model_gateway(backend, gateway, program)
+}
+
+pub(crate) fn model_api_key_env(backend: &str) -> anyhow::Result<Option<&'static str>> {
+    registry::model_api_key_env(backend)
+}
+
+pub(crate) fn program_source(backend: &str) -> anyhow::Result<registry::ProgramSource> {
+    registry::program_source(backend)
+}
+
+pub(crate) fn probe_kind(backend: &str) -> anyhow::Result<registry::ProbeKind> {
+    registry::probe_kind(backend)
+}
+
+pub(crate) fn supports_mode(backend: &str, mode: &str) -> anyhow::Result<bool> {
+    registry::supports_mode(backend, mode)
+}
+
+pub(crate) fn supports_model_selection(backend: &str) -> anyhow::Result<bool> {
+    registry::supports_model_selection(backend)
+}
+
+pub(crate) fn supports_structured_attachments(backend: &str) -> anyhow::Result<bool> {
+    registry::supports_structured_attachments(backend)
+}
+
+pub(crate) fn requires_bridge_version(backend: &str) -> anyhow::Result<bool> {
+    registry::requires_bridge_version(backend)
+}
+
+pub(crate) fn transport_id(backend: &str) -> anyhow::Result<&'static str> {
+    Ok(registry::resolve(backend)?.descriptor().transport_id())
+}
+
+pub(crate) fn publishes_capabilities(backend: &str) -> bool {
+    registry::resolve(backend)
+        .map(|adapter| adapter.publishes_capabilities())
+        .unwrap_or(false)
+}
+
+pub(crate) fn session_strategy(backend: &str) -> anyhow::Result<&'static str> {
+    registry::session_strategy(backend)
+}
+
+pub(crate) fn steering_requires_ephemeral(backend: &str) -> anyhow::Result<bool> {
+    registry::steering_requires_ephemeral(backend)
+}
+
+pub(crate) fn has_steering_grant(launch: &crate::config::Launch) -> bool {
+    registry::has_steering_grant(launch).unwrap_or(false)
+}
+
+/// Execute an isolated process through the registered Harness adapter.
+pub(crate) async fn run_direct(
+    session: &crate::session::Session,
+    pipes: crate::process::Pipes,
+) -> anyhow::Result<&'static str> {
+    let adapter = registry::resolve(&session.launch().spec.backend)?;
+    adapter.run_direct(session, pipes).await
+}
+
+/// Execute a pooled channel through the registered Harness adapter.
+pub(crate) async fn run_pooled(
+    session: &crate::session::Session,
+    rpc: crate::native::Native,
+) -> anyhow::Result<&'static str> {
+    let adapter = registry::resolve(&session.launch().spec.backend)?;
+    adapter.run_pooled(session, rpc).await
+}
+
+/// Start a pooled protocol server through the same adapter registry.
+pub(crate) async fn serve_pooled(
+    backend: &str,
+    rpc: crate::native::Native,
+    commands: tokio::sync::mpsc::Receiver<crate::runtime::Command>,
+    retired: tokio::sync::watch::Sender<bool>,
+) -> anyhow::Result<()> {
+    let adapter = registry::resolve(backend)?;
+    adapter.serve_pooled(rpc, commands, retired).await
 }

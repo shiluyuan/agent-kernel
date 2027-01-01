@@ -1,7 +1,7 @@
 //! ACP v1 replays old turns during session/load. Only session metadata can
 //! contribute to this run before the host confirms the native binding.
+use super::options::{commands, settings};
 use super::protocol_error;
-use crate::acp_options::{commands, settings};
 use agent_client_protocol::{Agent, Error, JsonRpcRequest, Result, v1::ConnectionTo};
 use serde_json::{Value, json};
 use std::sync::Arc;

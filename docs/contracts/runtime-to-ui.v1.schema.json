@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:shiluyuan:agent-kernel:runtime-to-ui:1",
+  "title": "Agent Kernel runtime to Agent UI event mapping v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "source", "target", "mapping"],
+  "properties": {
+    "version": {"const": 1},
+    "source": {"const": "urn:shiluyuan:agent-kernel:runtime-event:1"},
+    "target": {"const": "urn:shiluyuan:agent-ui-kit:event:1"},
+    "mapping": {
+      "type": "object",
+      "propertyNames": {"type": "string", "pattern": "^\\S+$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "targetTypes"],
+        "properties": {
+          "mode": {"enum": ["project", "host-only", "drop"]},
+          "targetTypes": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^\\S+$"},
+            "uniqueItems": true
+          },
+          "notes": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -1,8 +1,9 @@
 //! A worker owns one immutable trust partition. Each execution retains its own
 //! journal, ACK window, prompts, callbacks, cancellation and native RPC inbox.
-mod codex;
-mod inbox;
-mod sdk;
+// Protocol implementations are owned by Harness adapters. Runtime keeps only
+// the generic pool, lane and inbox machinery. Adapter-specific pooled servers
+// live under `harness` and are reached through the executable registry.
+pub(crate) mod inbox;
 
 use crate::{
     config::Launch,
@@ -86,22 +87,17 @@ pub(crate) struct Lease {
 /// relays and steering grants are narrowed to ephemeral execution, while an
 /// unsupported widening is rejected.
 pub(crate) fn resolve_mode(c: &Launch, requested: Mode) -> Option<Mode> {
-    let supported = match crate::protocol::driver(&c.spec.backend).map(|d| d.session_strategy) {
+    let supported = match crate::harness::session_strategy(&c.spec.backend).ok() {
         Some("shared") => Mode::Shared,
         Some("session") => Mode::Session,
         _ => Mode::Ephemeral,
     };
-    let steering = [
-        "AGENT_KERNEL_DSH_STEER_PORT",
-        "AGENT_KERNEL_DSH_STEER_TOKEN",
-    ]
-    .iter()
-    .any(|key| c.program.env.contains_key(*key) || c.program.inherit_env.iter().any(|v| v == key));
+    let steering = crate::harness::has_steering_grant(c);
     route::resolve(
         supported,
         requested,
         c.relay.is_some(),
-        c.spec.backend == "dsh",
+        crate::harness::steering_requires_ephemeral(&c.spec.backend).unwrap_or(false),
         steering,
     )
 }
@@ -124,9 +120,12 @@ pub(crate) fn profile(c: &Launch, shared: bool) -> Result<Value> {
     Ok(json!({
         "session": (!shared).then_some(&s.session_id),
         "contextBinding":c.context_binding,
-        "backend":s.backend, "workspace":s.workspace_ref, "dir":c.dir, "policy":s.policy_ref,
+        "backend":s.backend, "harnessId":s.backend,
+        "transportId":crate::harness::transport_id(&s.backend)?,
+        "workspace":s.workspace_ref, "dir":c.dir, "policy":s.policy_ref,
         "credential":s.credential_ref, "agent":s.agent_ref, "bot":s.bot_ref, "model":s.model,
         "modelRef":s.model_ref, "providerRef":s.provider_ref,
+        "providerId":c.model.as_ref().and_then(|model| model.provider.as_deref()),
         "modelRoute":c.model, "reasoningEffort":s.reasoning_effort, "mode":s.mode_id, "system":s.system_prompt, "features":c.features,
         "tools":tools, "skills":c.skills, "extensions":s.extensions, "revision":c.registry_revision
     }))
@@ -171,16 +170,12 @@ impl Pool {
             let (tx, rx) = mpsc::channel(256);
             let (stop, stopping) = oneshot::channel();
             let retired = self.retired.clone();
-            let is_codex = c.spec.backend == "codex";
+            let backend = c.spec.backend.clone();
             let task = tokio::spawn(async move {
                 let admission = retired.clone();
                 let driver = async move {
                     let rpc = Native::new(pipes);
-                    if is_codex {
-                        codex::serve(rpc, rx, admission).await
-                    } else {
-                        sdk::serve(rpc, rx, admission).await
-                    }
+                    crate::harness::serve_pooled(&backend, rpc, rx, admission).await
                 };
                 tokio::select! {_ = stopping=>{}, _ = driver=>{}}
                 retired.send_replace(true);
@@ -267,7 +262,7 @@ impl Pool {
 impl Lane {
     pub async fn write(&self, frame: Value) -> Result<()> {
         // Bound the request before it reaches the shared writer. Leave space
-        // for the SDK UUID envelope or a rewritten Codex RPC request id.
+        // for the SDK UUID envelope or a rewritten RPC request id.
         ensure!(
             serde_json::to_vec(&frame)?.len() + 128 <= crate::wire::FRAME_LIMIT,
             "oversized engine request"

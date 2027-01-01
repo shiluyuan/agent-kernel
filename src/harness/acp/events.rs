@@ -1,4 +1,4 @@
-#[path = "acp_tools.rs"]
+#[path = "tools.rs"]
 mod tools;
 use crate::session::Session;
 use anyhow::{Context, Result, ensure};
@@ -108,8 +108,7 @@ impl Projection {
                 }
             }
             Some("available_commands_update") if s.enabled("session-options") => {
-                s.emit("run.options", crate::acp_options::commands(u))
-                    .await?;
+                s.emit("run.options", super::options::commands(u)).await?;
             }
             Some("current_mode_update") if s.enabled("session-options") => {
                 if let Some(m) = u["currentModeId"].as_str() {
@@ -117,8 +116,7 @@ impl Projection {
                 }
             }
             Some("config_option_update") if s.enabled("session-options") => {
-                s.emit("run.options", crate::acp_options::settings(u))
-                    .await?;
+                s.emit("run.options", super::options::settings(u)).await?;
             }
             Some("plan") => {
                 self.plan

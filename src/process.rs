@@ -46,13 +46,8 @@ impl Managed {
                 command.env(key, v);
             }
         }
-        // This transport control flag is never inherited from user configuration.
-        if matches!(c.spec.backend.as_str(), "claude" | "dsh") {
-            command.env_remove("AGENT_KERNEL_RUNTIME_POOL");
-            if pooled {
-                command.env("AGENT_KERNEL_RUNTIME_POOL", "1");
-            }
-        }
+        // Harness-specific process flags are owned by the resolved adapter.
+        crate::harness::configure_process(c, &mut command, pooled)?;
         Self::spawn_command(command)
     }
     // Explicit probes have an isolated HOME and no inherited environment.
@@ -202,32 +197,20 @@ pub(crate) async fn run_in(s: Session, target: Option<crate::server::Target>) {
                 json!({"enabled":s.launch().features}),
             )
             .await?;
-            return match s.launch().spec.backend.as_str() {
-                "codex" => crate::driver::run_codex(&s, rpc).await,
-                _ => crate::bridge::run(&s, rpc).await,
-            };
+            return crate::harness::run_pooled(&s, rpc).await;
         }
         let (child, pipes) = Managed::spawn(&s, false)?;
         process = Some(child);
         let id = process.as_ref().unwrap().identity()?;
         s.barrier("runtime.process_bound", id).await?;
-        if s.launch().spec.backend != "acp-v1" {
+        if crate::harness::publishes_capabilities(&s.launch().spec.backend) {
             s.emit(
                 "capabilities.updated",
                 json!({"enabled":s.launch().features}),
             )
             .await?;
         }
-        match s.launch().spec.backend.as_str() {
-            "codex" => crate::driver::run_codex(&s, crate::native::Native::new(pipes)).await,
-            "dsh" | "claude" | "bridge-v1" => {
-                crate::bridge::run(&s, crate::native::Native::new(pipes)).await
-            }
-            "acp-v1" => crate::acp::run(&s, pipes).await,
-            #[cfg(feature = "acp-v2")]
-            "acp-v2" => crate::acp2::run(&s, pipes).await,
-            _ => anyhow::bail!("unsupported backend"),
-        }
+        crate::harness::run_direct(&s, pipes).await
     };
     let mut admission_failure = None;
     let (outcome, reason) = tokio::select! {

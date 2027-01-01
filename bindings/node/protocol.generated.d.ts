@@ -130,6 +130,9 @@ export type RunPreview = {
 } | {
   valid: true;
   backend: Backend;
+  harnessId?: string;
+  transportId?: string | null;
+  providerId?: string | null;
   capabilities: Array<string>;
   modelRef: string | null;
   providerRef: string | null;
@@ -157,6 +160,8 @@ export interface Execution {
   sessionId: string;
   runId: string;
   backend: Backend;
+  harnessId?: string;
+  transportId?: string;
   agentRef?: string;
   workspaceRef: string;
   policyRef: string;
@@ -165,6 +170,7 @@ export interface Execution {
   model?: string;
   modelRef?: string;
   providerRef?: string;
+  providerId?: string;
   reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   systemPrompt?: string;
   promptValues?: Record<string, Record<string, string>>;

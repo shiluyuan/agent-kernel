@@ -1,20 +1,14 @@
 //! Rust execution workers for authorized hosts. See docs/host-protocol.md.
-mod acp;
-#[cfg(feature = "acp-v2")]
-mod acp2;
-mod acp_events;
-mod acp_options;
-mod acp_transport;
 mod attachments;
 mod bridge;
 mod catalog;
-mod codex;
 pub mod config;
 pub mod context;
 pub mod decisions;
 pub mod evidence;
 pub mod gateway;
 pub mod harness;
+mod harness_sdk;
 pub mod host;
 mod mcp;
 pub mod model;

@@ -97,6 +97,7 @@ export const drivers = freeze([
 export const harnesses = freeze([
   {
     "harnessId": "codex",
+    "transportId": "codex-native",
     "transport": "codex-native",
     "version": 1,
     "sessionStrategy": "shared",
@@ -130,6 +131,7 @@ export const harnesses = freeze([
   },
   {
     "harnessId": "claude",
+    "transportId": "sdk-node",
     "transport": "sdk-node",
     "version": 1,
     "sessionStrategy": "session",
@@ -159,6 +161,7 @@ export const harnesses = freeze([
   },
   {
     "harnessId": "dsh",
+    "transportId": "sdk-node",
     "transport": "sdk-node",
     "version": 1,
     "sessionStrategy": "shared",
@@ -188,6 +191,7 @@ export const harnesses = freeze([
   },
   {
     "harnessId": "acp-v1",
+    "transportId": "acp",
     "transport": "acp",
     "version": 1,
     "sessionStrategy": "ephemeral",
@@ -215,6 +219,7 @@ export const harnesses = freeze([
   },
   {
     "harnessId": "acp-v2",
+    "transportId": "acp",
     "transport": "acp",
     "version": 1,
     "sessionStrategy": "ephemeral",
@@ -235,6 +240,7 @@ export const harnesses = freeze([
   },
   {
     "harnessId": "bridge-v1",
+    "transportId": "bridge-v1",
     "transport": "bridge-v1",
     "version": 1,
     "sessionStrategy": "ephemeral",

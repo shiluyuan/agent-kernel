@@ -1,6 +1,8 @@
 mod events;
 mod mcp_approval;
+mod pool;
 mod requests;
+pub(crate) use pool::serve;
 
 use crate::{driver::Connection, native::Native};
 use anyhow::{Context, Result, bail, ensure};
@@ -10,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio::time::{Duration, Instant, sleep_until};
 
-pub async fn run(s: &Connection, mut rpc: Native) -> Result<&'static str> {
+pub(crate) async fn run(s: &Connection, mut rpc: Native) -> Result<&'static str> {
     rpc.request(1,"initialize",json!({"clientInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
     rpc.write(json!({"method":"initialized","params":{}}))
         .await?;

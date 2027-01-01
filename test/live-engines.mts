@@ -1,5 +1,6 @@
 // Paid, opt-in. Test the vendor runtimes against the same model with synthetic input only.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +22,11 @@ if (!["opencode-go", "luna"].includes(provider) || !key ||
     selected.some((e) => !engines.includes(e)) || (provider === "luna" && !baseUrl))
   throw Error("Set the selected provider credentials and choose dsh, claude or codex");
 const kernel = resolve(process.env.KERNEL_SOURCE_ROOT ?? process.cwd());
+const mcpFixture = [
+  join(kernel, "test/fixtures/registered-mcp.mjs"),
+  join(kernel, "target/ts-runtime/test/fixtures/registered-mcp.mjs"),
+].find((path) => existsSync(path));
+if (!mcpFixture) throw Error("registered MCP fixture is not built");
 const binary = resolve(
   process.env.KERNEL_BIN ?? join(kernel, "target/release/agent-kernel"),
 );
@@ -85,7 +91,7 @@ async function configure(backend, root, relay, receipt) {
               type: "stdio",
               command: process.execPath,
               args: [
-                join(kernel, "test/fixtures/registered-mcp.mjs"),
+                mcpFixture,
                 join(root, "calls"),
               ],
               env: { KERNEL_TEST_RECEIPT: receipt },

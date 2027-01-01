@@ -1,6 +1,6 @@
 //! Per-execution DSH projection. Only public, bounded fields cross the adapter
 //! boundary. Never copy a whole SDK notification into an event or error.
-use crate::session::Session;
+use crate::{bridge::limit, session::Session};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -9,7 +9,7 @@ const MAX_TRACKED: usize = 2048;
 type Event = (&'static str, Value);
 
 #[derive(Default)]
-pub(super) struct Projection {
+pub(crate) struct Projection {
     // A missing label marks a completed activity. Keep the tombstone so a
     // replayed start cannot reopen it. Child values mark terminal observations.
     activities: HashMap<String, Option<String>>,
@@ -21,11 +21,13 @@ pub(super) struct Projection {
 }
 
 fn bounded(value: &Value, limit: usize) -> bool {
-    value.as_str().is_some_and(|v| super::bounded(v, limit))
+    value
+        .as_str()
+        .is_some_and(|v| crate::bridge::bounded(v, limit))
 }
 
 impl Projection {
-    pub(super) fn observe(&mut self, session: &str, frame: &Value) -> Result<Vec<Event>> {
+    pub(crate) fn observe(&mut self, session: &str, frame: &Value) -> Result<Vec<Event>> {
         ensure!(
             frame["sessionId"] == session,
             "DSH session identity mismatch"
@@ -193,7 +195,7 @@ impl Projection {
         }
     }
 
-    pub(super) fn finish(&mut self, status: &str) -> Vec<Event> {
+    pub(crate) fn finish(&mut self, status: &str) -> Vec<Event> {
         std::mem::take(&mut self.pending)
             .into_values()
             .flatten()
@@ -229,9 +231,7 @@ pub(super) async fn finish(s: &Session, result: &Value) -> Result<&'static str> 
     Ok(match reason.as_str().context("missing DSH finish")? {
         "completed" => "succeeded",
         "aborted" => "cancelled",
-        "max-tokens" | "max_tokens" | "length" => {
-            super::limit(s, "answer.incomplete.length").await?
-        }
+        "max-tokens" | "max_tokens" | "length" => limit(s, "answer.incomplete.length").await?,
         _ => "failed",
     })
 }

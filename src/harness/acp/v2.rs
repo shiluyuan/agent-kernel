@@ -1,16 +1,13 @@
-use crate::{
-    acp_events::{Projection, outcome},
-    process::Pipes,
-    session::Session,
-};
+use super::events::{Projection, outcome};
+use crate::{process::Pipes, session::Session};
 use agent_client_protocol::{Client, Error, schema::ProtocolVersion, v2::schema};
 use anyhow::Result;
 use serde_json::{Value, json};
 
-pub async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
+pub(crate) async fn run(s: &Session, p: Pipes) -> Result<&'static str> {
     let session = s.clone();
     let (tx, mut rx) = tokio::sync::mpsc::channel::<schema::UpdateSessionNotification>(128);
-    let (transport, _reader) = crate::acp_transport::bounded(p);
+    let (transport, _reader) = super::transport::bounded(p);
     Client
         .v2()
         .on_receive_notification(

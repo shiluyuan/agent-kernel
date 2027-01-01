@@ -1,19 +1,19 @@
-mod claude;
-mod dsh;
-mod tools;
-
-use crate::{native::Native, session::Session};
+use crate::{
+    harness_sdk::{Projection, Tools},
+    native::Native,
+    session::Session,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
 const LIMIT_MESSAGE: &str = "The answer stopped at an execution limit.";
 
-fn bounded(s: &str, n: usize) -> bool {
+pub(crate) fn bounded(s: &str, n: usize) -> bool {
     s.len() <= n * 3 && !s.trim().is_empty() && s.encode_utf16().count() <= n
 }
 
-async fn limit(s: &Session, code: &'static str) -> Result<&'static str> {
+pub(crate) async fn limit(s: &Session, code: &'static str) -> Result<&'static str> {
     s.emit(
         "diagnostic",
         json!({"code":code,"severity":"warning","message":LIMIT_MESSAGE}),
@@ -44,7 +44,7 @@ fn incomplete_answer(kind: &str, data: &mut Value) -> bool {
     true
 }
 
-pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
+pub async fn run(s: &Session, mut rpc: Native, mut projection: Projection) -> Result<&'static str> {
     let c = s.launch();
     let spec = &c.spec;
     let mut callbacks = Vec::new();
@@ -65,20 +65,19 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     }
     let mut prepare = json!({
         "op": "prepare", "version": 1,
-        "backend": spec.backend, "agentRef": spec.agent_ref, "cwd": c.dir,
+        "backend": spec.backend, "harnessId": spec.backend,
+        "transportId": crate::harness::transport_id(&spec.backend)?,
+        "agentRef": spec.agent_ref, "cwd": c.dir,
         "model": spec.model, "modelRef": spec.model_ref,
-        "providerRef": spec.provider_ref, "modelGateway": c.model,
+        "providerRef": spec.provider_ref,
+        "providerId": c.model.as_ref().and_then(|model| model.provider.as_deref()),
+        "modelGateway": c.model,
         "reasoningEffort": spec.reasoning_effort,
         "nativeSessionId": spec.native_session_id, "systemPrompt": spec.system_prompt,
         "mcpServers": c.mcp()?, "tools": mcp_tools, "callbackTools": callbacks,
         "capabilities": c.features,
     });
-    if spec.backend == "dsh" {
-        prepare["dshProjection"] = json!(1);
-        prepare["toolProjection"] = json!(1);
-    } else if spec.backend == "claude" {
-        prepare["claudeProjection"] = json!(1);
-    }
+    projection.prepare(&mut prepare);
     rpc.write(prepare).await?;
     let f = rpc.recv().await?;
     ensure!(
@@ -103,10 +102,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
     .await?;
     let mut accepted = false;
     let mut incomplete = false;
-    let mut projection = dsh::Projection::default();
-    let mut activity = claude::NativeActivity::default();
-    let mut tools = tools::Tools::default();
-    let sdk = matches!(spec.backend.as_str(), "claude" | "dsh");
+    let mut tools = Tools::default();
     let mut pending = JoinSet::new();
     loop {
         let mut f: Value = tokio::select! {
@@ -121,7 +117,7 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 continue;
             },
         };
-        if spec.backend == "bridge-v1"
+        if projection.require_accept()
             && matches!(f["op"].as_str(), Some("event" | "ask" | "expire"))
         {
             ensure!(
@@ -157,15 +153,10 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                 s.emit("run.input_accepted", json!({})).await?;
                 accepted = true;
             }
-            Some("dsh.notice") if spec.backend == "dsh" => {
-                for (kind, data) in projection.observe(id, &f)? {
-                    s.emit(kind, data).await?;
-                }
+            Some(op) if op.ends_with(".notice") && projection.handles_notice(op) => {
+                projection.observe(s, &mut tools, id, f).await?;
             }
-            Some("claude.notice") if spec.backend == "claude" => {
-                activity.observe(s, &mut tools, id, f).await?;
-            }
-            Some("tool.result") if sdk => {
+            Some("tool.result") if projection.handles_tool_results() => {
                 if let Some(data) = tools.result(id, f)? {
                     s.emit("tool.completed", data).await?;
                 }
@@ -204,7 +195,10 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     k != "session.state_observed" || data["nativeSessionId"] == id,
                     "SDK session state identity mismatch"
                 );
-                if sdk && k.starts_with("tool.") && !tools.observe(k, &mut data)? {
+                if projection.handles_tool_results()
+                    && k.starts_with("tool.")
+                    && !tools.observe(k, &mut data)?
+                {
                     continue;
                 }
                 incomplete |= incomplete_answer(k, &mut data);
@@ -249,13 +243,8 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
             }
             Some("end") => {
                 // Legacy bridges and bridge-v1 send canonical string outcomes.
-                let outcome = if spec.backend == "dsh" && f["outcome"].is_object() {
-                    Some(dsh::finish(s, &f["outcome"]).await?)
-                } else if spec.backend == "claude" && f["outcome"].is_object() {
-                    Some(claude::finish(s, f["outcome"].take()).await?)
-                } else {
-                    f["outcome"].as_str()
-                };
+                let projected = projection.finish_structured(s, &mut f["outcome"]).await?;
+                let outcome = projected.or_else(|| f["outcome"].as_str());
                 let outcome = match outcome {
                     Some("succeeded") if accepted && incomplete => "interrupted",
                     Some("succeeded") if accepted => "succeeded",
@@ -264,13 +253,13 @@ pub async fn run(s: &Session, mut rpc: Native) -> Result<&'static str> {
                     Some("cancelled") => "cancelled",
                     _ => bail!("invalid bridge outcome"),
                 };
-                for (kind, data) in projection.finish(outcome) {
+                for (kind, data) in projection.finish_events(outcome) {
                     s.emit(kind, data).await?;
                 }
                 return Ok(outcome);
             }
             Some("error") => {
-                for (kind, data) in projection.finish("failed") {
+                for (kind, data) in projection.finish_events("failed") {
                     s.emit(kind, data).await?;
                 }
                 bail!(

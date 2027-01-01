@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 pub(crate) struct Connection(Session);
 
 impl Connection {
-    pub(super) fn new(session: &Session) -> Self {
+    pub(crate) fn new(session: &Session) -> Self {
         Self(session.clone())
     }
 

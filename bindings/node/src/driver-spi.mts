@@ -19,7 +19,7 @@ function normalizeHarness(value) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError("Invalid Harness descriptor");
   const allowed = new Set([
-    "harnessId", "transport", "version", "sessionStrategy", "resumeMode",
+    "harnessId", "transportId", "transport", "version", "sessionStrategy", "resumeMode",
     "capabilities", "modelProtocols", "healthProbe", "testedVersions",
     "sandboxRequirements", "backend", "resume",
   ]);
@@ -41,6 +41,9 @@ function normalizeHarness(value) {
     throw new TypeError("Invalid Harness harnessId");
   if (typeof value.transport !== "string" || !value.transport.trim() || value.transport.length > 64)
     throw new TypeError("Invalid Harness transport");
+  if (value.transportId !== undefined &&
+      (typeof value.transportId !== "string" || !value.transportId.trim() || value.transportId.length > 128))
+    throw new TypeError("Invalid Harness transportId");
   if (!Number.isSafeInteger(value.version) || value.version < 1)
     throw new TypeError("Invalid Harness version");
   for (const key of ["sessionStrategy", "resumeMode", "healthProbe"])

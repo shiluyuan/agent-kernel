@@ -3,6 +3,7 @@
 use super::registry::Instance;
 use crate::{
     catalog::executable,
+    harness::ProbeKind,
     process::{Managed, Pipes},
 };
 use anyhow::{Result, ensure};
@@ -211,26 +212,26 @@ async fn inspect(instance: Arc<Instance>, deadline: Duration) -> Report {
 
 async fn exchange(i: &Instance, pipes: &mut Pipes, home: &Path) -> Result<Report> {
     let b = i.binding();
-    let backend = b.backend.as_str();
-    let hello = match backend {
-        "acp-v1" => {
+    let kind = crate::harness::probe_kind(&b.backend)?;
+    let hello = match kind {
+        ProbeKind::AcpV1 => {
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}})
         }
-        "acp-v2" => {
+        ProbeKind::AcpV2 => {
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},"capabilities":{}}})
         }
-        "codex" => {
+        ProbeKind::Codex => {
             json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"agent-kernel","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}})
         }
-        _ => {
-            json!({"op":"prepare","version":1,"backend":backend,"agentRef":b.agent_ref,"cwd":home,"mcpServers":{},"tools":[],"callbackTools":[],"capabilities":[]})
+        ProbeKind::Sdk => {
+            json!({"op":"prepare","version":1,"backend":b.backend,"agentRef":b.agent_ref,"cwd":home,"mcpServers":{},"tools":[],"callbackTools":[],"capabilities":[]})
         }
     };
     pipes.write(hello).await?;
     let frame = pipes.read().await?;
     let status = |s| Report::new(i, s);
     let mut result = status(Status::Ready);
-    if matches!(backend, "claude" | "dsh" | "bridge-v1") {
+    if kind == ProbeKind::Sdk {
         if frame["op"] == "error" && frame["code"] == "AUTH_REQUIRED" {
             return Ok(status(Status::LoginRequired));
         }
@@ -249,7 +250,7 @@ async fn exchange(i: &Instance, pipes: &mut Pipes, home: &Path) -> Result<Report
     ensure!(
         frame["id"] == 1
             && frame.get("method").is_none()
-            && (backend == "codex" || frame["jsonrpc"] == "2.0"),
+            && (kind == ProbeKind::Codex || frame["jsonrpc"] == "2.0"),
         "invalid handshake id"
     );
     if let Some(err) = frame.get("error") {
@@ -258,21 +259,23 @@ async fn exchange(i: &Instance, pipes: &mut Pipes, home: &Path) -> Result<Report
             "conflicting handshake result"
         );
         return Ok(status(match err["code"].as_i64() {
-            Some(-32000) if backend.starts_with("acp-") => Status::LoginRequired,
+            Some(-32000) if matches!(kind, ProbeKind::AcpV1 | ProbeKind::AcpV2) => {
+                Status::LoginRequired
+            }
             Some(-32601 | -32022) => Status::Unsupported,
             _ => Status::InvalidReply,
         }));
     }
     let response = &frame["result"];
     ensure!(response.is_object(), "invalid handshake response");
-    if backend == "codex" {
+    if kind == ProbeKind::Codex {
         ensure!(
             response["userAgent"].is_string(),
             "missing Codex user agent"
         );
         return Ok(result);
     }
-    let info = &response[if backend == "acp-v2" {
+    let info = &response[if kind == ProbeKind::AcpV2 {
         "info"
     } else {
         "agentInfo"
@@ -280,7 +283,7 @@ async fn exchange(i: &Instance, pipes: &mut Pipes, home: &Path) -> Result<Report
     if !info.is_null() && *info != i.release().engine_version {
         return Ok(status(Status::VersionChanged));
     }
-    if backend == "acp-v2" {
+    if kind == ProbeKind::AcpV2 {
         if response["protocolVersion"] != 2 || !response["capabilities"]["session"].is_object() {
             return Ok(status(Status::Unsupported));
         }

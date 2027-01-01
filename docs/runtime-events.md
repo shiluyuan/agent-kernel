@@ -1,6 +1,7 @@
 # 运行时事件与宿主投影
 
 Kernel 报告它观察到的事实。宿主将事实保存并投影为应用可发布的事件。UI 序号由宿主分配；同一个运行时事件可能产生零条、一条或多条 UI 事件。字段与枚举见 [JSON Schema](contracts/runtime-event.schema.json)。
+Kernel 到 UI Kit 的固定映射由 [runtime-to-ui.v1](contracts/runtime-to-ui.v1.json) 定义，并由 [mapping schema](contracts/runtime-to-ui.v1.schema.json) 校验。该映射版本独立于两端事件版本，宿主必须按版本重放历史，不得把未映射的内部生命周期事件直接广播到 UI。
 
 ```json
 {"eventVersion":1,"executionId":"exec-1","epoch":"e-1","sessionId":"s-1","runId":"r-1","scope":"run","runtimeSequence":"8","type":"approval.requested","data":{"requestId":"perm-1","callId":"c-1","title":"读取说明文件","options":[{"id":"allow_once","label":"允许一次","effect":"allow","scope":"once"},{"id":"deny","label":"拒绝","effect":"deny","scope":"once"}]}}

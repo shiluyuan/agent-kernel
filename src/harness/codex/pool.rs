@@ -5,10 +5,11 @@
 //! No notification is broadcast, including during thread and turn startup.
 
 #[cfg(test)]
+#[path = "pool_tests.rs"]
 mod tests;
 
-use super::{Command, inbox::Inbox};
 use crate::native::Native;
+use crate::runtime::{Command, inbox::Inbox};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -23,7 +24,7 @@ const EVICTION_WAIT: Duration = Duration::from_secs(4);
 const CANCEL_WAIT: Duration = Duration::from_secs(4);
 const WRITE_WAIT: Duration = Duration::from_secs(2);
 
-pub(super) async fn serve(
+pub(crate) async fn serve(
     mut rpc: Native,
     mut commands: mpsc::Receiver<Command>,
     retired: watch::Sender<bool>,

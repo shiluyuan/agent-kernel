@@ -424,6 +424,8 @@
         "sessionId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "runId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "backend": {"enum": ["codex", "dsh", "claude", "acp-v1", "acp-v2", "bridge-v1"]},
+        "harnessId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "transportId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "agentRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "workspaceRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "policyRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
@@ -436,6 +438,7 @@
         "model": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "modelRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "providerRef": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
+        "providerId": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S"},
         "reasoningEffort": {"enum": ["minimal", "low", "medium", "high", "xhigh", "max"]},
         "systemPrompt": {"type": "string", "minLength": 1},
         "promptValues": {
@@ -647,6 +650,9 @@
           "properties": {
             "valid": {"const": true},
             "backend": {"type": "string"},
+            "harnessId": {"type": "string"},
+            "transportId": {"type": ["string", "null"]},
+            "providerId": {"type": ["string", "null"]},
             "capabilities": {"type": "array", "items": {"type": "string"}},
             "modelRef": {"type": ["string", "null"]},
             "providerRef": {"type": ["string", "null"]},

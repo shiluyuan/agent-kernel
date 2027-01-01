@@ -15,19 +15,19 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 type Sink = mpsc::Sender<Result<Value>>;
 type Queued = (Value, OwnedSemaphorePermit);
 
-pub(super) struct Inbox {
+pub(crate) struct Inbox {
     sink: Sink,
     spill: Option<Spill>,
 }
 
 impl Inbox {
-    pub(super) fn new(sink: Sink) -> Self {
+    pub(crate) fn new(sink: Sink) -> Self {
         Self { sink, spill: None }
     }
 
     // Returning false permanently fails this lane. Its caller must drop the
     // inbox and fence the native turn rather than skip a frame and continue.
-    pub(super) fn push(&mut self, frame: Value) -> bool {
+    pub(crate) fn push(&mut self, frame: Value) -> bool {
         if self.sink.is_closed() {
             return false;
         }

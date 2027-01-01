@@ -4,7 +4,6 @@
 use crate::{
     catalog::executable,
     config::{Config, Program},
-    protocol::driver,
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -122,7 +121,6 @@ impl Registry {
                 "invalid driver registration reference"
             );
         }
-        let descriptor = driver(&b.backend).context("backend_unavailable")?;
         // Use the same policy, workspace, named-agent and bridge filters as
         // kernel.catalog. Neither the index nor the report is a launch plan.
         let catalog = config.catalog(&b.policy_ref, &b.workspace_ref)?;
@@ -132,10 +130,16 @@ impl Registry {
             .iter()
             .find(|v| v["backend"] == b.backend && v["agentRef"].as_str() == b.agent_ref.as_deref())
             .context("driver instance not authorized")?;
-        let program = match (b.backend.as_str(), b.agent_ref.as_ref()) {
-            ("bridge-v1", Some(name)) => config.bridge_agents.get(name).map(|v| &v.program),
-            ("acp-v1" | "acp-v2", Some(name)) => config.acp_agents.get(name),
-            (_, None) => config.backends.get(&b.backend),
+        let source = crate::harness::program_source(&b.backend)?;
+        let program = match (source, b.agent_ref.as_ref()) {
+            (crate::harness::ProgramSource::BridgeAgent, Some(name)) => {
+                config.bridge_agents.get(name).map(|v| &v.program)
+            }
+            (crate::harness::ProgramSource::AcpAgent, Some(name)) => config.acp_agents.get(name),
+            // ACP agentRef is an optional named override. Keep the legacy
+            // backend executable path valid when no named agent is selected.
+            (crate::harness::ProgramSource::AcpAgent, None)
+            | (crate::harness::ProgramSource::Backend, None) => config.backends.get(&b.backend),
             _ => None,
         }
         .context("driver program not configured")?;
@@ -143,7 +147,7 @@ impl Registry {
             program.command.is_absolute(),
             "driver program must use an absolute path"
         );
-        if matches!(descriptor.backend, "claude" | "dsh" | "bridge-v1") {
+        if crate::harness::requires_bridge_version(&b.backend)? {
             ensure!(release.bridge_version.is_some(), "missing bridge version");
         }
         let declared = serde_json::from_value(row["capabilities"].clone())?;
