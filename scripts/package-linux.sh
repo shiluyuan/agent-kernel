@@ -37,6 +37,15 @@ cp bridges/sdk-node/*.yml bridges/sdk-node/package*.json "$base/bridges/sdk-node
 cp bridges/codex-cli/package*.json "$base/bridges/codex-cli/"
 cp -R bindings/node/dist "$base/bindings/node/"
 cp bindings/node/*.d.ts bindings/node/package.json bindings/node/README.md bindings/node/LICENSE "$base/bindings/node/"
+for declaration_dir in local-mcp managed task-context; do
+  mkdir -p "$base/bindings/node/$declaration_dir"
+  cp bindings/node/$declaration_dir/*.d.ts "$base/bindings/node/$declaration_dir/"
+done
+# Preserve declaration files for the published subpath exports as well as root entries.
+for declarations in local-mcp managed task-context; do
+  mkdir -p "$base/bindings/node/$declarations"
+  cp -R "bindings/node/$declarations"/*.d.ts "$base/bindings/node/$declarations/"
+done
 mkdir -p "$base/bindings/host"
 cp -R bindings/host/dist "$base/bindings/host/"
 cp bindings/host/*.d.ts bindings/host/package.json bindings/host/README.md bindings/host/LICENSE "$base/bindings/host/"
