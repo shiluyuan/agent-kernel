@@ -37,6 +37,13 @@ Registry 只返回版本、会话策略、续接模式和能力名。它不返�
 
 ## Rust 协议源与扩展
 
+Rust 的 `src/harness/mod.rs` 暴露统一 `HarnessAdapter` 生命周期 SPI。新适配器按
+`prepare → start_prepared → send_input / inject → interrupt → finish` 接入，所有
+请求都携带运行 ID 和 revision。`HarnessCatalog` 在注册时校验 descriptor、拒绝重复
+身份，并允许 Fake Harness 在不修改 Kernel 状态机的情况下运行完整生命周期。进程级
+执行由 `src/harness/registry.rs` 的同一注册表绑定到 Codex、Claude、DSH 和 ACP，
+`process.rs` 只负责通用进程隔离和清理。
+
 `agent_kernel::protocol::DRIVERS` 定义内置驱动的会话策略、原生能力和中继方式。静态声明只描述适配范围。DSH 的指令注入和 Codex 的原生 steer 有不同的确认语义。确认能否用某项能力时，先取 `kernel.catalog`，再用实际执行参数调用 [run.preview](run-preview.md)，ACP 还需等待对端协商。
 
 接入自定义引擎时优先使用 [bridge-v1](../examples/echo-bridge.mts) 或 ACP，在部署配置注册命令与别名，按策略选择 `agentRef`。新模型目录走 [ModelProvider](model-routing.md)，不需要创建新的引擎。新工具、MCP、Skill 通过 [扩展注册表](extensions.md) 注册和启停。

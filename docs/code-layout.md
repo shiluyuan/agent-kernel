@@ -1,11 +1,11 @@
 # 代码位置与兼容性边界
 
-从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。运行时适配层的可编辑实现位于 TypeScript `src/`，这些目录禁止重新引入手写 `.js`、`.mjs` 或 `.cjs`。npm 入口指向构建后的 `dist/`，其中的 `.mjs` 是 TypeScript 编译发布产物。测试、示例和构建工具可以继续使用 Node 原生脚本。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
+从 [布局清单](compat/source-layout.json) 查询原文件、建议目标和所属阶段。清单中的责任归属用于规划，实际源码仍以 Git 为准。Rust Kernel 的可编辑实现位于顶层 `src/`，TypeScript 运行时适配层位于 `bindings/*/src` 和 `bridges/*/src`。这些 TypeScript 源目录禁止重新引入手写 `.js`、`.mjs` 或 `.cjs`。npm 入口指向构建后的 `dist/`，其中的 `.mjs` 是 TypeScript 编译发布产物。测试、示例和构建工具使用 Node 运行，但源文件仍保持 TypeScript。新增 Rust Host、Pi 桥和托管 SDK 采用独立目录，Worker 不依赖 Host。
 
 | 关注点 | 所在位置 | 约束 |
 | --- | --- | --- |
 | Worker v1 运行时 | [src](../src)、[server](../src/server)、[session](../src/session) | 进程生命周期、隔离、执行准入、事件排序和 ACK 窗口。默认构建保留原依赖 |
-| Harness | [driver](../src/driver)、[Codex](../src/codex.rs)、[Pi 桥](../crates/agent-kernel-pi) | 实例登记、握手证据与观察接口分离。Pi 按 bridge-v1 单独部署 |
+| Harness | [Adapter Registry](../src/harness)、[Codex Adapter](../src/harness/codex)、[ACP Adapter](../src/harness/acp)、[SDK Adapter](../src/harness_sdk)、[Pi 桥](../crates/agent-kernel-pi) | 实例登记、握手证据、协议转换和观察接口都通过 Adapter 边界。Pi 按 bridge-v1 单独部署 |
 | Rust Host | [独立 crate](../crates/agent-kernel-host) | 独立锁文件。双向 Worker 客户端在 client，任务与订阅在 runtime，持久化在 store 和 receipts |
 | 应用能力 | [definition](../crates/agent-kernel-host/src/definition)、[app](../crates/agent-kernel-host/src/app)、[delegation](../crates/agent-kernel-host/src/delegation) | 非受信清单与受信绑定分离。profile、capability 控制权限，hooks 控制回调 |
 | 接入 | [本机服务](../crates/agent-kernel-host/src/service)、[HTTP](../crates/agent-kernel-host/src/http)、[TypeScript](../bindings/node/managed)、[Python](../bindings/python) | 客户端只负责通信、调用业务函数和显示结果。写入权在 Rust |

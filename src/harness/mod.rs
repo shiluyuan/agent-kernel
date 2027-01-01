@@ -125,6 +125,51 @@ pub struct HarnessSession {
     pub runtime_revision: String,
 }
 
+/// Immutable preparation context passed through the adapter lifecycle. The
+/// Kernel owns the binding and revision checks. Adapters may add protocol
+/// state to `config`, but must not replace the execution identity.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterContext {
+    pub binding: HarnessBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedAdapter {
+    pub binding: HarnessBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundAdapter {
+    pub session: HarnessSession,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputEnvelope {
+    pub text: String,
+    #[serde(default)]
+    pub metadata: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InjectionRequest {
+    pub text: String,
+    #[serde(default)]
+    pub client_request_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdapterOutcome {
+    pub cleanup: CleanupReceipt,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupReceipt {
@@ -216,6 +261,89 @@ pub trait HarnessAdapter: Send + Sync {
     fn cancel<'a>(&'a self, session: &'a HarnessSession) -> HarnessFuture<'a, ()>;
     fn resume<'a>(&'a self, binding: ResumeBinding) -> HarnessFuture<'a, HarnessSession>;
     fn close<'a>(&'a self, session: HarnessSession) -> HarnessFuture<'a, CleanupReceipt>;
+
+    /// Full lifecycle SPI. These methods intentionally have safe defaults so
+    /// an older integration can implement the compatibility methods above and
+    /// migrate one operation at a time. New adapters should override the
+    /// methods that own real protocol I/O.
+    fn prepare<'a>(&'a self, context: &'a AdapterContext) -> HarnessFuture<'a, PreparedAdapter> {
+        let binding = context.binding.clone();
+        Box::pin(async move {
+            self.descriptor().validate_request(&RunRequest {
+                harness_id: self.descriptor().harness_id.clone(),
+                model_ref: binding.model_ref.clone(),
+                ..RunRequest::default()
+            })?;
+            Ok(PreparedAdapter { binding })
+        })
+    }
+
+    fn start_prepared<'a>(&'a self, prepared: PreparedAdapter) -> HarnessFuture<'a, BoundAdapter> {
+        Box::pin(async move {
+            let session = self.open(prepared.binding).await?;
+            Ok(BoundAdapter { session })
+        })
+    }
+
+    fn send_input<'a>(
+        &'a self,
+        bound: &'a BoundAdapter,
+        input: InputEnvelope,
+    ) -> HarnessFuture<'a, ()> {
+        Box::pin(async move {
+            self.start(
+                &bound.session,
+                RunInput {
+                    text: input.text,
+                    metadata: input.metadata,
+                },
+            )
+            .await
+        })
+    }
+
+    fn inject<'a>(
+        &'a self,
+        bound: &'a BoundAdapter,
+        request: InjectionRequest,
+    ) -> HarnessFuture<'a, ()> {
+        Box::pin(async move {
+            let mut metadata = BTreeMap::new();
+            if let Some(id) = request.client_request_id {
+                metadata.insert("clientRequestId".into(), Value::String(id));
+            }
+            self.start(
+                &bound.session,
+                RunInput {
+                    text: request.text,
+                    metadata,
+                },
+            )
+            .await
+        })
+    }
+
+    fn interrupt<'a>(&'a self, bound: &'a BoundAdapter) -> HarnessFuture<'a, ()> {
+        Box::pin(async move { self.cancel(&bound.session).await })
+    }
+
+    fn resume_prepared<'a>(&'a self, binding: ResumeBinding) -> HarnessFuture<'a, BoundAdapter> {
+        Box::pin(async move {
+            Ok(BoundAdapter {
+                session: self.resume(binding).await?,
+            })
+        })
+    }
+
+    fn finish<'a>(&'a self, bound: BoundAdapter) -> HarnessFuture<'a, AdapterOutcome> {
+        Box::pin(async move {
+            let cleanup = self.close(bound.session).await?;
+            Ok(AdapterOutcome {
+                cleanup,
+                status: Some("closed".into()),
+            })
+        })
+    }
 }
 
 /// Registration boundary used by Host and bridges. It rejects malformed or
@@ -370,6 +498,56 @@ mod tests {
             Err(HarnessError::InvalidDescriptor("transport"))
         ));
     }
+
+    #[test]
+    fn fake_adapter_can_run_the_complete_lifecycle_spi() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let fixture: Arc<dyn HarnessAdapter> = Arc::new(Fixture::new());
+            let mut catalog = HarnessCatalog::default();
+            catalog.register(fixture).unwrap();
+            let adapter = catalog.get("fixture").unwrap();
+            let context = AdapterContext {
+                binding: HarnessBinding {
+                    run_id: "run-1".into(),
+                    runtime_revision: "rev-1".into(),
+                    model_ref: "fixture-model".into(),
+                    config: Value::Null,
+                },
+            };
+            let prepared = adapter.prepare(&context).await.unwrap();
+            let bound = adapter.start_prepared(prepared).await.unwrap();
+            adapter
+                .send_input(
+                    &bound,
+                    InputEnvelope {
+                        text: "hello".into(),
+                        metadata: BTreeMap::new(),
+                    },
+                )
+                .await
+                .unwrap();
+            adapter
+                .inject(
+                    &bound,
+                    InjectionRequest {
+                        text: "continue".into(),
+                        client_request_id: Some("client-1".into()),
+                    },
+                )
+                .await
+                .unwrap();
+            adapter.interrupt(&bound).await.unwrap();
+            let outcome = adapter.finish(bound).await.unwrap();
+            assert_eq!(outcome.status.as_deref(), Some("closed"));
+            assert!(outcome.cleanup.process_reaped);
+            assert!(outcome.cleanup.channels_closed);
+            assert!(outcome.cleanup.leases_released);
+        });
+    }
 }
 
 /// Configure the child process through the resolved Harness adapter.
@@ -421,6 +599,22 @@ pub(crate) fn supports_structured_attachments(backend: &str) -> anyhow::Result<b
 
 pub(crate) fn requires_bridge_version(backend: &str) -> anyhow::Result<bool> {
     registry::requires_bridge_version(backend)
+}
+
+pub(crate) fn mcp_behavior(backend: &str) -> anyhow::Result<registry::McpBehavior> {
+    registry::mcp_behavior(backend)
+}
+
+pub(crate) fn mcp_requires_approval(backend: &str) -> bool {
+    mcp_behavior(backend)
+        .map(|value| value.requires_approval)
+        .unwrap_or(true)
+}
+
+pub(crate) fn supports_host_mcp(backend: &str) -> bool {
+    mcp_behavior(backend)
+        .map(|value| value.supports_host_mcp)
+        .unwrap_or(false)
 }
 
 pub(crate) fn transport_id(backend: &str) -> anyhow::Result<&'static str> {

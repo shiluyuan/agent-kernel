@@ -124,6 +124,7 @@ fn reason(message: &str) -> &str {
         "tool transport unsupported" | "tool transport mismatch" => "tool_transport_mismatch",
         "missing MCP server"
         | "Codex SSE transport unsupported"
+        | "MCP SSE transport unsupported"
         | "unknown MCP transport"
         | "ACP requires the complete authorized server tool set"
         | "ACP MCP requires a trusted exportedTools manifest" => "mcp_unavailable",

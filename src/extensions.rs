@@ -193,8 +193,10 @@ impl Definition {
             Self::Tool { .. } if can_relay(backend, cap, policy) => Ok("host-mcp"),
             Self::Mcp { server, .. }
                 if has("mcp")
-                    && (backend != "claude" || has("approval"))
-                    && (backend != "codex" || server["type"] != "sse") =>
+                    && (!crate::harness::mcp_requires_approval(backend) || has("approval"))
+                    && (crate::harness::mcp_behavior(backend).is_ok_and(|behavior| {
+                        behavior.supports_sse || server["type"] != "sse"
+                    })) =>
             {
                 Ok("mcp")
             }
@@ -213,10 +215,10 @@ impl Definition {
 }
 fn can_relay(backend: &str, cap: &[String], policy: &Policy) -> bool {
     let has = |s: &str| cap.iter().any(|x| x == s);
-    matches!(backend, "claude" | "acp-v1")
+    crate::harness::supports_host_mcp(backend)
         && has("mcp")
         && policy.capabilities.iter().any(|x| x == "callback-tools")
-        && (backend != "claude" || has("approval"))
+        && (!crate::harness::mcp_requires_approval(backend) || has("approval"))
         && !policy.mcp_servers.contains_key(HOST_SERVER)
 }
 

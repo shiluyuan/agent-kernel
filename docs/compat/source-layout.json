@@ -2412,7 +2412,7 @@
     {
       "source": "src/acp.rs",
       "blob": "351a8fef228b5c4396c326d41ba4c3c43218bb7b",
-      "layoutPath": "src/driver/acp/v1.rs",
+      "layoutPath": "src/harness/acp/mod.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2420,7 +2420,7 @@
     {
       "source": "src/acp2.rs",
       "blob": "33e1b1583d157b5a43b4dc82b261b909c7e67335",
-      "layoutPath": "src/driver/acp/v2.rs",
+      "layoutPath": "src/harness/acp/v2.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2428,7 +2428,7 @@
     {
       "source": "src/acp_events.rs",
       "blob": "bfb9215a4e925c65918851277cadb220da670b78",
-      "layoutPath": "src/driver/acp/events.rs",
+      "layoutPath": "src/harness/acp/events.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2436,7 +2436,7 @@
     {
       "source": "src/acp_options.rs",
       "blob": "b9e41b1b2f54e661257fef87fa201aa56504df7b",
-      "layoutPath": "src/driver/acp/options.rs",
+      "layoutPath": "src/harness/acp/options.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2444,7 +2444,7 @@
     {
       "source": "src/acp_startup.rs",
       "blob": "76f46818b263b4fd37b9951a9890d36861c4de80",
-      "layoutPath": "src/driver/acp/v1/startup.rs",
+      "layoutPath": "src/harness/acp/startup.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2452,7 +2452,7 @@
     {
       "source": "src/acp_tools.rs",
       "blob": "1b8f183b9b11ba2c1890a8bd3f9a438e82bde49d",
-      "layoutPath": "src/driver/acp/events/tools.rs",
+      "layoutPath": "src/harness/acp/tools.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2460,7 +2460,7 @@
     {
       "source": "src/acp_transport.rs",
       "blob": "e32422e9ae9f67192ec11d79933daf792bc84c0d",
-      "layoutPath": "src/driver/acp/transport.rs",
+      "layoutPath": "src/harness/acp/transport.rs",
       "area": "驱动 · acp",
       "action": "move",
       "task": "L02"
@@ -2476,15 +2476,15 @@
     {
       "source": "src/bridge.rs",
       "blob": "a57c876bf8f13448ba7ada19ce4aebb632ae4aa0",
-      "layoutPath": "src/driver/bridge/mod.rs",
-      "area": "驱动 · bridge",
-      "action": "move",
+      "layoutPath": "src/bridge.rs",
+      "area": "通用 SDK 传输",
+      "action": "keep",
       "task": "L02"
     },
     {
       "source": "src/bridge/claude.rs",
       "blob": "5391caef2bda92c27b216d9745952e3d002dd1b6",
-      "layoutPath": "src/driver/bridge/claude.rs",
+      "layoutPath": "src/harness_sdk/claude.rs",
       "area": "驱动 · bridge",
       "action": "move",
       "task": "L02"
@@ -2492,7 +2492,7 @@
     {
       "source": "src/bridge/dsh.rs",
       "blob": "fa44e6aefcbef390a1e50a74156f2d15a62c1ccc",
-      "layoutPath": "src/driver/bridge/dsh.rs",
+      "layoutPath": "src/harness_sdk/dsh.rs",
       "area": "驱动 · bridge",
       "action": "move",
       "task": "L02"
@@ -2500,7 +2500,7 @@
     {
       "source": "src/bridge/tools.rs",
       "blob": "99e7b484f6a4417e657329a843983bf23c42b413",
-      "layoutPath": "src/driver/bridge/tools.rs",
+      "layoutPath": "src/harness_sdk/tools.rs",
       "area": "驱动 · bridge",
       "action": "move",
       "task": "L02"
@@ -2516,7 +2516,7 @@
     {
       "source": "src/codex.rs",
       "blob": "f0d9d520072ec675d682bebd90478a1fe3517aec",
-      "layoutPath": "src/driver/codex/mod.rs",
+      "layoutPath": "src/harness/codex/mod.rs",
       "area": "驱动 · codex",
       "action": "move",
       "task": "L02"
@@ -2524,7 +2524,7 @@
     {
       "source": "src/codex/events.rs",
       "blob": "f23abb11b20f5ef0254e10d7dbbb4f02045eda99",
-      "layoutPath": "src/driver/codex/events.rs",
+      "layoutPath": "src/harness/codex/events.rs",
       "area": "驱动 · codex",
       "action": "move",
       "task": "L02"
@@ -2532,7 +2532,7 @@
     {
       "source": "src/codex/mcp_approval.rs",
       "blob": "d1505ada6566dd5eafdb2bac0971a19058290566",
-      "layoutPath": "src/driver/codex/mcp_approval.rs",
+      "layoutPath": "src/harness/codex/mcp_approval.rs",
       "area": "驱动 · codex",
       "action": "move",
       "task": "L02"
@@ -2540,7 +2540,7 @@
     {
       "source": "src/codex/requests.rs",
       "blob": "bc1ac57c0f7600f7bfe66d9371e6d6c0a3e41efb",
-      "layoutPath": "src/driver/codex/requests.rs",
+      "layoutPath": "src/harness/codex/requests.rs",
       "area": "驱动 · codex",
       "action": "move",
       "task": "L02"
@@ -3191,16 +3191,16 @@
     {
       "source": "src/runtime/codex.rs",
       "blob": "4aef767d24f227bdb93aaa01af6a8f8052b9b950",
-      "layoutPath": "src/runtime/codex.rs",
+      "layoutPath": "src/harness/codex/pool.rs",
       "area": "复用连接与通道",
-      "action": "keep"
+      "action": "move"
     },
     {
       "source": "src/runtime/codex/tests.rs",
       "blob": "42213c16b5c15a53e33a5e04ba2adccadd1183c5",
-      "layoutPath": "src/runtime/codex/tests.rs",
+      "layoutPath": "src/harness/codex/pool_tests.rs",
       "area": "复用连接与通道",
-      "action": "keep"
+      "action": "move"
     },
     {
       "source": "src/runtime/inbox.rs",
@@ -3219,9 +3219,9 @@
     {
       "source": "src/runtime/sdk.rs",
       "blob": "2ebfde88a03d1ca3c8a053844b57425bb5116b3e",
-      "layoutPath": "src/runtime/sdk.rs",
+      "layoutPath": "src/harness_sdk/mod.rs",
       "area": "复用连接与通道",
-      "action": "keep"
+      "action": "move"
     },
     {
       "source": "src/server/limits.rs",

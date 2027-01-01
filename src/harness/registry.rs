@@ -38,6 +38,21 @@ pub(crate) enum ProbeKind {
     AcpV2,
 }
 
+/// Wire-level MCP differences are adapter metadata. Core config code consumes
+/// this shape without branching on a Harness name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct McpBehavior {
+    pub requires_complete_exports: bool,
+    pub env_as_pairs: bool,
+    pub headers_as_pairs: bool,
+    pub include_stdio_type: bool,
+    pub http_headers_key: bool,
+    pub enabled_tools_key: bool,
+    pub supports_sse: bool,
+    pub requires_approval: bool,
+    pub supports_host_mcp: bool,
+}
+
 /// Runtime-only adapter metadata. Public identity and capabilities live in the
 /// shared decision-layer `DriverDescriptor`; this wrapper adds only execution
 /// transport details that the WASM decision crate must not depend on.
@@ -53,6 +68,7 @@ pub(crate) struct AdapterDescriptor {
     pub model_selection: bool,
     pub structured_attachments: bool,
     pub requires_bridge_version: bool,
+    pub mcp: McpBehavior,
 }
 
 impl AdapterDescriptor {
@@ -200,6 +216,17 @@ static CODEX_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: true,
     structured_attachments: true,
     requires_bridge_version: false,
+    mcp: McpBehavior {
+        requires_complete_exports: false,
+        env_as_pairs: false,
+        headers_as_pairs: false,
+        include_stdio_type: false,
+        http_headers_key: true,
+        enabled_tools_key: true,
+        supports_sse: false,
+        requires_approval: false,
+        supports_host_mcp: false,
+    },
 };
 static CLAUDE_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     driver: &crate::decisions::assembly::DRIVERS[1],
@@ -212,6 +239,17 @@ static CLAUDE_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: true,
     structured_attachments: true,
     requires_bridge_version: true,
+    mcp: McpBehavior {
+        requires_complete_exports: false,
+        env_as_pairs: false,
+        headers_as_pairs: false,
+        include_stdio_type: true,
+        http_headers_key: false,
+        enabled_tools_key: false,
+        supports_sse: true,
+        requires_approval: true,
+        supports_host_mcp: true,
+    },
 };
 static DSH_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     driver: &crate::decisions::assembly::DRIVERS[2],
@@ -224,6 +262,17 @@ static DSH_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: true,
     structured_attachments: true,
     requires_bridge_version: true,
+    mcp: McpBehavior {
+        requires_complete_exports: false,
+        env_as_pairs: false,
+        headers_as_pairs: false,
+        include_stdio_type: false,
+        http_headers_key: false,
+        enabled_tools_key: false,
+        supports_sse: true,
+        requires_approval: false,
+        supports_host_mcp: false,
+    },
 };
 static BRIDGE_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     driver: &crate::decisions::assembly::DRIVERS[5],
@@ -236,6 +285,17 @@ static BRIDGE_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: true,
     structured_attachments: true,
     requires_bridge_version: true,
+    mcp: McpBehavior {
+        requires_complete_exports: false,
+        env_as_pairs: false,
+        headers_as_pairs: false,
+        include_stdio_type: false,
+        http_headers_key: false,
+        enabled_tools_key: false,
+        supports_sse: true,
+        requires_approval: false,
+        supports_host_mcp: false,
+    },
 };
 static ACP_V1_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     driver: &crate::decisions::assembly::DRIVERS[3],
@@ -248,6 +308,17 @@ static ACP_V1_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: true,
     structured_attachments: true,
     requires_bridge_version: false,
+    mcp: McpBehavior {
+        requires_complete_exports: true,
+        env_as_pairs: true,
+        headers_as_pairs: true,
+        include_stdio_type: false,
+        http_headers_key: false,
+        enabled_tools_key: false,
+        supports_sse: true,
+        requires_approval: false,
+        supports_host_mcp: true,
+    },
 };
 #[cfg(feature = "acp-v2")]
 static ACP_V2_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
@@ -261,6 +332,17 @@ static ACP_V2_DESCRIPTOR: AdapterDescriptor = AdapterDescriptor {
     model_selection: false,
     structured_attachments: false,
     requires_bridge_version: false,
+    mcp: McpBehavior {
+        requires_complete_exports: true,
+        env_as_pairs: true,
+        headers_as_pairs: true,
+        include_stdio_type: false,
+        http_headers_key: false,
+        enabled_tools_key: false,
+        supports_sse: true,
+        requires_approval: false,
+        supports_host_mcp: true,
+    },
 };
 
 fn codex() -> &'static dyn RuntimeAdapter {
@@ -437,6 +519,10 @@ pub(crate) fn supports_structured_attachments(backend: &str) -> Result<bool> {
 
 pub(crate) fn requires_bridge_version(backend: &str) -> Result<bool> {
     Ok(resolve(backend)?.descriptor().requires_bridge_version)
+}
+
+pub(crate) fn mcp_behavior(backend: &str) -> Result<McpBehavior> {
+    Ok(resolve(backend)?.descriptor().mcp)
 }
 
 impl RuntimeAdapter for CodexAdapter {
@@ -723,13 +809,25 @@ mod tests {
         assert_eq!(program_source("codex").unwrap(), ProgramSource::Backend);
         assert_eq!(probe_kind("codex").unwrap(), ProbeKind::Codex);
         assert_eq!(probe_kind("claude").unwrap(), ProbeKind::Sdk);
+        #[cfg(feature = "acp-v2")]
         assert_eq!(probe_kind("acp-v2").unwrap(), ProbeKind::AcpV2);
+        #[cfg(not(feature = "acp-v2"))]
+        assert!(probe_kind("acp-v2").is_err());
         assert!(supports_mode("acp-v1", "session-options").unwrap());
-        assert!(!supports_mode("acp-v2", "session-options").unwrap());
         assert!(supports_model_selection("codex").unwrap());
-        assert!(!supports_model_selection("acp-v2").unwrap());
         assert!(supports_structured_attachments("codex").unwrap());
-        assert!(!supports_structured_attachments("acp-v2").unwrap());
+        #[cfg(feature = "acp-v2")]
+        {
+            assert!(!supports_mode("acp-v2", "session-options").unwrap());
+            assert!(!supports_model_selection("acp-v2").unwrap());
+            assert!(!supports_structured_attachments("acp-v2").unwrap());
+        }
+        #[cfg(not(feature = "acp-v2"))]
+        {
+            assert!(supports_mode("acp-v2", "session-options").is_err());
+            assert!(supports_model_selection("acp-v2").is_err());
+            assert!(supports_structured_attachments("acp-v2").is_err());
+        }
     }
 
     #[test]
@@ -798,6 +896,39 @@ mod tests {
                 assert!(
                     !source.contains(forbidden),
                     "configuration/probe dispatch leaked a backend literal: {forbidden}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn core_support_modules_do_not_call_concrete_harness_runners() {
+        // These modules may own policy, catalog, MCP, extension and host
+        // decisions, but concrete protocol execution belongs to this registry
+        // and the adapter-owned directories. Keep the dependency direction
+        // explicit so a convenience call cannot bypass the SPI later.
+        for source in [
+            include_str!("../catalog.rs"),
+            include_str!("../mcp.rs"),
+            include_str!("../decisions/settlement.rs"),
+            include_str!("../decisions/routing.rs"),
+            include_str!("../decisions/node/pool.rs"),
+            include_str!("../extensions.rs"),
+            include_str!("../extensions/relay.rs"),
+            include_str!("../extension_catalog.rs"),
+            include_str!("../server/limits.rs"),
+            include_str!("../host.rs"),
+        ] {
+            for forbidden in [
+                "crate::harness::codex::",
+                "crate::harness::acp::",
+                "crate::harness_sdk::",
+                "crate::bridge::run",
+                "crate::driver::run_codex",
+            ] {
+                assert!(
+                    !source.contains(forbidden),
+                    "core support module bypasses the Harness Adapter SPI: {forbidden}"
                 );
             }
         }

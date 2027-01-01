@@ -59,12 +59,12 @@
 | 多路连接、原生引擎与回收 | `src/host/pooled.rs`、`src/runtime/`、`bridges/sdk-node/dist/pool.mjs` | `test/runtime-pool.test.mts`、`test/runtime-pool-native.mts`、`test/sdk-pool.test.mts` |
 | 宿主请求、协议帧与重放 | `src/host.rs`、`src/host/`、`src/wire.rs` | `test/backpressure.test.mts`、`test/client-scope.test.mts`、`test/worker-frames.test.mts` |
 | 子进程、会话日志、交互与追加 | `src/process.rs`、`src/session.rs`、`src/session/`、`src/steering.rs`、`src/prompt_injection.rs` | `test/deadlines.test.mts`、`test/native-cancellation.mts`、`test/worker.test.mts` |
-| Codex 原生请求、事件和审批 | `src/native.rs`、`src/codex.rs`、`src/codex/`、`src/workspace.rs` | `test/codex-native.mts`、`test/native-worktree.mts` |
-| SDK 进程与自定义 bridge | `src/bridge.rs`、`src/bridge/tools.rs`、`bridges/sdk-node/dist/bridge.mjs` | `test/sdk.test.mts`、[回显程序](../examples/echo-bridge.mts) |
-| DSH 配置、工具和执行中补充 | `src/bridge/dsh.rs`、`bridges/sdk-node/dist/dsh/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mts`、`test/dsh-steering.test.mts` |
-| Claude 会话、消息、审批和事件映射 | `bridges/sdk-node/dist/claude.mjs`、`src/bridge/claude.rs` | `test/claude-native.mts`、`test/results-bridge.test.mts` |
+| Codex 原生请求、事件和审批 | `src/native.rs`、`src/harness/codex/`、`src/workspace.rs` | `test/codex-native.mts`、`test/native-worktree.mts` |
+| SDK 进程与自定义 bridge | `src/bridge.rs`、`src/harness_sdk/tools.rs`、`bridges/sdk-node/dist/bridge.mjs` | `test/sdk.test.mts`、[回显程序](../examples/echo-bridge.mts) |
+| DSH 配置、工具和执行中补充 | `src/harness_sdk/dsh.rs`、`bridges/sdk-node/dist/dsh/dsh.mjs`、`dsh-*.mjs`、`dsh-*.yml` | `test/dsh-host.test.mts`、`test/dsh-steering.test.mts` |
+| Claude 会话、消息、审批和事件映射 | `bridges/sdk-node/dist/claude.mjs`、`src/harness_sdk/claude.rs` | `test/claude-native.mts`、`test/results-bridge.test.mts` |
 | Codex 和 ACP 计划快照及结束状态 | `src/plan.rs` | `test/codex.test.mts`、`test/acp-replay.test.mts` |
-| 兼容 ACP 的外部进程 | `src/acp.rs`、`src/acp_*.rs`、`src/acp2.rs` | `test/acp.test.mts`、`test/acp-handshake.test.mts` |
+| 兼容 ACP 的外部进程 | `src/harness/acp/` | `test/acp.test.mts`、`test/acp-handshake.test.mts` |
 | 工具授权、MCP 配置与转发 | `src/mcp.rs`、`src/relay.rs` | `test/mcp-registry.test.mts`、`test/mcp-transports.test.mts` |
 | 提示词、附件与扩展注册 | `src/prompt.rs`、`src/attachments.rs`、`src/extension*.rs` | `test/extensions.test.mts` |
 | 按版本安装和回退 | `scripts/package-linux.sh`、`scripts/verify-engines.mts`、`bridges/codex-cli/` | `test/packaged.mts`、`test/upgrade.mts` |

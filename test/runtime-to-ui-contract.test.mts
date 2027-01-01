@@ -30,3 +30,51 @@ test("runtime-to-ui v1 maps every Kernel event explicitly", async () => {
     "mapping must not silently add an event outside runtime-event.v1",
   );
 });
+
+const publicDiagnostic = (code, severity) =>
+  typeof code === "string" &&
+  ((severity === "error" && code.startsWith("claude.")) ||
+    ((severity === "warning" || severity === "error") &&
+      code.startsWith("answer.incomplete.")));
+
+function replayMapping(mapping, facts) {
+  const projected = [];
+  const hostOnly = [];
+  for (const fact of facts) {
+    const rule = mapping.mapping[fact.type];
+    assert.ok(rule, `missing mapping for ${fact.type}`);
+    if (rule.mode === "host-only") {
+      hostOnly.push(fact.type);
+      continue;
+    }
+    if (fact.type === "diagnostic" &&
+        !publicDiagnostic(fact.data?.code, fact.data?.severity)) continue;
+    for (const type of rule.targetTypes) projected.push({ type, data: fact.data });
+  }
+  return { projected, hostOnly };
+}
+
+test("runtime-to-ui replay keeps native acceptance host-only and filters diagnostics", async () => {
+  const mapping = await readJson("docs/contracts/runtime-to-ui.v1.json");
+  assert.deepEqual(mapping.mapping["run.input_accepted"], {
+    mode: "host-only",
+    targetTypes: [],
+    notes: mapping.mapping["run.input_accepted"].notes,
+  });
+  assert.match(mapping.mapping.diagnostic.notes, /allowlisted public diagnostic/);
+
+  const replay = replayMapping(mapping, [
+    { type: "message.delta", data: { messageId: "m", text: "hi" } },
+    { type: "run.input_accepted", data: { nativeTurnId: "turn" } },
+    { type: "diagnostic", data: { code: "answer.incomplete.length", severity: "warning" } },
+    { type: "diagnostic", data: { code: "claude.authentication_failed", severity: "error" } },
+    { type: "diagnostic", data: { code: "provider.private", severity: "error" } },
+    { type: "run.closed", data: { outcome: "succeeded" } },
+  ]);
+  assert.deepEqual(replay.projected.map((event) => event.type), [
+    "message.delta", "run.diagnostic", "run.diagnostic",
+  ]);
+  assert.deepEqual(replay.hostOnly, ["run.input_accepted", "run.closed"]);
+  assert.equal(replay.projected[1].data.code, "answer.incomplete.length");
+  assert.equal(replay.projected[2].data.code, "claude.authentication_failed");
+});

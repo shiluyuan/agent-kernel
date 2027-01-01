@@ -16,7 +16,8 @@ impl Launch {
             .into_iter()
             .map(|(name, allowed)| {
                 let server = &self.policy.mcp_servers[name];
-                if self.spec.backend.starts_with("acp") {
+                let behavior = crate::harness::mcp_behavior(&self.spec.backend)?;
+                if behavior.requires_complete_exports {
                     let exports = server["exportedTools"]
                         .as_array()
                         .context("ACP MCP requires a trusted exportedTools manifest")?
@@ -45,11 +46,11 @@ impl Launch {
                     result.insert("command".into(), json!(cmd));
                     result.insert("args".into(), args);
                     let env = pairs(server.get("env"))?;
-                    if self.spec.backend == "acp-v1" {
+                    if behavior.env_as_pairs {
                         result.insert("env".into(), list_pairs(env));
                     } else {
                         result.insert("env".into(), json!(env));
-                        if self.spec.backend == "claude" {
+                        if behavior.include_stdio_type {
                             result.insert("type".into(), json!("stdio"));
                         }
                     }
@@ -61,14 +62,17 @@ impl Launch {
                     );
                     result.insert("url".into(), json!(url));
                     let headers = pairs(server.get("headers"))?;
-                    if self.spec.backend == "codex" {
-                        ensure!(transport == "http", "Codex SSE transport unsupported");
+                    if behavior.http_headers_key {
+                        ensure!(
+                            behavior.supports_sse || transport == "http",
+                            "MCP SSE transport unsupported"
+                        );
                         result.insert("http_headers".into(), json!(headers));
                     } else {
                         result.insert("type".into(), json!(transport));
                         result.insert(
                             "headers".into(),
-                            if self.spec.backend == "acp-v1" {
+                            if behavior.headers_as_pairs {
                                 list_pairs(headers)
                             } else {
                                 json!(headers)
@@ -78,7 +82,7 @@ impl Launch {
                 } else {
                     bail!("unknown MCP transport");
                 }
-                if self.spec.backend == "codex" {
+                if behavior.enabled_tools_key {
                     result.insert("enabled_tools".into(), json!(allowed));
                 }
                 Ok((name.to_owned(), Value::Object(result)))
